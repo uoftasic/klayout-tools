@@ -1,0 +1,5 @@
+out/
+__pycache__/
+*.pyc
+.kmp/
+bsim4*.out

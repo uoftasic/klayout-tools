@@ -1,0 +1,202 @@
+{
+ "pdk": "sky130A",
+ "source": "klayout-magic-pcells manifest-sky130A.json (ef5fc6ac147a)",
+ "lengths": [
+  "w",
+  "l"
+ ],
+ "netlist_scale": 1e-06,
+ "defaults": {
+  "nf": 1,
+  "m": 1
+ },
+ "devices": {
+  "sky130_fd_pr__nfet_01v8": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__nfet_01v8",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__nfet_01v8_lvt": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__nfet_01v8_lvt",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__nfet_03v3_nvt": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__nfet_03v3_nvt",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__nfet_05v0_nvt": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__nfet_05v0_nvt",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__nfet_g5v0d10v5": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__nfet_g5v0d10v5",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__nfet_g5v0d16v0": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__nfet_g5v0d16v0",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__pfet_01v8": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__pfet_01v8",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__pfet_01v8_hvt": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__pfet_01v8_hvt",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__pfet_01v8_lvt": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__pfet_01v8_lvt",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__pfet_g5v0d10v5": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__pfet_g5v0d10v5",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "sky130_fd_pr__pfet_g5v0d16v0": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__pfet_g5v0d16v0",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  }
+ }
+}

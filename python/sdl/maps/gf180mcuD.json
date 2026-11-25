@@ -1,0 +1,236 @@
+{
+ "pdk": "gf180mcuD",
+ "source": "klayout-magic-pcells manifest-gf180mcuD.json (32ae3cfbf765)",
+ "lengths": [
+  "w",
+  "l"
+ ],
+ "netlist_scale": 1.0,
+ "defaults": {
+  "nf": 1,
+  "m": 1
+ },
+ "devices": {
+  "nfet_03v3": {
+   "library": "gf180mcu_magic",
+   "cell": "nfet_03v3",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "nfet_03v3_dss": {
+   "library": "gf180mcu_magic",
+   "cell": "nfet_03v3_dss",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "nfet_05v0": {
+   "library": "gf180mcu_magic",
+   "cell": "nfet_05v0",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "nfet_06v0": {
+   "library": "gf180mcu_magic",
+   "cell": "nfet_06v0",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "nfet_06v0_dss": {
+   "library": "gf180mcu_magic",
+   "cell": "nfet_06v0_dss",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "nfet_06v0_nvt": {
+   "library": "gf180mcu_magic",
+   "cell": "nfet_06v0_nvt",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "nfet_10v0_asym": {
+   "library": "gf180mcu_magic",
+   "cell": "nfet_10v0_asym",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "pfet_03v3": {
+   "library": "gf180mcu_magic",
+   "cell": "pfet_03v3",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "pfet_03v3_dss": {
+   "library": "gf180mcu_magic",
+   "cell": "pfet_03v3_dss",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "pfet_05v0": {
+   "library": "gf180mcu_magic",
+   "cell": "pfet_05v0",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "pfet_06v0": {
+   "library": "gf180mcu_magic",
+   "cell": "pfet_06v0",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "pfet_06v0_dss": {
+   "library": "gf180mcu_magic",
+   "cell": "pfet_06v0_dss",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  },
+  "pfet_10v0_asym": {
+   "library": "gf180mcu_magic",
+   "cell": "pfet_10v0_asym",
+   "kind": "mos",
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ],
+   "params": {
+    "w": "W / nf",
+    "l": "L",
+    "nf": "nf"
+   },
+   "count": "m"
+  }
+ }
+}

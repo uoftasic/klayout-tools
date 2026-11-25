@@ -1,0 +1,9 @@
+** sch_path: /foss/designs/klayout-tools/designs/ota5t/gf180mcuD/ota5t.sch
+.subckt ota5t VINP VINN VBIAS VOUT VDD VSS
+*.PININFO VINP:I VINN:I VBIAS:I VOUT:O VDD:B VSS:B
+M1 N1 VINP TAIL VSS nfet_03v3 L=0.5u W=4u nf=2
+M2 VOUT VINN TAIL VSS nfet_03v3 L=0.5u W=4u nf=2
+M3 N1 N1 VDD VDD pfet_03v3 L=1u W=2u nf=2
+M4 VOUT N1 VDD VDD pfet_03v3 L=1u W=2u nf=2
+M5 TAIL VBIAS VSS VSS nfet_03v3 L=2u W=4u nf=2
+.ends

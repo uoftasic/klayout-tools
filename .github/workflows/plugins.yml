@@ -1,0 +1,51 @@
+# klayout-tools' test suites in the pinned iic-osic-tools image, with
+# klayout-magic-pcells (the dependency) checked out next to it at the
+# version grain.xml names. Two jobs:
+#   power    tests/power: HW_FET generator, PCell, analysis and backend
+#   plugins  tests/rules, centroid, gen, lvs and live_verify (gf180mcuD cases included)
+# Not run on GitHub yet.
+name: plugins
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KMP_IMAGE: hpretl/iic-osic-tools@sha256:3c371645b19c6f6564dc8c7b21e39ad1c1833d274fe5b85639afe1ba9d7987e7
+  KMP_REF: v0.6.3
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [power, plugins]
+    steps:
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
+        with:
+          large-packages: false
+          swap-storage: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out klayout-magic-pcells
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: uoftasic/klayout-magic-pcells
+          ref: ${{ env.KMP_REF }}
+          path: .kmp
+
+      - name: Pull image
+        run: docker pull "$KMP_IMAGE"
+
+      - name: ${{ matrix.suite }} tests
+        env:
+          KMP_REPO: ${{ github.workspace }}/.kmp
+        run: scripts/test_${{ matrix.suite }}.sh -v
