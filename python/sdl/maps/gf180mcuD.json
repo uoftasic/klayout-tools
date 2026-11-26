@@ -3,7 +3,11 @@
  "source": "klayout-magic-pcells manifest-gf180mcuD.json (32ae3cfbf765)",
  "lengths": [
   "w",
-  "l"
+  "l",
+  "r_width",
+  "r_length",
+  "c_width",
+  "c_length"
  ],
  "netlist_scale": 1.0,
  "defaults": {
@@ -11,6 +15,20 @@
   "m": 1
  },
  "devices": {
+  "cap_mim_2f0fF": {
+   "library": "gf180mcu_magic",
+   "cell": "cap_mim_2p0fF",
+   "kind": "cap",
+   "terminals": [
+    "P",
+    "M"
+   ],
+   "params": {
+    "w": "c_width",
+    "l": "c_length"
+   },
+   "count": "m"
+  },
   "nfet_03v3": {
    "library": "gf180mcu_magic",
    "cell": "nfet_03v3",
@@ -130,6 +148,36 @@
    },
    "count": "m"
   },
+  "npolyf_s": {
+   "library": "gf180mcu_magic",
+   "cell": "npolyf_s",
+   "kind": "res",
+   "terminals": [
+    "M",
+    "P",
+    "B"
+   ],
+   "params": {
+    "w": "r_width",
+    "l": "r_length"
+   },
+   "count": "m"
+  },
+  "npolyf_u": {
+   "library": "gf180mcu_magic",
+   "cell": "npolyf_u",
+   "kind": "res",
+   "terminals": [
+    "M",
+    "P",
+    "B"
+   ],
+   "params": {
+    "w": "r_width",
+    "l": "r_length"
+   },
+   "count": "m"
+  },
   "pfet_03v3": {
    "library": "gf180mcu_magic",
    "cell": "pfet_03v3",
@@ -231,6 +279,323 @@
     "nf": "nf"
    },
    "count": "m"
+  },
+  "ppolyf_s": {
+   "library": "gf180mcu_magic",
+   "cell": "ppolyf_s",
+   "kind": "res",
+   "terminals": [
+    "M",
+    "P",
+    "B"
+   ],
+   "params": {
+    "w": "r_width",
+    "l": "r_length"
+   },
+   "count": "m"
+  },
+  "ppolyf_u": {
+   "library": "gf180mcu_magic",
+   "cell": "ppolyf_u",
+   "kind": "res",
+   "terminals": [
+    "M",
+    "P",
+    "B"
+   ],
+   "params": {
+    "w": "r_width",
+    "l": "r_length"
+   },
+   "count": "m"
+  },
+  "ppolyf_u_1k": {
+   "library": "gf180mcu_magic",
+   "cell": "ppolyf_u_1k",
+   "kind": "res",
+   "terminals": [
+    "M",
+    "P",
+    "B"
+   ],
+   "params": {
+    "w": "r_width",
+    "l": "r_length"
+   },
+   "count": "m"
+  },
+  "ppolyf_u_1k_6p0": {
+   "library": "gf180mcu_magic",
+   "cell": "ppolyf_u_1k_6p0",
+   "kind": "res",
+   "terminals": [
+    "M",
+    "P",
+    "B"
+   ],
+   "params": {
+    "w": "r_width",
+    "l": "r_length"
+   },
+   "count": "m"
+  },
+  "diode_nd2ps_03v3": {
+   "library": "gf180mcu_magic",
+   "cell": "diode_nd2ps_03v3",
+   "kind": "rings",
+   "terminals": [
+    "A",
+    "K"
+   ],
+   "rings": [
+    "K",
+    "A"
+   ],
+   "params": {
+    "w": "((pj * 1e6) / 2 + sqrt(((pj * 1e6) / 2) ** 2 - 4 * (area * 1e12))) / 2",
+    "l": "((pj * 1e6) / 2 - sqrt(((pj * 1e6) / 2) ** 2 - 4 * (area * 1e12))) / 2"
+   },
+   "count": "m"
+  },
+  "diode_nd2ps_06v0": {
+   "library": "gf180mcu_magic",
+   "cell": "diode_nd2ps_06v0",
+   "kind": "rings",
+   "terminals": [
+    "A",
+    "K"
+   ],
+   "rings": [
+    "K",
+    "A"
+   ],
+   "params": {
+    "w": "((pj * 1e6) / 2 + sqrt(((pj * 1e6) / 2) ** 2 - 4 * (area * 1e12))) / 2",
+    "l": "((pj * 1e6) / 2 - sqrt(((pj * 1e6) / 2) ** 2 - 4 * (area * 1e12))) / 2"
+   },
+   "count": "m"
+  },
+  "diode_pd2nw_03v3": {
+   "library": "gf180mcu_magic",
+   "cell": "diode_pd2nw_03v3",
+   "kind": "rings",
+   "terminals": [
+    "A",
+    "K"
+   ],
+   "rings": [
+    "A",
+    "K",
+    null
+   ],
+   "params": {
+    "w": "((pj * 1e6) / 2 + sqrt(((pj * 1e6) / 2) ** 2 - 4 * (area * 1e12))) / 2",
+    "l": "((pj * 1e6) / 2 - sqrt(((pj * 1e6) / 2) ** 2 - 4 * (area * 1e12))) / 2"
+   },
+   "count": "m"
+  },
+  "diode_pd2nw_06v0": {
+   "library": "gf180mcu_magic",
+   "cell": "diode_pd2nw_06v0",
+   "kind": "rings",
+   "terminals": [
+    "A",
+    "K"
+   ],
+   "rings": [
+    "A",
+    "K",
+    null
+   ],
+   "params": {
+    "w": "((pj * 1e6) / 2 + sqrt(((pj * 1e6) / 2) ** 2 - 4 * (area * 1e12))) / 2",
+    "l": "((pj * 1e6) / 2 - sqrt(((pj * 1e6) / 2) ** 2 - 4 * (area * 1e12))) / 2"
+   },
+   "count": "m"
+  },
+  "npn_00p54x02p00": {
+   "library": "gf180mcu_magic",
+   "cell": "npn_00p54x02p00",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E",
+    "S"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C",
+    "S"
+   ],
+   "params": {},
+   "count": "m"
+  },
+  "npn_00p54x04p00": {
+   "library": "gf180mcu_magic",
+   "cell": "npn_00p54x04p00",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E",
+    "S"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C",
+    "S"
+   ],
+   "params": {},
+   "count": "m"
+  },
+  "npn_00p54x08p00": {
+   "library": "gf180mcu_magic",
+   "cell": "npn_00p54x08p00",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E",
+    "S"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C",
+    "S"
+   ],
+   "params": {},
+   "count": "m"
+  },
+  "npn_00p54x10p00": {
+   "library": "gf180mcu_magic",
+   "cell": "npn_00p54x10p00",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E",
+    "S"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C",
+    "S"
+   ],
+   "params": {},
+   "count": "m"
+  },
+  "npn_05p00x05p00": {
+   "library": "gf180mcu_magic",
+   "cell": "npn_05p00x05p00",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E",
+    "S"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C",
+    "S"
+   ],
+   "params": {},
+   "count": "m"
+  },
+  "npn_10p00x10p00": {
+   "library": "gf180mcu_magic",
+   "cell": "npn_10p00x10p00",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E",
+    "S"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C",
+    "S"
+   ],
+   "params": {},
+   "count": "m"
+  },
+  "pnp_05p00x00p42": {
+   "library": "gf180mcu_magic",
+   "cell": "pnp_05p00x00p42",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C"
+   ],
+   "params": {},
+   "count": "m"
+  },
+  "pnp_05p00x05p00": {
+   "library": "gf180mcu_magic",
+   "cell": "pnp_05p00x05p00",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C"
+   ],
+   "params": {},
+   "count": "m"
+  },
+  "pnp_10p00x00p42": {
+   "library": "gf180mcu_magic",
+   "cell": "pnp_10p00x00p42",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C"
+   ],
+   "params": {},
+   "count": "m"
+  },
+  "pnp_10p00x10p00": {
+   "library": "gf180mcu_magic",
+   "cell": "pnp_10p00x10p00",
+   "kind": "rings",
+   "terminals": [
+    "C",
+    "B",
+    "E"
+   ],
+   "rings": [
+    "E",
+    "B",
+    "C"
+   ],
+   "params": {},
+   "count": "m"
   }
- }
+ },
+ "areas_note": "diodes: area in m2 and pj in m (xschem writes area='1u * 1u ' pj='2*1u + 2*1u ')"
 }

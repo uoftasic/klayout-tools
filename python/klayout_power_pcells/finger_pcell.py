@@ -1,0 +1,107 @@
+"""``PWR_FINGER`` in the ``sky130_power`` library: the metallised multi-finger
+power FET of ``finger.draw`` as a PCell (roadmap Phase 4.5).
+
+Magic's multi-finger device (sky130_magic, guard ring, gates joined on top),
+every source/drain strip widened to take a via1 row and a met2 finger, source
+fingers up to a source bus above the device, drain fingers down to a drain bus
+below (optionally doubled on met3), the gate bar out to a met1 pad on the
+left. Pins are labelled S, D (top bus metal), G (met1) and B (the ring, li),
+or, with ``body_to_source``, the ring is tied to the source fingers and there
+is no B pin.
+
+Like HW_FET it never raises: values that can't be drawn give a 1 x 1 um box
+and an ``HW_ERROR PWR_FINGER: <reason>`` text on 255/0.
+"""
+
+import klayout.db as db
+
+from . import finger
+from .rules import PDKS
+
+PCELL_NAME = "PWR_FINGER"
+PDK = "sky130A"
+ERROR_LAYER = (255, 0)
+BUS_CHOICES = ("met2", "met2,met3")
+EDITABLE = ("device", "W", "w_finger", "L", "bus_w", "bus_metals", "body_to_source")
+
+
+def devices():
+    """The devices Magic draws as plain multi-finger cells (not the 16 V LDMOS)."""
+    return [n for n, d in PDKS[PDK]["devices"].items() if not d.get("ld")]
+
+
+def lmin(device):
+    return PDKS[PDK]["devices"][device]["lmin"] / 1000.0
+
+
+def check(v):
+    """The reason ``v`` (parameter values) can't be drawn, or None."""
+    if v["device"] not in devices():
+        return "device %s: not a multi-finger device here (16 V LDMOS: use HW_FET)" % v["device"]
+    if v["w_finger"] < 0.42:
+        return "finger width %.3f um: at least 0.42" % v["w_finger"]
+    if v["W"] < v["w_finger"]:
+        return "W %.3f um is less than one finger (%.3f um)" % (v["W"], v["w_finger"])
+    if v["L"] and v["L"] < lmin(v["device"]):
+        return "L %.3f um: %s needs at least %.3f" % (v["L"], v["device"], lmin(v["device"]))
+    if v["bus_w"] < 0.5:
+        return "bus width %.3f um: at least 0.5" % v["bus_w"]
+    if v["W"] / v["w_finger"] > 400:
+        return "%d fingers: at most 400 in one cell" % round(v["W"] / v["w_finger"])
+    return None
+
+
+def info_text(f):
+    return "%d fingers of %.3f um, W %.2f um, L %.3f um, %.1f um2 (W/area %.3f)" % (
+        f.nf, f.w_finger, f.W, f.l, f.area_um2, f.W / f.area_um2)
+
+
+class FingerPCell(db.PCellDeclarationHelper):
+    def __init__(self):
+        super().__init__()
+        devs = devices()
+        self.param("device", self.TypeString, "Device", default="nfet_01v8", choices=[(n, n) for n in devs])
+        self.param("W", self.TypeDouble, "Total width W", default=40.0, unit="um")
+        self.param("w_finger", self.TypeDouble, "Finger width (about; W / fingers exactly)", default=5.0, unit="um")
+        self.param("L", self.TypeDouble, "Gate length L (0 = device minimum)", default=0.0, unit="um")
+        self.param("bus_w", self.TypeDouble, "S/D bus width", default=2.0, unit="um")
+        self.param("bus_metals", self.TypeString, "S/D buses on", default="met2",
+                   choices=[(c, c) for c in BUS_CHOICES])
+        self.param("body_to_source", self.TypeBoolean, "Body tied to the source (no B pin)", default=False)
+        self.param("info", self.TypeString, "Result", default="", readonly=True)
+
+    def _values(self):
+        return {n: getattr(self, n) for n in EDITABLE}
+
+    def display_text_impl(self):
+        return "PWR_FINGER(%s W=%g wf=%g)" % (self.device, self.W, self.w_finger)
+
+    def coerce_parameters_impl(self):
+        v = self._values()
+        why = check(v)
+        if why:
+            self.info = "not drawn: " + why
+            return
+        nf = max(1, int(round(v["W"] / v["w_finger"])))
+        self.info = "%d fingers of %.3f um, L %.3f um" % (nf, v["W"] / nf, v["L"] or lmin(v["device"]))
+
+    def produce_impl(self):
+        v = self._values()
+        try:
+            why = check(v)
+            if why:
+                raise ValueError(why)
+            f = finger.draw(self.layout, self.cell, v["device"], v["W"], v["w_finger"], v["L"] or lmin(v["device"]),
+                            v["bus_w"], tuple(v["bus_metals"].split(",")), PDK,
+                            body_to_source=bool(v["body_to_source"]))
+            self.info = info_text(f)
+        except Exception as e:
+            try:
+                self.cell.clear_shapes()
+                self.cell.clear_insts()
+            except Exception:
+                pass
+            li = self.layout.layer(*ERROR_LAYER)
+            self.cell.shapes(li).insert(db.DBox(-0.5, -0.5, 0.5, 0.5))
+            self.cell.shapes(li).insert(db.DText("HW_ERROR %s: %s" % (PCELL_NAME, " ".join(str(e).split())[:400]),
+                                                 db.DTrans()))

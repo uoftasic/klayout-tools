@@ -1,0 +1,27 @@
+* Buck power stage, sky130A, tt: 5 MHz, D = 0.5, about 5 ns dead time, LC filter, 100 mA load
+* ngspice -b tb_buck.spice   (from this folder; needs $PDK_ROOT)
+.lib /foss/pdks/sky130A/libs.tech/ngspice/sky130.lib.spice tt
+.include buck.spice
+.param vin=1.8 per=200n
+VIN VIN 0 {vin}
+VG PGND 0 0
+VH HSON 0 PULSE(0 {vin} 5n 1n 1n 98n {per})
+VL LSON 0 PULSE(0 {vin} 110n 1n 1n 88n {per})
+X1 HSON LSON SW VIN PGND buck
+LF SW VOUT 1u ic=0.1
+CF VOUT 0 1u ic=0.9
+RL VOUT 0 9
+.control
+tran 0.2n 20u uic
+meas tran vout_avg avg v(vout) from=10u to=20u
+meas tran vout_ripple pp v(vout) from=10u to=20u
+let p_in = -i(VIN)*v(vin)
+meas tran pin avg p_in from=10u to=20u
+let p_out = v(vout)*v(vout)/9
+meas tran pout avg p_out from=10u to=20u
+let eff = pout / pin
+print eff
+meas tran i_vin_peak min i(VIN) from=10u to=20u
+meas tran sw_min min v(sw) from=10u to=20u
+.endc
+.end

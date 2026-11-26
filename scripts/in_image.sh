@@ -12,7 +12,7 @@
 # matters: PATH and the PDK variables come from the image's /etc/profile.d
 # script.
 set -eu
-IMAGE="${KMP_IMAGE:-hpretl/iic-osic-tools@sha256:3c371645b19c6f6564dc8c7b21e39ad1c1833d274fe5b85639afe1ba9d7987e7}"
+IMAGE="${KMP_IMAGE:-hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # klayout-magic-pcells (the dependency), mounted at /kmp: $KMP_REPO, else a sibling checkout.
 KMP="$(cd "${KMP_REPO:-$REPO/../klayout-magic-pcells}" && pwd)"

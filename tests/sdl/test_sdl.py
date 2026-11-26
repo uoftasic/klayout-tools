@@ -53,10 +53,17 @@ class TestNetlistAndMap(unittest.TestCase):
             devmap._eval("__import__('os')", {})
 
     def test_unmapped(self):
-        c = netlist.read(".subckt t a b\nXR1 a b sky130_fd_pr__res_xhigh_po_0p35 L=1 W=0.35\n.ends\n")
+        c = netlist.read(".subckt t a b\nXD1 a b sky130_fd_pr__photodiode m=1\n.ends\n")    # photodiodes: not mapped
         want, unmapped = importer.plan(c, "sky130A")
         self.assertEqual(want, {})
         self.assertEqual(len(unmapped), 1)
+
+    def test_missing_parameter(self):
+        """A mapped device without a parameter its map needs is reported, not a crash."""
+        c = netlist.read(".subckt t a b\nXD1 a b sky130_fd_pr__diode_pw2nd_05v5 area=1e12\n.ends\n")
+        want, unmapped = importer.plan(c, "sky130A")
+        self.assertEqual(want, {})
+        self.assertEqual(unmapped, ["XD1 (sky130_fd_pr__diode_pw2nd_05v5: no perim)"])
 
 
 class _Layout(unittest.TestCase):

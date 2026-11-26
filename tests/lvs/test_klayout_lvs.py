@@ -1,7 +1,9 @@
 """The PDKs' own KLayout LVS decks on layouts built from this package's
 PCells (roadmap Phase 0.4): verify.klayout_lvs on the PCell inverter of the
-case suite (sky130A, gf180mcuD) and on the routed CC_ARRAY diff pair,
-separate-source pair and pfet mirror (sky130A), each with a negative control.
+case suite (sky130A, gf180mcuD), on the routed CC_ARRAY diff pair,
+separate-source pair and pfet mirror (sky130A), each with a negative control,
+and on HW_FET (sky130A: 1.8 V and 5 V, body on S and on B; the deck has no
+16 V LDMOS, so those extract to nothing).
 
     python3 -m unittest discover -s tests/lvs -t .
 
@@ -153,6 +155,45 @@ class TestSky130RoutedArrays(_Work):
                     bad = self.write(os.path.join(name, "bad.spice"), "\n".join(lines) + "\n")
                     self.assertFalse(verify.klayout_lvs(gds, name, bad, self.dir(name, "bad"),
                                                         substrate="VSUBS")[0])
+
+
+@unittest.skipUnless(HAVE_SKY, "needs klayout, Magic and sky130A")
+class TestSky130HwFet(_Work):
+    # One device of W_total, as netgen_lvs compares against; pins S D G, plus B when the
+    # source squares have no taps.
+    CASES = {
+        "nfet_3x3": dict(nx=3, ny=3),
+        "pfet_3x3": dict(nx=3, ny=3, device="pfet_01v8"),
+        "nfet5v_3x3": dict(nx=3, ny=3, device="nfet_g5v0d10v5"),
+        "no_source_taps_3x3": dict(nx=3, ny=3, source_taps=False),
+        "staircase_3x3": dict(nx=3, ny=3, runner_style="staircase"),
+        "nfet16v_3x3": dict(nx=3, ny=3, device="nfet_g5v0d16v0", P=None),
+    }
+
+    def reference(self, name, r, w=None):
+        body = r.get("body") or "B"
+        pins = "S D G" if body == "S" else "S D G B"
+        return self.write(os.path.join(name, "ref.spice"), ".subckt HW_FET %s\nXM1 D G S %s %s W=%g L=%g\n.ends\n"
+                          % (pins, body, r["model"], w or r["W_total_um"], r["L_um"]))
+
+    def test_hw_fet(self):
+        from klayout_power_pcells import verify
+        from klayout_power_pcells.waffle import WaffleParams, write_gds
+        for name, kw in self.CASES.items():
+            with self.subTest(name):
+                gds = self.path(name, "HW_FET.gds")
+                r = write_gds(WaffleParams(**kw), gds).report
+                ok, res = verify.klayout_lvs(gds, "HW_FET", self.reference(name, r), self.dir(name, "good"))
+                if "16v0" in r["model"]:
+                    # sky130.lvs extracts no g5v0d16v0 device: an empty netlist, no circuit to compare
+                    self.assertFalse(ok)
+                    self.assertEqual(res["circuits"], {})
+                    continue
+                self.assertTrue(ok, res["circuits"])
+                if name == "nfet_3x3":
+                    # 10 % less W in the schematic: no match
+                    bad = self.reference(name + "_bad", r, 0.9 * r["W_total_um"])
+                    self.assertFalse(verify.klayout_lvs(gds, "HW_FET", bad, self.dir(name, "bad"))[0])
 
 
 if __name__ == "__main__":

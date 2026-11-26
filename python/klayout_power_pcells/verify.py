@@ -146,6 +146,8 @@ def extract(gds, top, work, pdk="sky130A", timeout=3600):
         if t and t[0][0] in "Xx" and len(t) > 5:
             kv = dict(x.split("=", 1) for x in t if "=" in x)
             plain = [x for x in t if "=" not in x]
+            if len(plain) < 6 or "fet" not in plain[5]:
+                continue                     # resistors, capacitors, subcircuit calls: not a MOS device
             devs.append({"d": plain[1], "g": plain[2], "s": plain[3], "b": plain[4], "model": plain[5],
                          "w": _um(kv.get("w", "nan")), "l": _um(kv.get("l", "nan"))})
     return spice, devs
@@ -214,8 +216,13 @@ def extract_ld(gds, top, work, model, pdk="sky130A"):
 # a schematic written the way xschem writes it (docs/klayout-lvs.md):
 #   sky130A: xschem keeps the X prefix of the device subcircuits, which the
 #     deck turns into devices only with convert_subckts=true; W and L come
-#     without units (the models set .option scale=1e-6).
-#   gf180mcuD: xschem's lvs_format writes M elements with units (W=1u).
+#     without units (the models set .option scale=1e-6). Diodes come as
+#     area=1e12 perim=4e6 (1e-12 um2, 1e-6 um: Magic's units) where the deck
+#     reads only A and P, unscaled, in um2 and um, and MOM capacitors (cap_vpp)
+#     only as C elements, not X: the copy translates both.
+#   gf180mcuD: xschem's lvs_format writes M elements with units (W=1u), and
+#     bipolar transistors as subcircuits (XQ1) where the deck reads only Q
+#     elements: the copy drops the X.
 # Both: schematic_simplify=true, or the deck combines parallel devices on
 # the layout side only. gf180mcuD also needs combine=true, or a multi-finger
 # device stays one device per finger on the layout side.
@@ -227,6 +234,32 @@ KLAYOUT_LVS = {
 }
 
 
+def _for_deck(text, pdk):
+    """The schematic as the PDK's KLayout deck reads it (see KLAYOUT_LVS)."""
+    if pdk == "sky130A":
+        return _diode_params(text)
+    if pdk == "gf180mcuD":
+        # xschem writes the bipolar transistors as subcircuits (XQ1 C B E S npn_...); the deck builds them only
+        # from Q elements
+        return re.sub(r"^[xX](?=[qQ]\S*\s.*\s(?:npn|pnp)_\S+)", "", text, flags=re.M)
+    return text
+
+
+def _diode_params(text):
+    """xschem's sky130A lines rewritten as the KLayout deck reads them: diodes' ``area=``/``perim=`` in Magic's units
+    (1e-12 um2, 1e-6 um) as ``A=`` in um2 and ``P=`` in um; MOM capacitors (``XC1 ... sky130_fd_pr__cap_vpp_*``)
+    without the X, as the deck builds them only from C elements."""
+    def fix(m):
+        line = m.group(0)
+        if "cap_vpp" in line.lower():                       # the deck reads MOM capacitors only as C elements
+            return line[1:] if line[1:2].upper() == "C" else "C" + line[1:]
+        if "diode" not in line.lower():
+            return line
+        line = re.sub(r"\barea\s*=\s*(\S+)", lambda a: "A=%.12g" % (float(a.group(1)) * 1e-12), line, flags=re.I)
+        return re.sub(r"\bperim\s*=\s*(\S+)", lambda a: "P=%.12g" % (float(a.group(1)) * 1e-6), line, flags=re.I)
+    return re.sub(r"^[xX]\S*\s.*$", fix, text, flags=re.M)
+
+
 def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeout=3600):
     """(matched, info) of the PDK's KLayout LVS deck: ``gds``/``top`` against
     the SPICE file ``schematic`` (a .subckt named like ``top``).
@@ -234,19 +267,22 @@ def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeou
     ``substrate`` names the substrate net (``lvs_sub``) when the schematic
     connects bulks to a net that is not a pin, e.g. Magic's ``VSUBS``. On
     sky130A, a schematic without ``.option scale`` gets ``scale=1e-6``
-    prepended in a copy. ``info``: ``report`` (.lvsdb), ``extracted``
+    prepended in a copy; the copy also has the device lines the deck reads
+    differently from xschem rewritten (``_for_deck``). ``info``: ``report`` (.lvsdb), ``extracted``
     (netlist), ``circuits`` ({layout circuit: status}) and ``log``.
     """
     cfg = KLAYOUT_LVS[pdk]
     os.makedirs(work, exist_ok=True)
     sch = os.path.abspath(schematic)
-    if cfg["scale"]:
-        with open(sch) as f:
-            text = f.read()
-        if not re.search(r"^\s*\.options?\s+.*\bscale\s*=", text, re.I | re.M):
-            sch = os.path.join(work, "schematic_scaled.spice")
-            with open(sch, "w") as f:
-                f.write(".option scale=%s\n%s" % (cfg["scale"], text))
+    with open(sch) as f:
+        text = f.read()
+    fixed = _for_deck(text, pdk)
+    if cfg["scale"] and not re.search(r"^\s*\.options?\s+.*\bscale\s*=", text, re.I | re.M):
+        fixed = ".option scale=%s\n%s" % (cfg["scale"], fixed)
+    if fixed != text:
+        sch = os.path.join(work, "schematic_scaled.spice")
+        with open(sch, "w") as f:
+            f.write(fixed)
     report = os.path.join(work, top + ".lvsdb")
     extracted = os.path.join(work, top + "_extracted.cir")
     for p in (report, extracted):

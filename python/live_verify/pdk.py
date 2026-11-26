@@ -37,10 +37,15 @@ DECKS = {
 HALO = {"sky130A": 2.0, "gf180mcuD": 2.0}
 
 
+# KLayout technology names (the .lyt <name>) that differ from the PDK's
+TECH_ALIASES = {"gf180mcu": "gf180mcuD", "sky130": "sky130A"}
+
+
 def current(technology=None):
     """The PDK to check with: the layout's technology when it is one we
-    know, else $PDK, else sky130A."""
+    know (gf180mcuD's is called "gf180mcu"), else $PDK, else sky130A."""
     for name in (technology, os.environ.get("PDK")):
+        name = TECH_ALIASES.get(name, name)
         if name and name in TIER0:
             return name
     return technology or os.environ.get("PDK") or "sky130A"

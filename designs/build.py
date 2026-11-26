@@ -27,19 +27,34 @@ PDKS = {
         "p": ("sky130_fd_pr/pfet_01v8.sym", "pfet_01v8"),
         "unit": "",            # W=4 L=0.5: the models set .option scale=1e-6
         "lmin": 0.15,
+        # passives: symbol, model, attribute text (W, L in um; m), the fixed or minimum width
+        "r": ("sky130_fd_pr/res_xhigh_po_0p35.sym", "res_xhigh_po_0p35",
+              "L=%(L)g\nmodel=%(model)s\nspiceprefix=X\nmult=%(m)d", 0.35),       # 2 kohm/sq, W fixed by the model
+        "c": ("sky130_fd_pr/cap_mim_m3_1.sym", "cap_mim_m3_1",
+              "model=%(model)s\nW=%(W)g\nL=%(L)g\nMF=%(m)d\nspiceprefix=X", 2.0),  # 2 fF/um2
     },
     "gf180mcuD": {
         "n": ("symbols/nfet_03v3.sym", "nfet_03v3"),
         "p": ("symbols/pfet_03v3.sym", "pfet_03v3"),
         "unit": "u",
         "lmin": 0.28,
+        "r": ("symbols/ppolyf_u_1k.sym", "ppolyf_u_1k",
+              "W=%(W)ge-6\nL=%(L)ge-6\nmodel=%(model)s\nspiceprefix=X\nm=%(m)d", 1.0),   # 1 kohm/sq; W, L in m
+        "c": ("symbols/cap_mim_2p0fF.sym", "cap_mim_2f0fF",
+              "W=%(W)ge-6\nL=%(L)ge-6\nmodel=%(model)s\nspiceprefix=X\nm=%(m)d", 5.0),   # 2 fF/um2
     },
 }
 PIN_XY = {"n": {"D": (20, -30), "G": (-20, 0), "S": (20, 30), "B": (20, 0)},
-          "p": {"D": (20, 30), "G": (-20, 0), "S": (20, -30), "B": (20, 0)}}
+          "p": {"D": (20, 30), "G": (-20, 0), "S": (20, -30), "B": (20, 0)},
+          # resistors: P (top), M (bottom), body B; capacitors: P (top pin), M (bottom pin)
+          "r": {"P": (0, -30), "M": (0, 30), "B": (-20, 0)},
+          "c": {"P": (0, -30), "M": (0, 30)}}
 
-# Designs: ports {name: direction}, devices (name, n|p, {D, G, S, B: net}, W um, L um or "min", nf)
-# W is the total width; L "min" is the PDK's minimum.
+# Designs: ports {name: direction}, devices (name, n|p, {D, G, S, B: net}, W um, L um or "min", nf[, m])
+# W is the total width of one device (nf fingers), m parallel devices; L "min" is the PDK's minimum.
+# Passives: (name, r|c, {P, M[, B]: net}, W um or "min", L um, 1[, m]): r is the PDK's high-resistance
+# poly resistor (sky130 xhigh_po, W fixed at 0.35; gf180 ppolyf_u_1k), c its MIM capacitor.
+# sky130's ngspice models bin on the total W of an instance, up to 100 um: larger devices need m.
 DESIGNS = {
     "ota5t": {
         "title": "5T OTA: nMOS diff pair, pMOS current-mirror load, nMOS tail",
@@ -53,6 +68,44 @@ DESIGNS = {
             ("M5", "n", {"D": "TAIL", "G": "VBIAS", "S": "VSS", "B": "VSS"}, 4.0, 2.0, 2),   # L 1 with 2 um fingers hits a sky130 bin with Dsub < 0
         ],
     },
+    # The 5T OTA as error amplifier driving a large pMOS pass device, feedback through a poly divider of three
+    # equal units (one on top, two below): VOUT = 1.5 x VREF.
+    "ldo": {
+        "title": "LDO: 5T OTA error amplifier, pMOS pass device, poly divider (VOUT = 1.5 VREF)",
+        "ports": {"VREF": "in", "VBIAS": "in", "VOUT": "out", "VIN": "inout", "VSS": "inout"},
+        "devices": [
+            ("M1", "n", {"D": "N1", "G": "FB", "S": "TAIL", "B": "VSS"}, 4.0, 0.5, 2),
+            ("M2", "n", {"D": "PG", "G": "VREF", "S": "TAIL", "B": "VSS"}, 4.0, 0.5, 2),
+            ("M3", "p", {"D": "N1", "G": "N1", "S": "VIN", "B": "VIN"}, 8.0, 0.5, 2),    # low |Vgs|: headroom at VIN 1.6 (sky130)
+            ("M4", "p", {"D": "PG", "G": "N1", "S": "VIN", "B": "VIN"}, 8.0, 0.5, 2),
+            ("M5", "n", {"D": "TAIL", "G": "VBIAS", "S": "VSS", "B": "VSS"}, 4.0, 2.0, 2),
+            ("MP", "p", {"D": "VOUT", "G": "PG", "S": "VIN", "B": "VIN"}, 50.0, "min", 10, 8),     # 400 um
+            ("RT", "r", {"P": "VOUT", "M": "FB", "B": "VSS"}, "min", 20.0, 1),
+            ("RB1", "r", {"P": "FB", "M": "RM", "B": "VSS"}, "min", 20.0, 1),
+            ("RB2", "r", {"P": "RM", "M": "VSS", "B": "VSS"}, "min", 20.0, 1),
+        ],
+    },
+    # Synchronous buck power stage: pMOS high side, nMOS low side, each with a tapered inverter driver
+    # (3 stages for the high side so HSON=1 turns it on, 2 for the low side). Dead time comes from the
+    # two inputs; the LC filter and load are in the testbench.
+    "buck": {
+        "title": "Buck power stage: pMOS high side, nMOS low side, tapered gate drivers",
+        "ports": {"HSON": "in", "LSON": "in", "SW": "out", "VIN": "inout", "PGND": "inout"},
+        "devices": [
+            ("MHN1", "n", {"D": "H1", "G": "HSON", "S": "PGND", "B": "PGND"}, 1.0, "min", 1),
+            ("MHP1", "p", {"D": "H1", "G": "HSON", "S": "VIN", "B": "VIN"}, 2.0, "min", 1),
+            ("MHN2", "n", {"D": "H2", "G": "H1", "S": "PGND", "B": "PGND"}, 6.0, "min", 2),
+            ("MHP2", "p", {"D": "H2", "G": "H1", "S": "VIN", "B": "VIN"}, 12.0, "min", 4),
+            ("MHN3", "n", {"D": "PGH", "G": "H2", "S": "PGND", "B": "PGND"}, 36.0, "min", 6),    # 4.5 um fingers: sky130 bin with Pclm < 0
+            ("MHP3", "p", {"D": "PGH", "G": "H2", "S": "VIN", "B": "VIN"}, 72.0, "min", 12),
+            ("MLN1", "n", {"D": "L1", "G": "LSON", "S": "PGND", "B": "PGND"}, 2.0, "min", 1),
+            ("MLP1", "p", {"D": "L1", "G": "LSON", "S": "VIN", "B": "VIN"}, 4.0, "min", 1),
+            ("MLN2", "n", {"D": "NGL", "G": "L1", "S": "PGND", "B": "PGND"}, 20.0, "min", 4),
+            ("MLP2", "p", {"D": "NGL", "G": "L1", "S": "VIN", "B": "VIN"}, 40.0, "min", 8),
+            ("MPH", "p", {"D": "SW", "G": "PGH", "S": "VIN", "B": "VIN"}, 100.0, "min", 20, 20),  # 2000 um
+            ("MNL", "n", {"D": "SW", "G": "NGL", "S": "PGND", "B": "PGND"}, 100.0, "min", 20, 10),  # 1000 um
+        ],
+    },
 }
 
 HEADER = "v {xschem version=3.4.4 file_version=1.2\n}\nG {}\nK {}\nV {}\nS {}\nE {}\n"
@@ -63,13 +116,21 @@ def schematic(design, pdk):
     d, p = DESIGNS[design], PDKS[pdk]
     out = [HEADER, "T {%s (%s)} -120 -260 0 0 0.4 0.4 {}\n" % (d["title"], pdk)]
     n = 0
-    for i, (name, kind, nets, w, l, nf) in enumerate(d["devices"]):
+    for i, dev in enumerate(d["devices"]):
+        name, kind, nets, w, l, nf = dev[:6]
+        m = dev[6] if len(dev) > 6 else 1
         x, y = 200 * i, 0
-        sym, model = p[kind]
-        L = p["lmin"] if l == "min" else l
-        u = p["unit"]
-        out.append("C {%s} %d %d 0 0 {name=%s\nL=%g%s\nW=%g%s\nnf=%d\nmult=1\nm=1\nmodel=%s\nspiceprefix=X\n}\n"
-                   % (sym, x, y, name, L, u, w, u, nf, model))
+        if kind in ("r", "c"):
+            sym, model, attrs, wmin = p[kind]
+            W = wmin if w == "min" else w
+            out.append("C {%s} %d %d 0 0 {name=%s\n%s\n}\n"
+                       % (sym, x, y, name, attrs % {"W": W, "L": l, "m": m, "model": model}))
+        else:
+            sym, model = p[kind]
+            L = p["lmin"] if l == "min" else l
+            u = p["unit"]
+            out.append("C {%s} %d %d 0 0 {name=%s\nL=%g%s\nW=%g%s\nnf=%d\nmult=%d\nm=%d\nmodel=%s\nspiceprefix=X\n}\n"
+                       % (sym, x, y, name, L, u, w, u, nf, m, m, model))
         for pin, net in nets.items():
             px, py = PIN_XY[kind][pin]
             n += 1

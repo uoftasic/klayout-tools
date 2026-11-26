@@ -25,11 +25,12 @@ from . import netlist
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
-        ast.USub: operator.neg, ast.Pow: operator.pow}
+        ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Pow: operator.pow}
+_CALLS = {"sqrt": lambda x: max(x, 0.0) ** 0.5, "abs": abs, "min": min, "max": max}
 
 
 def _eval(expr, names):
-    """A small arithmetic expression over ``names`` (no calls, no attributes)."""
+    """A small arithmetic expression over ``names``: numbers, + - * / **, and sqrt / abs / min / max."""
     def ev(n):
         if isinstance(n, ast.Expression):
             return ev(n.body)
@@ -43,6 +44,8 @@ def _eval(expr, names):
             return _OPS[type(n.op)](ev(n.left), ev(n.right))
         if isinstance(n, ast.UnaryOp) and type(n.op) in _OPS:
             return _OPS[type(n.op)](ev(n.operand))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _CALLS and not n.keywords:
+            return _CALLS[n.func.id](*[ev(a) for a in n.args])
         raise ValueError("unsupported expression: %s" % expr)
     return ev(ast.parse(str(expr), mode="eval"))
 
@@ -76,9 +79,10 @@ class DeviceMap:
                 continue
         return out
 
-    def resolve(self, dev, scale):
-        """(entry, {pcell param: value}, copies) for a netlist device, or None if unmapped."""
-        e = self.entry(dev.model)
+    def resolve(self, dev, scale, entry=None):
+        """(entry, {pcell param: value}, copies) for a netlist device, or None if unmapped.
+        ``entry`` replaces the map's entry (an override); its ``fixed`` values are copied as they are."""
+        e = entry or self.entry(dev.model)
         if e is None:
             return None
         vals = self.values(dev, scale)
@@ -86,6 +90,7 @@ class DeviceMap:
         for p, expr in e.get("params", {}).items():
             v = _eval(expr, vals)
             params[p] = int(round(v)) if p in e.get("int_params", ["nf", "m", "nx", "ny"]) else round(v, 6)
+        params.update(e.get("fixed", {}))
         copies = int(round(_eval(e["count"], vals))) if e.get("count") else 1
         return e, params, max(copies, 1)
 

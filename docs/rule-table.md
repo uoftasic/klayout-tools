@@ -67,9 +67,44 @@ No value had to change.
 Not probed: rules that need a device around them (poly end caps, contact-to-gate,
 implant enclosures, LDMOS geometry), one-direction enclosures, and Magic-only rules.
 Those are covered by the generators' own DRC tests in the KLayout deck **and** Magic.
-A Magic-deck probe is the obvious next step.
 
-## Findings for upstream (entries 19-20 of [upstream-findings.md](upstream-findings.md))
+### Magic
+
+`python3 -m pdk_rules.probe <pdk> --magic` runs the same two layouts through
+Magic's `drc(full)`. Magic names rules its own way (`met1.2` for the deck's `m1.2`,
+combined messages like `(via.5a - via.4a)`), so a rule counts as caught when the
+fail probe's slot shows a violation that the pass probe's slot does not.
+Result, Nov 26, 2026 (pinned in `tests/rules/test_probes.py`):
+
+| PDK | Probed | Caught by the same Magic rule | Masked | Silent |
+|---|---|---|---|---|
+| sky130A | 63 | 42 | 3 | 18 |
+| gf180mcuD | 32 | 20 | 3 | 9 |
+
+Every caught rule is caught by Magic's rule of the same meaning; no value differs
+from the table except one (below).
+
+- **Masked:** the probe drawn at the value already breaks a rule that Magic reports
+  under the same message, so going one grid step under adds nothing new. This covers
+  sky130 via.4a and via4.4, whose all-round enclosure probes break the
+  one-direction rule (via.5a) that Magic folds into the same message, and mcon
+  spacing. It also covers gf180 V1.2a–V3.2a: Magic merges close cuts into one contact
+  region and regenerates them.
+- **Silent:** Magic builds device and contact types from layer combinations. A lone
+  implant or marker shape (hvi, hvntm, hvtp, lvtn, npc, nsdm, psdm, rpm, urpm, capm,
+  cap2m, dualgate, nplus, pplus), a bare licon or contact cut, or tap/COMP without an
+  implant become no type, or another one, so Magic checks them only inside real
+  devices. Those rules are covered by the generators' DRC tests.
+- **gf180 M4.3 is silent for a real reason:** `gf180mcuD.tech` has
+  `area allm4,obsm4 144000`, i.e. 0.144 um², where M1.3–M3.3, the KLayout deck and
+  the design manual use 0.1444 um². Magic therefore passes a metal4 shape 0.0004 um²
+  too small (finding 23).
+- Cosmetic: the M3.2b, M4.2b and MT.2b messages print `> %c`, which Magic fills
+  with the spacing (0.3 um), so they read "Metal3 > 0.3um spacing to unrelated m3".
+  M1.2b and M2.2b spell out "> 10um". The width threshold itself is 10.005 um in all
+  five rules.
+
+## Findings for upstream (entries 19-20, 23 of [upstream-findings.md](upstream-findings.md))
 
 - **gf180mcu.drc `M*.2b` misses two wide metals.** The rule is "space to wide metal
   (length and width > 10 um): 0.3 um". The deck flags a narrow wire 0.25 um from a

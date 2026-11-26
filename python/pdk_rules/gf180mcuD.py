@@ -15,6 +15,7 @@ LAYERS = {
     "pplus": (31, 0), "dualgate": (55, 0), "contact": (33, 0),
     "metal1": (34, 0), "via1": (35, 0), "metal2": (36, 0), "via2": (38, 0), "metal3": (42, 0),
     "via3": (40, 0), "metal4": (46, 0), "via4": (41, 0), "metal5": (81, 0),
+    "res_mk": (110, 5), "fusetop": (75, 0),
 }
 PIN = {"metal1": (34, 10), "metal2": (36, 10), "metal3": (42, 10), "metal4": (46, 10), "metal5": (81, 10)}
 LABEL = dict(PIN)
@@ -28,6 +29,9 @@ GATE = ("comp", "poly2")
 CONNECT = [("comp", "contact", "metal1"), ("poly2", "contact", "metal1"), ("metal1", "via1", "metal2"),
            ("metal2", "via2", "metal3"), ("metal3", "via3", "metal4"), ("metal4", "via4", "metal5")]
 TOUCH = []
+# device bodies that are not wires: poly2 under RES_MK (a poly resistor), and via4 on FuseTop (the MIM top
+# plate) rather than on metal4; extraction subtracts them
+CUT_OUT = [("poly2", "res_mk"), ("via4", "fusetop")]
 
 RULES = {
     "comp_w": R(0.22, "DF.1a", "drm", kind="width", on="comp"),

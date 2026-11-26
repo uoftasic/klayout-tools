@@ -27,6 +27,7 @@ class Result:
     terminals: int = 0
     nets: int = 0
     opens: dict = field(default_factory=dict)      # net -> [(DPoint, DPoint)] flight lines
+    pairs: dict = field(default_factory=dict)      # net -> [(Terminal, Terminal)]: the ends of each flight line
     shorts: list = field(default_factory=list)     # [sorted net names]
     floating: list = field(default_factory=list)   # [Terminal]
 
@@ -48,6 +49,9 @@ def extract(layout, top, table):
 
     names = set(table.conductors) | {c for _, c, _ in table.connect}
     regions = {n: region(n) for n in names if n in table.layers}
+    for layer, marker in table.cut_out:          # resistor bodies, cuts on a MIM top plate
+        if layer in regions and marker in table.layers:
+            regions[layer] = regions[layer] - region(marker)
     diff, poly = table.gate
     regions["sd"] = regions[diff] - regions[poly]
     del regions[diff]
@@ -85,9 +89,9 @@ def port_terminals(layout, top, ports, table):
 
 def _mst(clusters):
     """Flight lines joining clusters (lists of Terminals): Prim's algorithm on the
-    distance between the closest terminals of two clusters."""
+    distance between the closest terminals of two clusters. [(Terminal, Terminal)]."""
     def gap(a, b):
-        return min(((s.at.distance(t.at), s.at, t.at) for s in a for t in b), key=lambda x: x[0])
+        return min(((s.at.distance(t.at), s, t) for s in a for t in b), key=lambda x: x[0])
 
     done, rest, lines = [clusters[0]], list(clusters[1:]), []
     while rest:
@@ -130,15 +134,18 @@ def check(layout, top, sidecar, table):
     res.nets = len(by_net)
     for net, clusters in sorted(by_net.items()):
         if len(clusters) > 1:
-            res.opens[net] = _mst(sorted(clusters.values(), key=lambda c: (c[0].at.x, c[0].at.y)))
+            res.pairs[net] = _mst(sorted(clusters.values(), key=lambda c: (c[0].at.x, c[0].at.y)))
+            res.opens[net] = [(a.at, b.at) for a, b in res.pairs[net]]
     res.shorts = sorted(sorted(n) for n in by_cluster.values() if len(n) > 1)
     return res
 
 
-def to_rdb(res, top_name, dbu=0.001):
-    """A ReportDatabase with one category per open net, short and floating terminal."""
-    import klayout.rdb as rdb
-    r = rdb.ReportDatabase("SDL connectivity")
+def to_rdb(res, top_name, dbu=0.001, r=None):
+    """A ReportDatabase (``r``, or a new one) with one category per open net, short and floating terminal."""
+    if r is None:
+        import klayout.rdb as rdb
+        r = rdb.ReportDatabase("SDL connectivity")
+    r.description = "SDL connectivity"
     cell = r.create_cell(top_name)
     for net, lines in res.opens.items():
         cat = r.create_category("open %s" % net)

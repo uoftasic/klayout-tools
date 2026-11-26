@@ -80,16 +80,23 @@ PROFILE = {
 
 
 class Layout:
+    """The routing scheme, reusable: a design subclasses it with its own NAME, PORTS and PROFILES, and
+    ``extra_candidates`` for terminals that are not Magic MOS devices."""
+    NAME = "ota5t"
+    PORTS = PORTS
+    PROFILES = PROFILE
+
     def __init__(self, pdk):
         import klayout_magic_pcells as kmp
         self.pdk = pdk
-        self.P = PROFILE[pdk]
+        self.P = self.PROFILES[pdk]
         self.T = pdk_rules.get(pdk)
         if kmp.register(pdk) is None:
             raise RuntimeError("the %s Magic library is not available" % pdk)
         self.ly = db.Layout()
         self.ly.dbu = 0.001
-        self.top = self.ly.create_cell("ota5t")
+        self.top = self.ly.create_cell(self.NAME)
+        self.track_xs = {}             # net -> extra x the net's track must reach (beyond its landings)
         self.L = {k: self.ly.layer(*self.T.layer(v)) for k, v in self.P["layers"].items() if v}
         self.via1 = self.T.um(self.P["layers"]["v1"])
         self.via2 = self.T.um("via2")
@@ -97,13 +104,16 @@ class Layout:
     def box(self, layer, cx, cy, hw, hh):
         self.top.shapes(self.L[layer]).insert(db.DBox(cx - hw, cy - hh, cx + hw, cy + hh))
 
-    def build(self, netlist):
-        self.report, self.sidecar = importer.import_file(self.ly, self.top, netlist, self.pdk)
-        for inst in importer.instances_by_name(self.top).values():
-            inst.change_pcell_parameters(self.P["straps"])
-        insts = importer.instances_by_name(self.top)          # the PCell changes replaced the instances
-        for name, (x, y) in self.P["place"].items():
-            insts[name].dcplx_trans = db.DCplxTrans(1.0, self.P.get("rotate", 0), False, x, y)
+    def kind(self, name):
+        return self.sidecar["instances"][name].get("kind")
+
+    def build(self, netlist, overrides=None):
+        self.report, self.sidecar = importer.import_file(self.ly, self.top, netlist, self.pdk, overrides=overrides)
+        for name, inst in importer.instances_by_name(self.top).items():
+            straps = self.P["straps"] if self.kind(name) == "mos" else self.P.get("straps_kind", {}).get(self.kind(name))
+            if straps:
+                inst.change_pcell_parameters(straps)
+        self.place(importer.instances_by_name(self.top))     # the PCell changes replaced the instances
         self.insts = importer.instances_by_name(self.top)
         self.rings = []
         if self.P.get("rings"):
@@ -122,10 +132,23 @@ class Layout:
                     self.top.shapes(self.L["nwell"]).insert(outer.enlarged(e, e))
         else:
             # one n-well over both pMOS (two wells would have to be far apart)
-            pw = [self.insts[n].dbbox() for n in self.P["pmos"]]
-            self.top.shapes(self.L["nwell"]).insert(db.DBox(pw[0].left, pw[0].bottom, pw[1].right, pw[1].top))
+            pw = db.DBox()
+            for n in self.P["pmos"]:
+                pw += self.insts[n].dbbox()
+            self.top.shapes(self.L["nwell"]).insert(pw)
+        self.before_route()
         self.route()
         return self
+
+    def place(self, insts):
+        """Each instance to its ``place`` entry: (x, y[, rotation]) of the cell's origin."""
+        for name, at in self.P["place"].items():
+            x, y = at[0], at[1]
+            rot = at[2] if len(at) > 2 else self.P.get("rotate", 0)
+            insts[name].dcplx_trans = db.DCplxTrans(1.0, rot, False, x, y)
+
+    def before_route(self):
+        """A subclass's extra drawing once the devices are placed (rings, fills)."""
 
     # ---------------------------------------------------------------- pads
     def pad(self, x, y, horizontal):
@@ -158,6 +181,8 @@ class Layout:
         out = []
         m1 = self.L["m1"]
         for name, inst in self.insts.items():
+            if self.kind(name) != "mos":
+                continue
             nets = self.sidecar["instances"][name]["terminals"]
             for t in terminals.mos_terminals(self.ly, inst, name, self.T):
                 if t.name in ("D", "S"):
@@ -172,7 +197,9 @@ class Layout:
             # the device's outer edge: Magic's ring when it has one, else the cell's box
             ring = self._ring(inst) if not self.P.get("rings") else inst.dbbox()
             if self.P["gate"] == "bar":
-                bar = tr * gate_local[0]
+                # the extension runs along the bar's thin band (Magic's bar is a strip with taller patches at
+                # the contacts): at the patches' height it would leave notches between them (m1.2)
+                bar = tr * self._bar_band(cell, gate_local[0])
                 gc = []
                 for d in (0.5, 0.9, 1.3, 1.7):
                     for side in (1, -1):
@@ -197,7 +224,22 @@ class Layout:
         for net, outer, width in self.rings:
             # body: along the bottom side of each GUARD_RING (metal1 all round)
             out.append((net, "ring", self._along(outer, outer.bottom + width / 2)))
-        return out
+        return out + self.extra_candidates()
+
+    def extra_candidates(self):
+        """More (net, kind, [(x, y, extra, horizontal)]) for a subclass's other devices."""
+        return []
+
+    def _bar_band(self, cell, bar):
+        """``bar`` (a gate bar's box, the cell's coordinates) cut to the metal1 height at its thinner end."""
+        m1 = db.Region(cell.begin_shapes_rec(self.L["m1"]))
+        best = bar
+        for x in (bar.left, bar.right - 0.01):
+            cut = (m1 & db.Region(db.DBox(x, bar.bottom, x + 0.01, bar.top).to_itype(self.ly.dbu))).bbox()
+            cut = cut.to_dtype(self.ly.dbu)
+            if not cut.empty() and cut.height() < best.height():
+                best = db.DBox(bar.left, cut.bottom, bar.right, cut.top)
+        return best
 
     @staticmethod
     def _along(box, y):
@@ -244,17 +286,18 @@ class Layout:
             self.box("v1", x, y, v1, v1)
             self.top.shapes(self.L["m2"]).insert(self.stub(x, y, net))
             ty = self.P["track"][net]
-            # one via2 where stubs of a net overlap at the track
-            if all(abs(x - vx) >= self.via2 + self.T.um("via2_s") for vx, vy in vias2 if vy == ty):
+            # one via2 where stubs of a net overlap at the track; none on a track that is a device's
+            # bus (the bus has its own via2 array, and Magic won't let cuts overlap across cells)
+            if net not in self.P.get("bus_tracks", ()) and all(abs(x - vx) >= self.via2 + self.T.um("via2_s") for vx, vy in vias2 if vy == ty):
                 self.box("v2", x, ty, v2, v2)
                 vias2.append((x, ty))
         m3w = self.P["m3w"]
         for net, ty in self.P["track"].items():
-            xs = [x for n, x, *_ in self.lands if n == net]
+            xs = [x for n, x, *_ in self.lands if n == net] + self.track_xs.get(net, [])
             if not xs:
                 continue
             self.top.shapes(self.L["m3"]).insert(db.DBox(min(xs) - 0.3, ty - m3w / 2, max(xs) + 0.3, ty + m3w / 2))
-            if net in PORTS:
+            if net in self.PORTS:
                 metal = self.P["layers"]["m3"]
                 x = max(xs) + 0.1
                 self.top.shapes(self.ly.layer(*self.T.label[metal])).insert(db.DText(net, x, ty))

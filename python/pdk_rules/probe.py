@@ -7,9 +7,14 @@ a PDK go into one layout, each in its own slot, so the deck runs twice per
 PDK; a marker belongs to the probe whose slot it lies in, and counts for a
 rule when its category is the rule's id (``Rule.rule``, or ``Rule.probe_ids``).
 
-    python3 -m pdk_rules.probe sky130A [--work DIR]
+    python3 -m pdk_rules.probe sky130A [--work DIR] [--magic]
 
-Needs the klayout Python module and the PDK under $PDK_ROOT.
+``probe_magic`` runs the same layouts through Magic's drc(full). Magic's rule
+names differ from the KLayout deck's, so a rule counts as caught there when
+the fail probe's slot has a violation the pass probe's slot has not.
+
+Needs the klayout Python module and the PDK under $PDK_ROOT (and Magic for
+``--magic``).
 """
 
 import math
@@ -164,13 +169,87 @@ def probe(pdk, work=None):
     return out
 
 
+MAGIC_TCL = r'''
+catch {crashbackups stop}
+drc off
+gds read %(gds)s
+load PROBES
+select top cell
+box grow c 10um
+drc euclidean on
+drc style drc(full)
+drc check
+drc catchup
+set s [cif scale out]
+set fh [open %(out)s w]
+foreach {why boxes} [drc listall why] {
+    foreach b $boxes {
+        set x [expr {([lindex $b 0] + [lindex $b 2]) * 0.5 * $s}]
+        puts $fh "$x\t[string map {"\t" " " "\n" " "} $why]"
+    }
+}
+close $fh
+puts stdout "MDRC_DONE"
+quit -noprompt
+'''
+
+
+def run_magic(t, gds, work, timeout=1800):
+    """{slot index: {Magic's violation text}} of drc(full) on a probe layout."""
+    out = os.path.splitext(gds)[0] + ".magic.txt"
+    tcl = os.path.join(work, "probe_drc.tcl")
+    with open(tcl, "w") as f:
+        f.write(MAGIC_TCL % {"gds": os.path.abspath(gds), "out": os.path.abspath(out)})
+    rc = os.path.join(PDK_ROOT, t.name, "libs.tech", "magic", t.name + ".magicrc")
+    p = subprocess.run(["magic", "-dnull", "-noconsole", "-rcfile", rc, tcl], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, timeout=timeout, cwd=work)
+    if "MDRC_DONE" not in p.stdout:
+        raise RuntimeError("Magic DRC did not finish: %s" % (p.stdout + p.stderr)[-800:])
+    per_slot = {}
+    with open(out, errors="replace") as f:
+        for line in f:
+            x, why = line.rstrip("\n").split("\t", 1)
+            per_slot.setdefault(int(math.floor((float(x) + SLOT / 4) / SLOT)), set()).add(why)
+    return per_slot
+
+
+def probe_magic(pdk, work=None):
+    """{rule key: (status, detail)} against Magic's drc(full); status "ok" (the
+    fail probe brings a new violation, named in detail), "masked" (it brings
+    none, but the pass probe already has one Magic reports under a combined
+    message, e.g. "(via.5a - via.4a)") or "silent" (nothing: Magic folds the
+    probe's layers into other types, merges the cuts, or uses another value)."""
+    import klayout.db  # noqa: F401
+    t = get(pdk)
+    work = work or tempfile.mkdtemp(prefix="mprobe_%s_" % pdk)
+    os.makedirs(work, exist_ok=True)
+    found = {}
+    slots = None
+    for which in ("pass", "fail"):
+        ly, slots = build(t, which)
+        gds = os.path.join(work, "%s_%s.gds" % (pdk, which))
+        ly.write(gds)
+        found[which] = run_magic(t, gds, work)
+    out = {}
+    for i, key in slots.items():
+        p, f = found["pass"].get(i, set()), found["fail"].get(i, set())
+        if f - p:
+            out[key] = ("ok", "; ".join(sorted(f - p)))
+        elif f:
+            out[key] = ("masked", "; ".join(sorted(f)))
+        else:
+            out[key] = ("silent", "")
+    return out
+
+
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("pdk")
     ap.add_argument("--work")
+    ap.add_argument("--magic", action="store_true", help="probe Magic's drc(full) instead of the KLayout deck")
     a = ap.parse_args(argv)
-    res = probe(a.pdk, a.work)
+    res = (probe_magic if a.magic else probe)(a.pdk, a.work)
     t = get(a.pdk)
     bad = 0
     for key, (status, detail) in sorted(res.items()):

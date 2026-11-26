@@ -1,0 +1,13 @@
+** sch_path: /foss/designs/klayout-tools/designs/ldo/sky130A/ldo.sch
+.subckt ldo VREF VBIAS VOUT VIN VSS
+*.PININFO VREF:I VBIAS:I VOUT:O VIN:B VSS:B
+XM1 N1 FB TAIL VSS sky130_fd_pr__nfet_01v8 L=0.5 W=4 nf=2
+XM2 PG VREF TAIL VSS sky130_fd_pr__nfet_01v8 L=0.5 W=4 nf=2
+XM3 N1 N1 VIN VIN sky130_fd_pr__pfet_01v8 L=0.5 W=8 nf=2
+XM4 PG N1 VIN VIN sky130_fd_pr__pfet_01v8 L=0.5 W=8 nf=2
+XM5 TAIL VBIAS VSS VSS sky130_fd_pr__nfet_01v8 L=2 W=4 nf=2
+XMP VOUT PG VIN VIN sky130_fd_pr__pfet_01v8 L=0.15 W=50 nf=10 m=8
+XRT FB VOUT VSS sky130_fd_pr__res_xhigh_po_0p35 L=20 mult=1
+XRB1 RM FB VSS sky130_fd_pr__res_xhigh_po_0p35 L=20 mult=1
+XRB2 VSS RM VSS sky130_fd_pr__res_xhigh_po_0p35 L=20 mult=1
+.ends

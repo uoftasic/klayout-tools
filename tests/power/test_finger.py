@@ -1,5 +1,7 @@
-"""The metallised multi-finger baseline (klayout_power_pcells.finger): DRC-clean
-in the KLayout deck and Magic, and a metal resistance that behaves.
+"""The metallised multi-finger FET (klayout_power_pcells.finger, the
+PWR_FINGER PCell): DRC-clean in the KLayout deck and Magic, matching one
+device of W in both LVS engines (gate pad and labels), and a metal
+resistance that behaves.
 
     python3 -m unittest tests.power.test_finger
 """
@@ -36,6 +38,53 @@ class TestFinger(unittest.TestCase):
                 os.makedirs(w, exist_ok=True)
                 self.assertEqual(verify.klayout_drc(gds, "FINGER", w), {})
                 self.assertEqual(verify.magic_drc(gds, "FINGER", w), {})
+
+    def test_lvs(self):
+        from klayout_power_pcells import finger, verify
+        for name, kw in (("n18", {"W": 40}), ("n5v", {"device": "nfet_g5v0d10v5", "W": 30, "l": 0.5}),
+                         ("p18m3", {"device": "pfet_01v8", "W": 60, "w_finger": 6.0, "bus_metals": ("met2", "met3")})):
+            with self.subTest(name):
+                kw = dict({"device": "nfet_01v8", "l": 0.15}, **kw)
+                f = finger.build(**kw)
+                gds = os.path.join(self.work, name + "_lvs.gds")
+                f.layout.write(gds)
+                w = os.path.join(self.work, name + "_lvs")
+                os.makedirs(w, exist_ok=True)
+                model = "sky130_fd_pr__" + kw["device"]
+                spice, _ = verify.extract(gds, "FINGER", w)
+                ok, text = verify.netgen_lvs(spice, "FINGER", model, kw["W"], kw["l"], w, body="B")
+                self.assertTrue(ok, text[-1500:])
+                ref = os.path.join(w, "ref.spice")
+                with open(ref, "w") as fh:
+                    fh.write(".subckt FINGER S D G B\nXM1 D G S B %s W=%g L=%g\n.ends\n" % (model, kw["W"], kw["l"]))
+                ok, info = verify.klayout_lvs(gds, "FINGER", ref, os.path.join(w, "kl"))
+                self.assertTrue(ok, info["circuits"])
+
+    def test_body_to_source(self):
+        from klayout_power_pcells import finger, verify
+        f = finger.build("pfet_01v8", W=40, bus_metals=("met2", "met3"), body_to_source=True)
+        gds = os.path.join(self.work, "tie.gds")
+        f.layout.write(gds)
+        w = os.path.join(self.work, "tie")
+        os.makedirs(w, exist_ok=True)
+        self.assertEqual(verify.klayout_drc(gds, "FINGER", w), {})
+        self.assertEqual(verify.magic_drc(gds, "FINGER", w), {})
+        spice, _ = verify.extract(gds, "FINGER", w)
+        ok, text = verify.netgen_lvs(spice, "FINGER", "sky130_fd_pr__pfet_01v8", 40, 0.15, w, body="S")
+        self.assertTrue(ok, text[-1500:])
+
+    def test_pcell(self):
+        import klayout.db as db
+        from klayout_power_pcells import pcell
+        self.assertIsNotNone(pcell.register())
+        ly = db.Layout()
+        ly.dbu = 0.001
+        good = ly.create_cell("PWR_FINGER", "sky130_power", {"device": "pfet_01v8", "W": 40.0, "w_finger": 5.0})
+        texts = lambda c: [s.text.string for s in c.shapes(ly.layer(255, 0)).each() if s.is_text()]  # noqa: E731
+        self.assertEqual(texts(good), [])
+        self.assertGreater(good.dbbox().width(), 4.0)
+        bad = ly.create_cell("PWR_FINGER", "sky130_power", {"device": "nfet_g5v0d16v0", "W": 40.0})
+        self.assertTrue(texts(bad) and "HW_FET" in texts(bad)[0], texts(bad))
 
     def test_ron(self):
         from klayout_power_pcells import finger

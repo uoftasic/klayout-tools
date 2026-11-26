@@ -53,6 +53,43 @@ the check shows what that broke (their gate bars and rings moved: VINP, VINN and
 nets); moving XM2's source to VSS is reported as rewired and shows up as a TAIL/VSS short until rerouted; an
 added device is parked below with its nets open; a removed one stays in the layout.
 
+## Overrides: another cell for one device
+
+`importer.plan`/`import_file`/`eco` take `overrides`, per netlist device, an entry that replaces the map's. The
+LDO's pass device, drawn in the schematic as 8 parallel pfets (`W=50 nf=10 m=8`, so the sky130 models bin), goes
+into the layout as one `PWR_FINGER` of W 400 um:
+
+```python
+{"XMP": {"library": "sky130_power", "cell": "PWR_FINGER", "kind": "labels", "terminals": ["D", "G", "S", "B"],
+         "params": {"W": "W * m", "w_finger": "W / nf", "L": "L"},
+         "fixed": {"device": "pfet_01v8", "bus_metals": "met2,met3"}}}
+```
+
+`params` are expressions over the netlist values as in the maps, `fixed` values are copied as they are, and an
+entry without `count` gives one instance. Kind `labels` reads the terminals from the cell's own pin texts
+(`PWR_FINGER` labels S, D, G, B). The overrides are stored in the sidecar, so an ECO applies them again: changing
+the schematic's `m` from 8 to 10 changes the one PWR_FINGER's W from 400 to 500 um (`tests/sdl/test_overrides.py`).
+
+## In KLayout: Tools > Schematic-driven layout
+
+`pymacros/sdl.lym` installs the menu (`python/sdl/ui.py`; the steps themselves are `sdl.session`, which runs
+headless):
+
+| Item | What it does |
+|---|---|
+| Import schematic netlist... | Places the netlist's devices into the current cell (parked below it; already linked instances only get new parameters) and links the layout to the schematic. The PDK comes from the layout's technology (`sky130A`, `gf180mcu`), else `$PDK`. |
+| Check connectivity (Ctrl+Alt+K) | Opens, shorts and floating terminals in the marker browser ("SDL connectivity"); yellow flight lines join the pieces of each open net, floating terminals are boxed in magenta. |
+| Live connectivity | The check again a second after each edit settles (cells up to 2 mm on a side). |
+| Update from schematic (ECO)... | Re-imports a changed netlist (by default the linked one) onto the placed layout and shows what changed. |
+| Save schematic link | Writes `<layout>.sdl.json` once the layout has a file name. An import into an unsaved layout keeps the link in the session until then; a check on a saved layout writes it too. |
+| Clear flight lines | |
+| Route all flight lines (Ctrl+Alt+R), Label ports; the Route tool in the toolbar | Wiring by hand (the wire follows the cursor) and routing flight lines: see [route.md](route.md). |
+
+`tests/sdl/test_session.py` covers the steps headless, and `tests/gui/test_sdl_gui.py` runs the menu in KLayout
+under Xvfb: on the routed OTA the check is clean; after every metal3 track is cut, five nets are open and flight
+lines are drawn; a Ctrl+click with the Route tool routes one of them, undo takes it back, a wire drawn by hand closes
+a cut, Route all closes them all.
+
 ## Why not JKU's importer as it is
 
 [prior-art-sdl.md](prior-art-sdl.md) picked JKU's NetlistImport as the base. Trying it on these PDKs showed three
@@ -69,10 +106,37 @@ once it supports expressions; that would be the contribution to propose.
 
 ## Limits
 
-- MOS only: resistors, capacitors and diodes need terminal rules of their own (sky130A labels them, gf180mcuD
-  doesn't).
+- Devices: MOS, the precision poly resistors (sky130 `res_high_po_*`/`res_xhigh_po_*`, gf180mcuD
+  `ppolyf_*`/`npolyf_*`) and the MIM capacitors (sky130 `cap_mim_m3_1/2`, gf180mcuD `cap_mim_2f0fF` →
+  Magic's `cap_mim_2p0fF`). Resistor terminals are the contact heads (P at the far end of the body, M at the
+  near end, as xschem orders `M P B`), capacitor terminals the top-plate metal (P) and the strip down to the
+  bottom plate (M); on sky130A both match Magic's labels (`tests/sdl/test_passives.py`). Extraction subtracts
+  the device bodies listed in the rule table's `CUT_OUT` (resistor poly, cuts on a MIM top plate), so the ends
+  and plates stay apart.
+- Diodes, bipolar transistors and MOM capacitors (`tests/sdl/test_devices.py`):
+
+  | | sky130A | gf180mcuD |
+  |---|---|---|
+  | Diodes | `diode_pw2nd_*`, `diode_pd2nw_*` (5 V, 11 V, lvt/hvt/nvt): W and L from xschem's `area`/`perim` (1e-12 um², 1e-6 um) | `diode_nd2ps_*`, `diode_pd2nw_*` (3.3 V, 6 V): W and L from `area`/`pj` (m², m; `D` lines with quoted expressions) |
+  | BJTs | `pnp_05v5_*` (C B E), `npn_05v5_*`, `npn_11v0_*` (C B E S) | `npn_*` (C B E S), `pnp_*` (C B E) |
+  | MOM capacitors | `cap_vpp_*` (the four klayout-magic-pcells has: C0 C1 B) | none in klayout-magic-pcells |
+
+  Diodes and BJTs are found from geometry (kind `rings`): Magic draws them as concentric pieces, so the cell's
+  separately connected pieces, ordered by outline, are the terminals, innermost first (a diode's diffusion, then
+  its well tap ring; a BJT's emitter, base, collector, substrate); they agree with Magic's own labels. The pins on
+  the substrate itself (a pw2nd/nd2ps diode's anode, a pnp's collector, the npn's S) are one net with every other
+  substrate tie in the silicon, so tie them to ground in the schematic; an npn's S and a MOM capacitor's bulk
+  have no terminal of their own (no ring), like a tapless MOS body. MOM capacitors are found from their `C0`/`C1`
+  pin labels (kind `pinlabels`).
+  LVS: diodes and BJTs match in both engines on sky130A; on gf180mcuD in the KLayout deck, and in netgen except
+  the pnps other than `pnp_10p00x00p42` (Magic extracts them all as that one). MOM capacitors match in neither
+  engine (Magic doesn't extract the cell; the KLayout deck leaves its bulk off the substrate). The deck-side
+  rewrites and these limits are findings 26-31 in [upstream-findings.md](upstream-findings.md). A device whose
+  netlist line lacks a parameter its map needs (a diode without `perim`) is reported as unmapped with the reason.
+  Not mapped: photodiodes, inductors, ESD devices.
 - Bulk terminals only where the cell has a tap; a tapless unit's body is not checked.
-- The checker is batch; a live mode on live_verify's dirty-area machinery is next, then ratsnest drawing in the view.
+- Live mode re-checks the whole cell after each edit (fine for blocks, not for a chip); shorts are listed, not
+  drawn.
 - Placement is parking, not floorplanning.
 
 Tests: `python3 -m unittest discover -s tests/sdl -t .` (the OTA on both PDKs: units, GDS round trip, update,

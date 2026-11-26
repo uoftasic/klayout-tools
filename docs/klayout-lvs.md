@@ -13,14 +13,20 @@ decks** on layouts built from this package's PCells, and the helper that does it
 | CC_ARRAY diff pair `A:4,B:4`, routed, tapless units | sky130A | `sky130.lvs` | match |
 | CC_ARRAY separate-source pair, dummies tied to `DUM` | sky130A | `sky130.lvs` | match |
 | CC_ARRAY 1:3 pfet mirror, symmetric pattern | sky130A | `sky130.lvs` | match |
+| HW_FET 3x3: nfet_01v8, pfet_01v8, nfet_g5v0d10v5; body on S (source taps) and on B; diagonal and staircase runners (Nov 26) | sky130A | `sky130.lvs` | match, against one device of W_total |
+| HW_FET 3x3, nfet/pfet_g5v0d16v0 (LDMOS) | sky130A | `sky130.lvs` | no device extracted: the deck has no g5v0d16v0 (finding 24) |
+| Routed 5T OTA (`designs/ota5t`) | sky130A, gf180mcuD | both decks | match (`tests/sdl/test_ota_layout.py`) |
 
 Each case also has a negative control that must fail: a doubled pfet W
 (sky130A inverter), X-prefixed devices (gf180mcuD inverter, see below) and one A unit
-whose gate is moved to `B_G` (diff pair). The array cases are the ones netgen
-matches in `tests/centroid/test_router.py`, so both LVS engines now agree on them.
+whose gate is moved to `B_G` (diff pair), and a schematic with 10 % less W (HW_FET).
+The array and HW_FET cases are the ones netgen matches in
+`tests/centroid/test_router.py` and `tests/power/test_waffle.py`, so both LVS engines
+agree on them. The one exception is the 16 V LDMOS, which only Magic + netgen can
+check: Magic extracts it through `extract_ld`.
 
-Not tried yet: HW_FET (180 parallel devices, deep n-well, LDMOS), gf180mcuD routed
-arrays (the router is sky130A-only), and the IHP decks.
+Not tried yet: gf180mcuD routed arrays (the router is sky130A-only), and the IHP decks.
+Those come with the IHP ports (Phase 8).
 
 ## Settings the decks need
 

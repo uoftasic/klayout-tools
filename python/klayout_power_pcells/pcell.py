@@ -1,4 +1,5 @@
-"""The ``sky130_power`` KLayout library: the hybrid-waffle FET as a PCell.
+"""The ``sky130_power`` KLayout library: the hybrid-waffle FET as a PCell
+(``PWR_FINGER``, the metallised finger FET, is in finger_pcell.py).
 
 * produce draws through ``backend.HWGenerator`` (memo, disk cache, then
   waffle.py), copies the flat GDS into the cell and stamps it. It never
@@ -226,9 +227,11 @@ class HWFetPCell(db.PCellDeclarationHelper):
 class PowerLibrary(db.Library):
     def __init__(self):
         super().__init__()
-        self.description = "Hybrid-waffle power MOSFET for sky130A"
+        self.description = "Power MOSFETs for sky130A: hybrid waffle (HW_FET), metallised fingers (PWR_FINGER)"
         self.layout().dbu = 0.001
         self.layout().register_pcell(PCELL_NAME, HWFetPCell())
+        from .finger_pcell import PCELL_NAME as FINGER_NAME, FingerPCell
+        self.layout().register_pcell(FINGER_NAME, FingerPCell())
         self.register(LIBRARY_NAME)
 
 

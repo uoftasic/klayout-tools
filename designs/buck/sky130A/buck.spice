@@ -1,0 +1,16 @@
+** sch_path: /foss/designs/klayout-tools/designs/buck/sky130A/buck.sch
+.subckt buck HSON LSON SW VIN PGND
+*.PININFO HSON:I LSON:I SW:O VIN:B PGND:B
+XMHN1 H1 HSON PGND PGND sky130_fd_pr__nfet_01v8 L=0.15 W=1 nf=1
+XMHP1 H1 HSON VIN VIN sky130_fd_pr__pfet_01v8 L=0.15 W=2 nf=1
+XMHN2 H2 H1 PGND PGND sky130_fd_pr__nfet_01v8 L=0.15 W=6 nf=2
+XMHP2 H2 H1 VIN VIN sky130_fd_pr__pfet_01v8 L=0.15 W=12 nf=4
+XMHN3 PGH H2 PGND PGND sky130_fd_pr__nfet_01v8 L=0.15 W=36 nf=6
+XMHP3 PGH H2 VIN VIN sky130_fd_pr__pfet_01v8 L=0.15 W=72 nf=12
+XMLN1 L1 LSON PGND PGND sky130_fd_pr__nfet_01v8 L=0.15 W=2 nf=1
+XMLP1 L1 LSON VIN VIN sky130_fd_pr__pfet_01v8 L=0.15 W=4 nf=1
+XMLN2 NGL L1 PGND PGND sky130_fd_pr__nfet_01v8 L=0.15 W=20 nf=4
+XMLP2 NGL L1 VIN VIN sky130_fd_pr__pfet_01v8 L=0.15 W=40 nf=8
+XMPH SW PGH VIN VIN sky130_fd_pr__pfet_01v8 L=0.15 W=100 nf=20 m=20
+XMNL SW NGL PGND PGND sky130_fd_pr__nfet_01v8 L=0.15 W=100 nf=20 m=10
+.ends

@@ -1,0 +1,16 @@
+** sch_path: /foss/designs/klayout-tools/designs/buck/gf180mcuD/buck.sch
+.subckt buck HSON LSON SW VIN PGND
+*.PININFO HSON:I LSON:I SW:O VIN:B PGND:B
+MHN1 H1 HSON PGND PGND nfet_03v3 L=0.28u W=1u nf=1
+MHP1 H1 HSON VIN VIN pfet_03v3 L=0.28u W=2u nf=1
+MHN2 H2 H1 PGND PGND nfet_03v3 L=0.28u W=6u nf=2
+MHP2 H2 H1 VIN VIN pfet_03v3 L=0.28u W=12u nf=4
+MHN3 PGH H2 PGND PGND nfet_03v3 L=0.28u W=36u nf=6
+MHP3 PGH H2 VIN VIN pfet_03v3 L=0.28u W=72u nf=12
+MLN1 L1 LSON PGND PGND nfet_03v3 L=0.28u W=2u nf=1
+MLP1 L1 LSON VIN VIN pfet_03v3 L=0.28u W=4u nf=1
+MLN2 NGL L1 PGND PGND nfet_03v3 L=0.28u W=20u nf=4
+MLP2 NGL L1 VIN VIN pfet_03v3 L=0.28u W=40u nf=8
+MPH SW PGH VIN VIN pfet_03v3 L=0.28u W=100u nf=20 m=20
+MNL SW NGL PGND PGND nfet_03v3 L=0.28u W=100u nf=20 m=10
+.ends

@@ -2,8 +2,8 @@
 # klayout-magic-pcells (the dependency) checked out next to it at the
 # version grain.xml names. Two jobs:
 #   power    tests/power: HW_FET generator, PCell, analysis and backend
-#   plugins  tests/rules, centroid, gen, lvs and live_verify (gf180mcuD cases included)
-# Not run on GitHub yet.
+#   plugins  tests/rules, sdl, centroid, gen, lvs and live_verify (gf180mcuD cases included)
+# Image: iic-osic-tools 2026.11, the version the designs and tests are developed in.
 name: plugins
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  KMP_IMAGE: hpretl/iic-osic-tools@sha256:3c371645b19c6f6564dc8c7b21e39ad1c1833d274fe5b85639afe1ba9d7987e7
+  KMP_IMAGE: hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380
   KMP_REF: v0.6.3
 
 jobs:

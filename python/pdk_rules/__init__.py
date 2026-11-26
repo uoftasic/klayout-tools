@@ -43,6 +43,7 @@ class Table:
         self.gate = tuple(mod.GATE)
         self.connect = list(mod.CONNECT)
         self.touch = list(mod.TOUCH)
+        self.cut_out = list(getattr(mod, "CUT_OUT", []))
 
     def rule(self, key):
         return self.rules[key]

@@ -1,0 +1,33 @@
+* LDO, gf180mcuD, typical: VOUT = 1.5 VREF = 2.4 V; load regulation, line regulation, load step
+* ngspice -b tb_ldo.spice   (from this folder; needs $PDK_ROOT)
+.include /foss/pdks/gf180mcuD/libs.tech/ngspice/design.ngspice
+.lib /foss/pdks/gf180mcuD/libs.tech/ngspice/sm141064.ngspice typical
+.lib /foss/pdks/gf180mcuD/libs.tech/ngspice/sm141064.ngspice res_typical
+.include ldo.spice
+VIN VIN 0 3.3
+VSS VSS 0 0
+VR VREF 0 1.6
+VB VBIAS 0 0.9
+X1 VREF VBIAS VOUT VIN VSS ldo
+CL VOUT 0 1u
+IL VOUT 0 PULSE(1m 10m 20u 100n 100n 40u 100u)
+.control
+op
+print v(vout) v(x1.pg) i(VIN)
+dc IL 0 20m 0.5m
+meas dc vout_1m find v(vout) at=1m
+meas dc vout_10m find v(vout) at=10m
+let load_reg_mv_per_ma = 1e3 * (vout_1m - vout_10m) / 9
+print load_reg_mv_per_ma
+alter IL dc = 10m
+dc VIN 2.9 3.6 0.02
+meas dc vout_l find v(vout) at=3.0
+meas dc vout_h find v(vout) at=3.6
+let line_reg_mv_per_v = 1e3 * (vout_h - vout_l) / 0.6
+print line_reg_mv_per_v
+tran 50n 80u
+meas tran vout_pre find v(vout) at=19u
+meas tran undershoot min v(vout) from=20u to=40u
+meas tran vout_post find v(vout) at=59u
+.endc
+.end

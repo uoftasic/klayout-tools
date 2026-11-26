@@ -35,16 +35,34 @@ def instances_by_name(top):
     return {n: i for i in top.each_inst() for n in (instance_name(i),) if n}
 
 
+def _differs(a, b):
+    try:
+        return abs(float(a) - float(b)) > 1e-9
+    except (TypeError, ValueError):
+        return str(a) != str(b)
+
+
 def _names(dev, copies):
     return [dev.name] if copies == 1 else ["%s#%d" % (dev.name, k + 1) for k in range(copies)]
 
 
-def plan(circuit, pdk, devmap=None):
-    """(instances, unmapped): instances = {name: {model, library, cell, params, terminals, kind}}."""
+def plan(circuit, pdk, devmap=None, overrides=None):
+    """(instances, unmapped): instances = {name: {model, library, cell, params, terminals, kind}}.
+
+    ``overrides`` {netlist device name: entry} puts another cell in for one device, e.g. one PWR_FINGER for a
+    pass device the schematic draws as m parallel transistors:
+    {"XMP": {"library": "sky130_power", "cell": "PWR_FINGER", "kind": "labels", "terminals": ["D", "G", "S", "B"],
+             "params": {"W": "W * m", "w_finger": "W / nf", "L": "L"}, "fixed": {"device": "pfet_01v8"}}}
+    An entry without ``count`` gives one instance; ``kind`` "labels" finds its terminals from the cell's labels."""
     dm = devmap or DeviceMap.load(pdk)
+    overrides = overrides or {}
     out, unmapped = {}, []
     for dev in circuit.devices:
-        r = dm.resolve(dev, circuit.scale)
+        try:
+            r = dm.resolve(dev, circuit.scale, overrides.get(dev.name))
+        except KeyError as e:                       # a parameter the map's expressions need is not on the line
+            unmapped.append("%s (%s: no %s)" % (dev.name, dev.model, e.args[0]))
+            continue
         if r is None:
             unmapped.append(dev.name + " (" + dev.model + ")")
             continue
@@ -52,6 +70,9 @@ def plan(circuit, pdk, devmap=None):
         for name in _names(dev, copies):
             out[name] = {"model": dev.model, "library": e["library"], "cell": e["cell"], "kind": e.get("kind", ""),
                          "params": params, "terminals": dm.nets(dev, e)}
+            for k in ("rings", "labels"):           # how the terminal finder reads this cell
+                if k in e:
+                    out[name][k] = e[k]
     return out, unmapped
 
 
@@ -79,11 +100,11 @@ def _park(layout, top, cells):
     return pos
 
 
-def apply(layout, top, circuit, pdk, devmap=None):
+def apply(layout, top, circuit, pdk, devmap=None, overrides=None):
     """Create or update ``top`` from ``circuit``. Returns the report:
     {"added", "updated", "unchanged", "removed", "unmapped"} (instance names)."""
     import klayout.db as db
-    want, unmapped = plan(circuit, pdk, devmap)
+    want, unmapped = plan(circuit, pdk, devmap, overrides)
     have = instances_by_name(top)
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
               "unmapped": unmapped}
@@ -92,7 +113,7 @@ def apply(layout, top, circuit, pdk, devmap=None):
         inst = have.get(name)
         if inst is not None:
             cur = inst.pcell_parameters_by_name() if inst.is_pcell() else {}
-            diff = {k: v for k, v in spec["params"].items() if k not in cur or abs(float(cur[k]) - float(v)) > 1e-9}
+            diff = {k: v for k, v in spec["params"].items() if k not in cur or _differs(cur[k], v)}
             if diff:
                 inst.change_pcell_parameters(diff)
                 report["updated"].append(name)
@@ -111,14 +132,17 @@ def apply(layout, top, circuit, pdk, devmap=None):
     return report, want
 
 
-def sidecar(circuit, want, pdk, schematic=None):
+def sidecar(circuit, want, pdk, schematic=None, overrides=None):
     """The sidecar dict for a layout made from ``circuit``."""
     src = {}
     if schematic and os.path.isfile(schematic):
         with open(schematic, "rb") as f:
             src = {"path": os.path.abspath(schematic), "sha256": hashlib.sha256(f.read()).hexdigest()}
-    return {"format": FORMAT, "pdk": pdk, "top": circuit.name, "source": src, "ports": list(circuit.ports),
-            "instances": want}
+    out = {"format": FORMAT, "pdk": pdk, "top": circuit.name, "source": src, "ports": list(circuit.ports),
+           "instances": want}
+    if overrides:
+        out["overrides"] = overrides
+    return out
 
 
 def sidecar_path(layout_path):
@@ -143,11 +167,11 @@ def read_sidecar(path):
     return data
 
 
-def import_file(layout, top, netlist_path, pdk, devmap=None, subckt=None):
-    """Read a netlist file and apply it; returns (report, sidecar dict)."""
+def import_file(layout, top, netlist_path, pdk, devmap=None, subckt=None, overrides=None):
+    """Read a netlist file and apply it; returns (report, sidecar dict). ``overrides``: see ``plan``."""
     circuit = nl.read_file(netlist_path, subckt)
-    report, want = apply(layout, top, circuit, pdk, devmap)
-    return report, sidecar(circuit, want, pdk, netlist_path)
+    report, want = apply(layout, top, circuit, pdk, devmap, overrides)
+    return report, sidecar(circuit, want, pdk, netlist_path, overrides)
 
 
 def net_changes(old, new):
@@ -176,7 +200,7 @@ def net_changes(old, new):
     return {"renamed": renamed, "rewired": sorted(rewired)}
 
 
-def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None):
+def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, overrides=None):
     """Re-import a changed schematic onto a placed (and routed) layout.
 
     Placement and routing stay: matched instances keep their position and only get
@@ -184,12 +208,15 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None):
     reported and kept. Returns (report, new sidecar); the report adds ``renamed`` and
     ``rewired`` (``net_changes``) and ``changed_params`` {instance: {param: (old, new)}}.
     Run ``sdl.check`` with the new sidecar to see what routing the change broke.
+    ``overrides`` default to the old sidecar's.
     """
+    if overrides is None:
+        overrides = old_sidecar.get("overrides")
     circuit = nl.read_file(netlist_path, subckt)
-    report, want = apply(layout, top, circuit, pdk, devmap)
+    report, want = apply(layout, top, circuit, pdk, devmap, overrides)
     old = old_sidecar["instances"]
     report.update(net_changes(old, want))
     report["changed_params"] = {
         n: {k: (old[n]["params"].get(k), v) for k, v in spec["params"].items() if old[n]["params"].get(k) != v}
         for n, spec in want.items() if n in old and old[n]["params"] != spec["params"]}
-    return report, sidecar(circuit, want, pdk, netlist_path)
+    return report, sidecar(circuit, want, pdk, netlist_path, overrides)

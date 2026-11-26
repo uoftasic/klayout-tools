@@ -14,6 +14,11 @@ buses are the pins), so Ron x area compares like with like.
     from klayout_power_pcells import finger
     f = finger.build("nfet_01v8", W=188, w_finger=5.0, l=0.15)
     r = finger.ron_metal(f)          # R_S, R_D, R_contacts, R_metal
+
+``draw`` puts the same device into any cell (the ``PWR_FINGER`` PCell uses
+it). Magic's met1 bar over the joined gates is extended to the left, across
+the guard ring, to a met1 gate pad; the pins are labelled S and D (on the top
+bus metal), G (met1) and B (li, on the ring), for LVS.
 """
 
 import math
@@ -25,6 +30,8 @@ STRIP_M1 = 0.26          # met1 over a strip, wide enough for via1
 VIA1, VIA1_S, VIA1_END = 0.15, 0.17, 0.085
 VIA2, VIA2_S, VIA2_ENC = 0.20, 0.20, 0.085
 BUS_GAP = 0.40           # from the guard ring (li) to a bus, um
+GATE_PAD = 0.50          # the met1 gate pad, square, BUS_GAP left of the ring
+LABEL = {"li": (67, 5), "met1": (68, 5), "met2": (69, 5), "met3": (70, 5)}
 
 
 @dataclass
@@ -47,17 +54,26 @@ def _box(cell, layer, x0, y0, x1, y1):
     cell.shapes(layer).insert(db.DBox(x0, y0, x1, y1))
 
 
-def build(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pdk="sky130A"):
+def build(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pdk="sky130A",
+          body_to_source=False):
     """Draw the metallised finger FET of total width ``W`` (fingers of about
     ``w_finger``) into a new layout. Needs klayout_magic_pcells registered."""
+    ly = db.Layout()
+    ly.dbu = 0.001
+    top = ly.create_cell("FINGER")
+    return draw(ly, top, device, W, w_finger, l, bus_w, bus_metals, pdk, body_to_source=body_to_source)
+
+
+def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pdk="sky130A",
+         gate_pin=True, labels=True, body_to_source=False):
+    """Draw the finger FET into ``top`` of ``ly``; returns its FingerFET. ``body_to_source``: the guard ring
+    (the body) tied to the source fingers where they cross its top side (mcon, met1 pad, via1), so the device
+    has no B pin."""
     import pdk_rules
     from sdl import terminals
     T = pdk_rules.get(pdk)
     nf = max(1, int(round(W / w_finger)))
     wf = W / nf
-    ly = db.Layout()
-    ly.dbu = 0.001
-    top = ly.create_cell("FINGER")
     dev = ly.create_cell("sky130_fd_pr__" + device, "sky130_magic",
                          {"w": wf, "l": l, "nf": nf, "guard": 1, "conn_gates": 1, "topc": 1, "botc": 0})
     if dev is None:
@@ -93,6 +109,22 @@ def build(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_meta
         else:
             _box(top, L["met2"], cx - STRIP_M1 / 2, d_bus.bottom, cx + STRIP_M1 / 2, y1)
         strips[t.name].append(lic & db.Region(t.box.to_itype(ly.dbu)))
+    if body_to_source:
+        # the ring's top side (li) under each source finger: an mcon, a met1 pad, a via1 into the met2 finger
+        ring_li = [p.bbox().to_dtype(ly.dbu) for p in db.Region(dev.begin_shapes_rec(L["li"])).merged().each()
+                   if p.holes()]
+        if not ring_li:
+            raise RuntimeError("no li guard ring to tie the body to")
+        hole = db.Polygon(list(next(p for p in db.Region(dev.begin_shapes_rec(L["li"])).merged().each()
+                                    if p.holes()).each_point_hole(0))).bbox().to_dtype(ly.dbu)
+        yc = (hole.top + ring_li[0].top) / 2
+        mc, m1h, vh = 0.17 / 2, 0.16, VIA1 / 2
+        for t in terms:
+            if t.name == "S":
+                cx = t.box.center().x
+                _box(top, L["mcon"], cx - mc, yc - mc, cx + mc, yc + mc)
+                _box(top, L["met1"], cx - m1h, yc - m1h, cx + m1h, yc + m1h)
+                _box(top, L["via"], cx - vh, yc - vh, cx + vh, yc + vh)
     pins = {"S": [], "D": []}
     for net, bus in (("S", s_bus), ("D", d_bus)):
         for metal in bus_metals:
@@ -107,6 +139,28 @@ def build(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_meta
                     x, y = x0 + i * (VIA2 + VIA2_S), y0 + j * (VIA2 + VIA2_S)
                     _box(top, L["via2"], x, y, x + VIA2, y + VIA2)
         pins[net].append((bus_metals[-1], db.Region(bus.to_itype(ly.dbu))))
+    gate_pad = None
+    if gate_pin:
+        # Magic's met1 bar over the joined gates (above the strips' met1), out across the ring to a pad
+        top_y = max(t.box.top for t in terms if t.name in ("S", "D"))
+        bars = [p.bbox().to_dtype(ly.dbu) for p in m1.each() if p.bbox().to_dtype(ly.dbu).bottom > top_y]
+        if not bars:
+            raise RuntimeError("no met1 gate bar above the strips")
+        bar = max(bars, key=lambda b: b.width())
+        gate_pad = db.DBox(ring.left - BUS_GAP - GATE_PAD, bar.center().y - GATE_PAD / 2,
+                           ring.left - BUS_GAP, bar.center().y + GATE_PAD / 2)
+        # one full-height strap over the whole bar: Magic's bar is thinner between its mcon pads, and a
+        # strap ending there leaves a notch (m1.2)
+        _box(top, L["met1"], gate_pad.right - 0.01, bar.bottom, bar.right, bar.top)
+        _box(top, L["met1"], gate_pad.left, gate_pad.bottom, gate_pad.right, gate_pad.top)
+    if labels:
+        for net, bus in (("S", s_bus), ("D", d_bus)):
+            top.shapes(ly.layer(*LABEL[bus_metals[-1]])).insert(db.DText(net, db.DTrans(bus.center())))
+        if gate_pad is not None:
+            top.shapes(ly.layer(*LABEL["met1"])).insert(db.DText("G", db.DTrans(gate_pad.center())))
+        if not body_to_source:
+            top.shapes(ly.layer(*LABEL["li"])).insert(
+                db.DText("B", db.DTrans(db.DPoint(ring.center().x, ring.bottom + 0.085))))
     regions = {n: db.Region(top.begin_shapes_rec(li)).merged() for n, li in L.items()}
     bb = top.dbbox()
     return FingerFET(device, W, l, nf, wf, ly, top, regions, strips, pins, bb.width() * bb.height(), bb)

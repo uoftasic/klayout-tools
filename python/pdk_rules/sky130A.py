@@ -22,7 +22,7 @@ LAYERS = {
     "urpm": (79, 20), "capm": (89, 44), "cap2m": (97, 44), "areaid_analog": (81, 79),
     "li": (67, 20), "mcon": (67, 44), "met1": (68, 20), "via": (68, 44), "met2": (69, 20),
     "via2": (69, 44), "met3": (70, 20), "via3": (70, 44), "met4": (71, 20), "via4": (71, 44),
-    "met5": (72, 20),
+    "met5": (72, 20), "poly_res": (66, 13),
 }
 PIN = {"li": (67, 16), "met1": (68, 16), "met2": (69, 16), "met3": (70, 16), "met4": (71, 16), "met5": (72, 16)}
 LABEL = {"li": (67, 5), "met1": (68, 5), "met2": (69, 5), "met3": (70, 5), "met4": (71, 5), "met5": (72, 5)}
@@ -43,6 +43,9 @@ CONNECT = [("diff", "licon", "li"), ("tap", "licon", "li"), ("poly", "licon", "l
            ("met1", "via", "met2"), ("met2", "via2", "met3"), ("met3", "via3", "met4"), ("met4", "via4", "met5")]
 # Layers that touch to connect without a cut (butting diffusion and tap).
 TOUCH = [("diff", "tap")]
+# device bodies that are not wires: the poly of a poly resistor (66/13 marks it), and the cuts that land on a
+# MIM top plate (via3 on capm, via4 on cap2m) rather than on the metal under it; extraction subtracts them
+CUT_OUT = [("poly", "poly_res"), ("via3", "capm"), ("via4", "cap2m")]
 
 RULES = {
     # ---- diffusion and tap

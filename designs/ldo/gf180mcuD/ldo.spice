@@ -1,0 +1,13 @@
+** sch_path: /foss/designs/klayout-tools/designs/ldo/gf180mcuD/ldo.sch
+.subckt ldo VREF VBIAS VOUT VIN VSS
+*.PININFO VREF:I VBIAS:I VOUT:O VIN:B VSS:B
+M1 N1 FB TAIL VSS nfet_03v3 L=0.5u W=4u nf=2
+M2 PG VREF TAIL VSS nfet_03v3 L=0.5u W=4u nf=2
+M3 N1 N1 VIN VIN pfet_03v3 L=0.5u W=8u nf=2
+M4 PG N1 VIN VIN pfet_03v3 L=0.5u W=8u nf=2
+M5 TAIL VBIAS VSS VSS nfet_03v3 L=2u W=4u nf=2
+MP VOUT PG VIN VIN pfet_03v3 L=0.28u W=50u nf=10 m=8
+XRT FB VOUT VSS ppolyf_u_1k r_width=1e-6 r_length=20e-6
+XRB1 RM FB VSS ppolyf_u_1k r_width=1e-6 r_length=20e-6
+XRB2 VSS RM VSS ppolyf_u_1k r_width=1e-6 r_length=20e-6
+.ends
