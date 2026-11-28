@@ -78,4 +78,14 @@ are 0.26 x 0.32 and the stubs 0.28. No opens or shorts, clean in the KLayout dec
 engines (`tests/sdl/test_buck_layout.py`). Left: an HW_FET variant and the switching testbench on the extracted
 layout.
 
-Next: the two-stage Miller OTA, bandgap, 6-bit capacitor DAC and mixed-signal top.
+**Routed by the router from placement.** The layouts above use a script router per design (hand-set tracks). The
+same placements also route with the Route tool's engine alone (`python/route`, [route.md](../docs/route.md)): every
+flight line routed, the guard rings that aren't schematic devices tied with one `route_to` each, ports labelled; the OTA on both PDKs,
+the LDO and the buck stage come out DRC-clean and LVS-matched in both engines (`tests/route/test_designs.py`), and
+the sky130A OTA also when wired click by click as a person would (`tests/route/test_wiring.py`).
+
+**From the `.sch`.** Each design's `.sch` imports directly (Tools > Schematic-driven layout > Import schematic...,
+xschem netlists it in batch) to the same devices and nets as its `.spice` (`tests/sdl/test_xschem.py`).
+
+Next: the two-stage Miller OTA (drawn hierarchically, as an input-stage and an output-stage block, and laid out
+with the Route tool), bandgap, 6-bit capacitor DAC and mixed-signal top.

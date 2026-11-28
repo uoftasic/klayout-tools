@@ -38,6 +38,13 @@ def _space(region, s):
     return region.merged().space_check(int(round(s * 1000)), False, db.Metrics.Euclidian).count()
 
 
+def _branch_keys(layout, cell):
+    from route.branches import ownership
+
+    return sorted({tag[0] for li in layout.layer_indexes() for shape in cell.shapes(li).each()
+                   if (tag := ownership(shape)) is not None})
+
+
 @needs_klayout
 class TestMaze(unittest.TestCase):
     def test_straight(self):
@@ -87,6 +94,77 @@ class TestMaze(unittest.TestCase):
         self.assertIn("via2", r.shapes)
         self.assertEqual(r.vias, 2)
 
+    def test_unroute_after_save_and_reopen(self):
+        import tempfile
+        from pathlib import Path
+
+        import klayout.db as db
+        import route
+        from route.branches import removable_shapes
+
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.5, 0.5)
+        _box(ly, top, "met3", 0, 3, 3, 3.6)
+        a, b = _term("met1", 0.25, 0.25), _term("met3", 1.5, 3.3)
+        routed = route.Router(ly, top, T).route(a, b, "A", insert=True)
+
+        with tempfile.TemporaryDirectory() as directory:
+            for extension in ("gds", "oas"):
+                with self.subTest(extension=extension):
+                    path = str(Path(directory) / ("branch." + extension))
+                    ly.write(path)
+                    reopened = db.Layout()
+                    reopened.read(path)
+                    cell = reopened.top_cell()
+                    keys = _branch_keys(reopened, cell)
+                    self.assertEqual(keys, _branch_keys(ly, top))
+                    self.assertEqual(len(keys), 1)
+                    members = removable_shapes(reopened, cell, keys[0])
+                    self.assertEqual(len(members), sum(region.size() for region in routed.shapes.values()))
+                    for shape in members:
+                        shape.delete()
+                    self.assertEqual(sum(cell.shapes(li).size() for li in reopened.layer_indexes()), 2)
+                    router = route.Router(reopened, cell, T)
+                    self.assertNotEqual(router._net(a).cluster_id, router._net(b).cluster_id)
+
+    def test_unroute_leaf_preserves_shared_trunk(self):
+        import klayout.db as db
+        import route
+        from route.branches import UnrouteError, removable_shapes
+
+        ly, top = _cell()
+        for x, y in ((0, 0), (4, 0), (2, 3)):
+            _box(ly, top, "met1", x, y, x + 0.5, y + 0.5)
+        a, b, c = [_term("met1", x, y) for x, y in ((0.25, 0.25), (4.25, 0.25), (2.25, 3.25))]
+        router = route.Router(ly, top, T)
+        trunk = router.route(a, b, "A", insert=True)
+        leaf = db.DBox(2.18, trunk.landings[0].y, 2.32, 3.25).to_itype(ly.dbu)
+        route.Route("A", shapes={"met1": db.Region(leaf)}).insert(ly, top, T)
+        router.extract()
+        self.assertEqual(router._net(a).cluster_id, router._net(c).cluster_id)
+        trunk_key, leaf_key = _branch_keys(ly, top)
+        with self.assertRaisesRegex(UnrouteError, "attached branch first"):
+            removable_shapes(ly, top, trunk_key)
+        for shape in removable_shapes(ly, top, leaf_key):
+            shape.delete()
+        router.extract()
+        self.assertEqual(router._net(a).cluster_id, router._net(b).cluster_id)
+        self.assertNotEqual(router._net(a).cluster_id, router._net(c).cluster_id)
+        self.assertTrue(removable_shapes(ly, top, trunk_key))
+
+    def test_unroute_branches_sharing_a_device_pad(self):
+        import klayout.db as db
+        import route
+        from route.branches import removable_shapes
+
+        ly, top = _cell()
+        pad = ly.create_cell("pad")
+        _box(ly, pad, "met1", 0, 0, 1, 1)
+        top.insert(db.CellInstArray(pad.cell_index(), db.Trans(3000, 3000)))
+        for box in (db.Box(0, 3250, 3500, 3450), db.Box(3250, 3250, 3450, 6000)):
+            route.Route("A", shapes={"met1": db.Region(box)}).insert(ly, top, T)
+        self.assertEqual(len(removable_shapes(ly, top, _branch_keys(ly, top)[0])), 1)
+
     def test_lands_inside(self):
         """On a strip wider than the wire, the wire ends inside it: no neck where they meet."""
         import klayout.db as db
@@ -118,6 +196,25 @@ class TestMaze(unittest.TestCase):
                 _box(ly, top, name, *xy)
         with self.assertRaises(route.NoRoute):
             route.Router(ly, top, T, margin=1.0).route(_term("met1", 0.25, 0.25), _term("met1", 4.25, 0.25))
+
+    def test_blocked_pad_uses_other_landing_on_same_piece(self):
+        import route
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.5, 0.5)
+        # Two pads tied on met4, above the router's layer range.
+        for x in (2, 4.5):
+            for layer in ("met1", "via", "met2", "via2", "met3", "via3"):
+                _box(ly, top, layer, x, 0, x + 0.5, 0.5)
+        _box(ly, top, "met4", 2, 0, 5, 0.5)
+        for layer in ("li", "met1", "met2", "met3"):
+            for box in ((1.4, -0.6, 3.1, -0.4), (1.4, 0.9, 3.1, 1.1),
+                        (1.4, -0.6, 1.6, 1.1), (2.9, -0.6, 3.1, 1.1)):
+                _box(ly, top, layer, *box)
+        router = route.Router(ly, top, T, margin=1.0)
+        a, b = _term("met1", 0.25, 0.25), _term("met1", 2.25, 0.25)
+        r = router.route(a, b, "A", focus=(a.at, b.at))
+        self.assertEqual(r.violations, [])
+        self.assertTrue(4.5 <= r.landings[1].x <= 5)
 
     def test_route_to_nearest(self):
         """route_to: to the nearest of several pieces of the net."""

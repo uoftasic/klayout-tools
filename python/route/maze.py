@@ -13,8 +13,8 @@ metal1..metal3). A wire is a square of its layer's minimum width moved from
 node to node; a via a cut with square pads (the larger enclosure on all
 sides). A node is free for a wire when it lies outside every obstacle grown
 by the layer's spacing (the wide-metal spacing next to wide shapes) plus half
-the wire width, so a wire on free nodes keeps spacing (Chebyshev distance,
-which is never less than the Euclidean one); a via node likewise with half
+the wire width, with round corners (Euclidean distance, as the decks measure
+it), so a wire on free nodes keeps spacing; a via node likewise with half
 the pad, on both layers, and away from other cuts by the cut spacing. Two
 free neighbours are joined safely because every grown obstacle is wider than
 the pitch.
@@ -38,7 +38,10 @@ from dataclasses import dataclass, field
 import klayout.db as db
 import numpy as np
 
-DEFAULT_LAYERS = {"sky130A": ("li", "met1", "met2", "met3"), "gf180mcuD": ("metal1", "metal2", "metal3")}
+from pdk_rules import ROUTING_LAYERS as DEFAULT_LAYERS
+
+from .branches import Branch
+
 # cost per um along x and along y
 COST = {"li": (4.0, 4.0), "met1": (1.5, 1.5), "met2": (3.0, 1.0), "met3": (1.0, 3.0), "met4": (3.0, 1.0),
         "metal1": (1.5, 1.5), "metal2": (3.0, 1.0), "metal3": (1.0, 3.0), "metal4": (3.0, 1.0)}
@@ -77,20 +80,22 @@ class Route:
     vias: int = 0
     violations: list = field(default_factory=list)   # [(rule text, DEdgePair or DBox)]
 
+    landings: tuple = ()  # actual first and last grid points (um)
+
     def insert(self, layout, cell, table):
-        for name, reg in self.shapes.items():
-            cell.shapes(layout.layer(*table.layer(name))).insert(reg)
+        Branch(layout, cell, table).insert(self.shapes)
 
 
 class Router:
     """Routes connections in ``top`` (a cell of ``layout``) with the rules of ``table``."""
 
-    def __init__(self, layout, top, table, layers=None, pitch=0.05, margin=3.0):
+    def __init__(self, layout, top, table, layers=None, pitch=0.05, margin=3.0, square_metals=()):
         self.ly, self.top, self.T = layout, top, table
         dbu = layout.dbu
         self.p = int(round(pitch / dbu))
         self.grid = max(int(round(table.grid / dbu)), 1)
         self.margin = int(round(margin / dbu))
+        self.square_metals = set(square_metals)
         names = layers or DEFAULT_LAYERS[table.name]
         self.layers = []
         for n in names:
@@ -144,10 +149,12 @@ class Router:
         nx, ny = (window.right - x0) // p + 1, (window.top - y0) // p + 1
         return x0, y0, nx, ny
 
-    def _mark(self, mask, box, grow, strict=True):
-        """Set the nodes of ``mask`` inside ``box`` grown by ``grow`` (dbu); strictly inside unless not ``strict``."""
+    def _mark(self, mask, box, grow, strict=True, grow_y=None):
+        """Set the nodes of ``mask`` inside ``box`` grown by ``grow`` (dbu; ``grow_y`` along y if given); strictly
+        inside unless not ``strict``."""
         p, x0, y0 = self.p, self.x0, self.y0
-        l, b, r, t = box.left - grow - x0, box.bottom - grow - y0, box.right + grow - x0, box.top + grow - y0
+        gy = grow if grow_y is None else grow_y
+        l, b, r, t = box.left - grow - x0, box.bottom - gy - y0, box.right + grow - x0, box.top + gy - y0
         if strict:
             i0, i1, j0, j1 = l // p + 1, -(-r // p) - 1, b // p + 1, -(-t // p) - 1
         else:
@@ -157,11 +164,21 @@ class Router:
         if i0 <= i1 and j0 <= j1:
             mask[j0:j1 + 1, i0:i1 + 1] = True
 
-    def _ends(self, mask, region, hw):
+    def _ends(self, mask, region, hw, snap=False):
         """Where a route may start or end on ``region``: where the wire's end square fits inside it (no neck where
-        the two meet), or, on metal narrower than the wire (Magic's li ring), anywhere on it."""
-        for bx in self._boxes(region.sized(-hw)):
-            self._mark(mask, bx, 0, strict=False)
+        the two meet), or, on metal narrower than the wire (Magic's li ring), anywhere on it.
+        Manual snaps keep minimum-width centrelines and reach them from the closest grid row or column."""
+        inset = max(hw - 1, 0) if snap else hw
+        slack = min(self.p // 2, inset) if snap else 0
+        for bx in self._boxes(region.sized(-inset)):
+            gx = gy = 0
+            if slack:
+                # When an interval has no grid node, admit the closest one.
+                if (bx.left - self.x0 - 1) // self.p == (bx.right - self.x0) // self.p:
+                    gx = slack
+                if (bx.bottom - self.y0 - 1) // self.p == (bx.top - self.y0) // self.p:
+                    gy = slack
+            self._mark(mask, bx, gx, strict=False, grow_y=gy)
         if not mask.any():
             for bx in self._boxes(region):
                 self._mark(mask, bx, 0, strict=False)
@@ -172,19 +189,44 @@ class Router:
             for piece in poly.decompose_trapezoids():
                 yield piece.bbox()
 
+    def _keep_away(self, mask, box, inner, space):
+        """Set the nodes where a square of half-size ``inner`` centred on the node would come closer than ``space``
+        to ``box``, measured as the decks measure (Euclidean): ``box`` grown by ``inner``, then by ``space`` with
+        round corners. (Growing by ``inner + space`` square would forbid up to 41 % more at the corners: enough,
+        at gf180mcuD's metal1 spacing, to leave no landing on a gate contact pad next to its source and drain.)"""
+        self._mark(mask, box, inner + space, grow_y=inner)
+        self._mark(mask, box, inner, grow_y=inner + space)
+        p, x0, y0 = self.p, self.x0, self.y0
+        ny, nx = mask.shape
+        g = box.enlarged(inner, inner)
+        for cx, cy in ((g.left, g.bottom), (g.left, g.top), (g.right, g.bottom), (g.right, g.top)):
+            i0, i1 = max(-(-(cx - space - x0) // p), 0), min((cx + space - x0) // p, nx - 1)
+            j0, j1 = max(-(-(cy - space - y0) // p), 0), min((cy + space - y0) // p, ny - 1)
+            if i0 > i1 or j0 > j1:
+                continue
+            xs = x0 + np.arange(i0, i1 + 1) * p - cx
+            ys = y0 + np.arange(j0, j1 + 1) * p - cy
+            near = xs[None, :] ** 2 + ys[:, None] ** 2 < space * space
+            mask[j0:j1 + 1, i0:i1 + 1] |= near
+
     def _obstacles(self, layer, others, grow_narrow, mask, grow_extra=0):
         for b in self._boxes(others):
             wide = min(b.width(), b.height()) >= layer.wide
-            self._mark(mask, b, (layer.s_wide if wide else layer.s) + grow_narrow + grow_extra)
+            space = (layer.s_wide if wide else layer.s) + grow_extra
+            if layer.name in self.square_metals:
+                self._mark(mask, b, grow_narrow + space)
+            else:
+                self._keep_away(mask, b, grow_narrow, space)
 
     # ------------------------------------------------------------------ routing
-    def route(self, a, b, net_name="", insert=False):
+    def route(self, a, b, net_name="", insert=False, focus=None, max_cells=None):
         """A Route from terminal ``a``'s piece of the net to terminal ``b``'s (a flight line). Raises NoRoute."""
-        return self.route_to(a, [b], net_name, insert)
+        return self.route_to(a, [b], net_name, insert, focus=focus, max_cells=max_cells)
 
-    def route_to(self, a, targets, net_name="", insert=False):
+    def route_to(self, a, targets, net_name="", insert=False, focus=None, max_cells=None):
         """A Route from terminal ``a``'s piece of the net to the nearest piece holding one of ``targets``
-        (terminals of the same net) other than ``a``'s own. Raises NoRoute."""
+        (terminals of the same net) other than ``a``'s own. A flight line's ``focus`` points seed the
+        first search window. Each search can land anywhere on the pieces within that window."""
         na = self._net(a)
         pieces = {}
         for t in targets:
@@ -195,20 +237,33 @@ class Router:
             raise NoRoute("%s: already connected" % (net_name or "net"))
         nbs = [n for n, _ in pieces.values()]
         near = min((t for _, ts in pieces.values() for t in ts), key=lambda t: t.at.distance(a.at))
-        span = db.DBox(a.at, near.at).to_itype(self.ly.dbu)
+        base_span = db.DBox(a.at, near.at).to_itype(self.ly.dbu)
+        focus_span = db.DBox(focus[0], focus[1]).to_itype(self.ly.dbu) if focus is not None else base_span
+        expanded_span = focus_span + base_span
+        best = None
         last = None
-        for k in (1, 3, 8):
+        for span, k in ((focus_span, 1), (expanded_span, 3), (expanded_span, 8)):
+            window = span.enlarged(self.margin * k, self.margin * k)
+            if max_cells is not None:
+                _, _, nx, ny = self._grid(window)
+                if nx * ny * len(self.layers) > max_cells:
+                    last = NoRoute("route search window too large")
+                    break
             try:
-                r = self._route(na, nbs, span.enlarged(self.margin * k, self.margin * k), net_name)
-                break
+                r = self._route(na, nbs, window, net_name)
             except NoRoute as e:
                 last = e
-        else:
+                continue
+            if best is None or len(r.violations) < len(best.violations):
+                best = r
+            if focus is None or not best.violations:
+                break
+        if best is None:
             raise last
         if insert:
-            r.insert(self.ly, self.top, self.T)
+            best.insert(self.ly, self.top, self.T)
             self.extract()
-        return r
+        return best
 
     def _prepare(self, na_list, nb_list, window):
         """The grid over ``window`` (dbu Box): (wire, via, start, goal, own, others). ``wire[z]``: no wire node
@@ -238,7 +293,7 @@ class Router:
             self._obstacles(L[k], others[k], v.pad[0], via[k])
             self._obstacles(L[k + 1], others[k + 1], v.pad[1], via[k])
             for bx in self._boxes(self._region(v.cut) & clip):
-                self._mark(via[k], bx, v.space + v.size // 2)
+                self._keep_away(via[k], bx, v.size // 2, v.space)
         return wire, via, start, goal, own, others
 
     def _route(self, na, nbs, window, net_name):
@@ -276,7 +331,7 @@ class Router:
                     self._mark(via[z - 1], box, L[z].s + V[z - 1].pad[1])
         return best
 
-    def _search(self, wire, via, start, goal):
+    def _search(self, wire, via, start, goal, limit=None):
         nz, ny, nx = wire.shape
         pu = self.p * self.ly.dbu
         cx = [l_.cost[0] * pu for l_ in self.layers]
@@ -300,10 +355,14 @@ class Router:
             g[i] = 0.0
             came[i] = -1
             heapq.heappush(heap, (h(int(x), int(y)), 0.0, i))
+        expanded = 0
         while heap:
             f, gi, i = heapq.heappop(heap)
             if gi > g.get(i, float("inf")):
                 continue
+            expanded += 1
+            if limit is not None and expanded > limit:
+                raise NoRoute("interactive search limit reached")
             if isgoal[i]:
                 path = []
                 while i != -1:
@@ -356,7 +415,7 @@ class Router:
         def node(y, x):
             return db.Point(self.x0 + x * p, self.y0 + y * p)
 
-        out = Route(net_name)
+        out = Route(net_name, landings=tuple(node(y, x).to_dtype(dbu) for _, y, x in (path[0], path[-1])))
         runs, changes = [[path[0]]], []
         for q in path[1:]:
             if q[0] == runs[-1][-1][0]:
@@ -390,6 +449,7 @@ class Router:
             r = shapes.get(layer.name)
             if r is None:
                 continue
+            metric = db.Metrics.Square if layer.name in self.square_metals else db.Metrics.Euclidian
             r.merge()
             u = (r + own[z]).merged()
             h = layer.s // 2 + 1
@@ -397,7 +457,7 @@ class Router:
             # corner to corner gaps under the spacing (which sizing leaves open): the box between the two
             # corners, where it keeps the spacing to every other net
             keep = others[z].sized(layer.s_wide)
-            for ep in (r + own[z]).merged().space_check(layer.s, False, db.Metrics.Euclidian).each():
+            for ep in (r + own[z]).merged().space_check(layer.s, False, metric).each():
                 box = db.Region(ep.bbox())
                 if box.interacting(r).is_empty() or not (box & keep).is_empty():
                     continue
@@ -430,12 +490,13 @@ class Router:
             near = r.bbox().enlarged(layer.s_wide * 2, layer.s_wide * 2)
             before = (self._region(layer.name) & db.Region(near)).merged()
             after = (before + r).merged()
+            metric = db.Metrics.Square if layer.name in self.square_metals else db.Metrics.Euclidian
 
             def errs(reg):
                 found = {}
                 for ep in reg.width_check(layer.w, False, db.Metrics.Euclidian).each():
                     found[str(ep)] = ("%s width < %g" % (layer.name, layer.w * dbu), ep.to_dtype(dbu))
-                for ep in reg.space_check(layer.s, False, db.Metrics.Euclidian).each():
+                for ep in reg.space_check(layer.s, False, metric).each():
                     found[str(ep)] = ("%s space < %g" % (layer.name, layer.s * dbu), ep.to_dtype(dbu))
                 return found
 
@@ -456,15 +517,17 @@ def route_opens(layout, top, sidecar, table, nets=None, **kw):
     done, failed, tried = [], [], set()
     while True:
         res = check.check(layout, top, sidecar, table)
-        todo = sorted(((a.at.distance(b.at), net, a, b) for net, pairs in res.pairs.items()
-                       if nets is None or net in nets for a, b in pairs
+        todo = sorted(((p.distance(q), net, a, b, p, q)
+                       for net, pairs in res.pairs.items()
+                       if nets is None or net in nets
+                       for (a, b), (p, q) in zip(pairs, res.opens[net])
                        if (net, str(a.at), str(b.at)) not in tried), key=lambda t: t[:2])
         if not todo:
             return done, failed
-        _, net, a, b = todo[0]
+        _, net, a, b, p, q = todo[0]
         tried.add((net, str(a.at), str(b.at)))
         try:
-            done.append(router.route(a, b, net, insert=True))
+            done.append(router.route(a, b, net, insert=True, focus=(p, q)))
         except NoRoute as e:
             failed.append((net, str(e)))
 
@@ -504,3 +567,67 @@ def label_ports(router, terms, ports, layers=None):
             out[net] = name
             break
     return out
+
+
+def fix_min_area(router, insert=True):
+    """Metal pieces under their layer's minimum area grown to it, where they can be: the gate contact pad a route
+    didn't land on (gf180mcuD's pfet_03v3 has one at each end), an unconnected via pad. Each piece is extended on
+    one side (the first, of the four, where the extension keeps the spacing to all other metal, Euclidean, and
+    the layer's width) into the top cell. Returns ([(layer, DBox added)], [(layer, DBox of a piece left as it
+    is)])."""
+    ly, top, T = router.ly, router.top, router.T
+    dbu, g = ly.dbu, router.grid
+    fixed, left = [], []
+    for layer in router.layers:
+        if not layer.area:
+            continue
+        metal = router._region(layer.name).merged()
+        need_area = layer.area / (dbu * dbu)
+        for poly in list(metal.each()):
+            short = need_area - poly.area()
+            if short <= 0:
+                continue
+            b = poly.bbox()
+            rest = metal - db.Region(poly)
+
+            def errors(shape):
+                """Spacing to other metal, width and notches of ``shape`` (edge pairs as text)."""
+                found = {str(e) for e in rest.separation_check(shape, layer.s, False, db.Metrics.Euclidian).each()}
+                found |= {str(e) for e in shape.width_check(layer.w, False, db.Metrics.Euclidian).each()}
+                found |= {str(e) for e in shape.space_check(layer.s, False, db.Metrics.Euclidian).each()}
+                return found
+
+            before = errors(db.Region(poly))
+            done = None
+            for side in ("top", "bottom", "right", "left"):
+                across = b.width() if side in ("top", "bottom") else b.height()
+                across = max(across, layer.w)
+                ext = -(-int(short / across + 1) // g) * g
+                half = across // 2
+                if side == "top":
+                    cand = db.Box(b.center().x - half, b.top - 1, b.center().x + across - half, b.top + ext)
+                elif side == "bottom":
+                    cand = db.Box(b.center().x - across // 2, b.bottom - ext, b.center().x + across - across // 2,
+                                  b.bottom + 1)
+                elif side == "right":
+                    cand = db.Box(b.right - 1, b.center().y - across // 2, b.right + ext,
+                                  b.center().y + across - across // 2)
+                else:
+                    cand = db.Box(b.left - ext, b.center().y - across // 2, b.left + 1,
+                                  b.center().y + across - across // 2)
+                cand = db.Box((cand.left // g) * g, (cand.bottom // g) * g, -(-cand.right // g) * g,
+                              -(-cand.top // g) * g)
+                grown = (db.Region(poly) + db.Region(cand)).merged()
+                if not (rest & db.Region(cand)).is_empty() or errors(grown) - before:   # nothing new allowed
+                    continue
+                done = cand
+                break
+            if done is None:
+                left.append((layer.name, b.to_dtype(dbu)))
+                continue
+            fixed.append((layer.name, done.to_dtype(dbu)))
+            if insert:
+                top.shapes(ly.layer(*T.layer(layer.name))).insert(done)
+    if insert and fixed:
+        router.extract()
+    return fixed, left

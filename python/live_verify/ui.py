@@ -3,25 +3,25 @@
 * "DRC visible area" (Ctrl+Alt+D): tier 0 at once, then the PDK deck in a
   background QProcess; the results go to the marker database "Live DRC"
   (shown in the Marker Browser) and as red markers on the canvas.
-* "Live DRC" (Ctrl+Alt+L, checkable): once a second the visible area is
-  compared with the last look; when an edit has settled (no change for
-  one more tick), the changed area (at least 5 um, plus the halo) is
-  checked. Views larger than MAX_VIEW_UM on a side are skipped, so live
-  mode never flattens a whole chip.
+* "Live DRC" (Ctrl+Alt+L, checkable): poll for edits, check tier 0 on the
+  first changed tick and start the deck after one quiet tick. Views
+  larger than MAX_VIEW_UM on a side are skipped.
 * "Clear live DRC markers".
 """
 
-import os
+import shutil
 
 import pya
 
-from . import dirty, engine, results
+from . import dirty, engine, pdk, results
+from .worker import DeckWorker
 
 MENU = "tools_menu.live_verify"
 RDB_NAME = "Live DRC"
-TICK_MS = 1000
+TICK_MS = 150
 MAX_VIEW_UM = 300.0
 MIN_AREA_UM = 5.0
+LABEL_MIN_PX_PER_UM = 12
 
 
 class LiveDRC:
@@ -30,18 +30,29 @@ class LiveDRC:
         self.mw = self.app.main_window()
         self.proc = None
         self.job = None
-        self.pending = None           # (view, cellview, window) waiting for the running deck
+        self.workers = {}
+        self.pending = {}             # per-cell deck requests waiting for the running deck
         self.markers = []
+        self.labels = []
+        self.label_view = None
+        self.label_results = {}
         self.live = False
         self.prev = None
         self.prev_key = None
+        self.prev_box = None
+        self.prev_fp = None
+        self.view_box = None           # the watched area of the last tick (prev_box: of the last snapshot)
         self.dirty = None
+        self.dirty_scope = None
         self.timer = pya.QTimer(self.mw)
         self.timer.interval = TICK_MS
         self.timer.timeout = self._tick
+        self._finish_timer = pya.QTimer(self.mw)
+        self._finish_timer.singleShot = True
         self.last_result = None
         self.runs = 0
         self.known = {}               # (view id, cell index) -> {tier: markers} of earlier checks
+        self.deck_notice = {}         # per-cell notice for an incomplete PDK deck check
 
     # -- menu ------------------------------------------------------------------
     def install(self):
@@ -73,52 +84,153 @@ class LiveDRC:
             return None, None
         return v, v.active_cellview()
 
-    def check_visible(self):
+    def check_visible(self, show_browser=True):
         v, cv = self._view()
         if v is None:
             return
-        self.run(v, cv, v.box(), show_browser=True)
+        window = v.box()
+        self._check_fast(v, cv, window)
+        self.run(v, cv, window, show_browser=show_browser)
 
-    def run(self, view, cv, window, show_browser=False):
+    @staticmethod
+    def _key(view, cv):
+        return (id(view), cv.index(), cv.cell.cell_index())
+
+    def _check_fast(self, view, cv, window, changed=False, scope=None):
+        job = engine.prepare(cv.layout(), cv.cell, window, pdk.current(cv.technology), tiers=(0,))
+        res = engine.finish(job)
+        if changed and 1 in self.known.get(self._key(view, cv), {}):
+            res[1] = []
+        self._publish(view, cv, window, res, scope=scope)
+
+    def run(self, view, cv, window, show_browser=False, scope=None):
         if self.proc is not None:
-            self.pending = (view, cv, window)
+            key = self._key(view, cv)
+            if key in self.pending:
+                _, _, previous, browser, previous_scope = self.pending[key]
+                window = previous + window
+                show_browser = show_browser or browser
+                scope = self._combine_scopes(previous_scope, scope)
+            self.pending[key] = (view, cv, window, show_browser, scope)
             return
-        ly = cv.layout()
-        from . import pdk as pdk_mod
-        self.job = engine.prepare(ly, cv.cell, window, pdk_mod.current(cv.technology))
-        self.job.update({"view": view, "cv": cv, "browser": show_browser})
-        self._publish(engine.finish(self.job), final=self.job["cmd"] is None)
+        self.job = engine.prepare(cv.layout(), cv.cell, window, pdk.current(cv.technology), tiers=(1,))
+        self.job.update(view=view, cv=cv, key=self._key(view, cv), browser=show_browser, scope=scope)
         if self.job["cmd"]:
-            self.proc = pya.QProcess(self.mw)
-            self.proc.workingDirectory = self.job["work"]
-            self.proc.finished = self._finished
-            self.proc.start(self.job["cmd"][0], self.job["cmd"][1:])
+            self.job["snapshot"] = dirty.snapshot(cv.layout(), cv.cell, self.job["cbox"])
+            process = self.workers.get(self.job["pdk"])
+            if process is None:
+                process = self.workers[self.job["pdk"]] = DeckWorker(self.mw)
+            if process.failed:
+                self._run_once()
+            else:
+                self.proc = process.process
+                process.submit(self.job, self._worker_finished)
+        else:
+            self._finished(0, None)
+
+    def _worker_finished(self, ok):
+        if ok:
+            self._finished(0, None)
+        elif self.job.get("stale") or not self._current_cell(self.job["view"], self.job["key"]):
+            self._finished(1, None)
+        else:
+            self._run_once()
+
+    def _run_once(self):
+        self.job["fresh_process"] = True
+        self.proc = pya.QProcess(self.mw)
+        self.proc.workingDirectory = self.job["work"]
+        self.proc.finished = self._finish_once
+        self.proc.errorOccurred = self._process_error
+        self.proc.start(self.job["cmd"][0], self.job["cmd"][1:])
+
+    def _process_error(self, error):
+        # FailedToStart does not emit finished. Crashes are handled there.
+        if error == pya.QProcess.FailedToStart:
+            self._finish_once(None, None)
+
+    def _finish_once(self, code, status):
+        # Keep the QProcess alive until Qt has returned from its signal handler.
+        self._finish_timer.timeout = lambda: self._finished(code, status)
+        self._finish_timer.start(0)
+
+    @staticmethod
+    def _deck_result(job, code, status):
+        if not job["cmd"]:
+            return {}, "PDK deck unavailable"
+        if code is None:
+            return {}, "PDK deck failed to start"
+        if status is not None and status == pya.QProcess.CrashExit:
+            return {}, "PDK deck process crashed"
+        if code != 0:
+            return {}, "PDK deck exited with code %d" % code
+        try:
+            res = engine.finish(job)
+        except (OSError, RuntimeError):
+            return {}, "PDK deck report could not be read"
+        return res, None if 1 in res else "PDK deck produced no report"
 
     def _finished(self, code, status):
+        job, self.job = self.job, None
         self.proc = None
-        self._publish(engine.finish(self.job), final=True)
-        if self.pending:
-            v, cv, w = self.pending
-            self.pending = None
-            self.run(v, cv, w)
+        try:
+            view = job["view"]
+            if not job.get("stale") and self._current_cell(view, job["key"]):
+                if self._deck_geometry_changed(job):
+                    if self.live and self.prev_key == job["key"]:
+                        self._queue_dirty(job["window"], job["scope"])
+                else:
+                    res, notice = self._deck_result(job, code, status)
+                    if notice:
+                        self.deck_notice[job["key"]] = notice
+                    else:
+                        self.deck_notice.pop(job["key"], None)
+                    self._publish(view, job["cv"], job["window"], res,
+                                  final=True, show_browser=job["browser"], scope=job["scope"])
+        finally:
+            if "work" in job:
+                shutil.rmtree(job["work"], ignore_errors=True)
+        while self.pending:
+            key = next(iter(self.pending))
+            request = self.pending.pop(key)
+            if self._current_cell(request[0], key):
+                self.run(*request)
+                break
 
-    def _merged(self, view, cv, res):
+    def _current_cell(self, view, key):
+        if view.destroyed():
+            return False
+        cv = view.active_cellview()
+        return cv.cell is not None and self._key(view, cv) == key
+
+    @staticmethod
+    def _deck_geometry_changed(job):
+        before = job.get("snapshot")
+        if before is None:
+            return False
+        if job["view"].is_transacting():
+            return True
+        cv = job["cv"]
+        layout = cv.layout()
+        current = dirty.snapshot(layout, cv.cell, job["cbox"])
+        # A deck can finish after an edit but before the timer has seen it.
+        return dirty.changed(before, current, layout.dbu) is not None
+
+    def _merged(self, view, cv, win, res, scope=None):
         """Earlier markers outside this check's window, plus this check's."""
-        key = (id(view), cv.index(), cv.cell.cell_index())
-        win = self.job["window"]
-        old = self.known.get(key, {})
-        out = {}
-        for tier in set(old) | set(res):
-            keep = [(r, s) for r, s in old.get(tier, []) if not s.bbox().overlaps(win)]
-            out[tier] = keep + list(res.get(tier, []))
-        self.known[key] = out
+        key = self._key(view, cv)
+        out = self.known.setdefault(key, {})
+        dbu = cv.layout().dbu
+        for tier, markers in res.items():
+            keep = [(r, s) for r, s in out.get(tier, [])
+                    if not (s.bbox().touches(win) and results.in_scope(s, scope, dbu))]
+            out[tier] = keep + [(r, s) for r, s in markers if results.in_scope(s, scope, dbu)]
         return out
 
-    def _publish(self, res, final):
-        view, cv = self.job["view"], self.job["cv"]
+    def _publish(self, view, cv, window, res, final=False, show_browser=False, scope=None):
         name = cv.cell.name
-        self.last_result = res
-        res = self._merged(view, cv, res)
+        res = self._merged(view, cv, window, res, scope)
+        self.last_result = dict(res)
         rdb = pya.ReportDatabase(RDB_NAME)
         results.to_rdb(rdb, name, res, RDB_NAME)
         idx = None
@@ -126,15 +238,15 @@ class LiveDRC:
             if view.rdb(i).description == RDB_NAME:
                 idx = i
         idx = view.replace_rdb(idx, rdb) if idx is not None else view.add_rdb(rdb)
-        if final and self.job.get("browser"):
+        if show_browser:
             view.show_rdb(idx, cv.index())
-        self._draw(view, res)
-        n = {t: len(m) for t, m in res.items()}
+        if view == self.mw.current_view():
+            self._draw(view, res)
+        summary = ", ".join("T%d %d" % (tier, len(markers)) for tier, markers in sorted(res.items())) or "clean"
         if final:
             self.runs += 1
-        self.mw.message("Live DRC%s: %s" % ("" if final else " (deck running)",
-                                             ", ".join("T%d %d" % kv for kv in sorted(n.items())) or "clean"),
-                        5000)
+            summary = self.deck_notice.get(self._key(view, cv), summary)
+        self.mw.message("Live DRC%s: %s" % ("" if final else " (quick check)", summary), 5000)
 
     def _draw(self, view, res):
         self.markers = []
@@ -149,46 +261,153 @@ class LiveDRC:
                 m.line_width = 2
                 m.vertex_size = 0
                 self.markers.append(m)
+        if view != self.label_view:
+            if self.label_view is not None and not self.label_view.destroyed():
+                self.label_view.on_viewport_changed -= self._draw_labels
+            self.label_view = view
+            view.on_viewport_changed += self._draw_labels
+        self.label_results = res
+        self._draw_labels()
+
+    def _draw_labels(self):
+        self.labels = []
+        view = self.label_view
+        box = view.box()
+        if box.width() <= 0:
+            return
+        scale = view.viewport_width() / box.width()
+        if scale < LABEL_MIN_PX_PER_UM:
+            return
+        occupied = set()
+        for tier in sorted(self.label_results, reverse=True):
+            for rule, shape in self.label_results[tier]:
+                bounds = shape.bbox()
+                if not bounds.touches(box):
+                    continue
+                x, y = bounds.left, bounds.top
+                slot = (int((x - box.left) * scale / 90), int((y - box.bottom) * scale / 22))
+                if slot in occupied:
+                    continue
+                occupied.add(slot)
+                name = rule.split(" < ", 1)[0] if tier == 0 else rule.split()[0].rstrip(":")
+                text = pya.DText(name, pya.DTrans(x, y + 4 / scale), 12 / scale, -1)
+                marker = pya.Marker(view)
+                marker.set_text(text)
+                marker.color = 0xff0000
+                marker.text_frame_enabled = False
+                self.labels.append(marker)
 
     def clear(self):
         self.markers = []
+        self.labels = []
+        self.label_results = {}
         self.known = {}
+        self.deck_notice.clear()
+        self.last_result = {}
+        self.dirty = None
+        self.dirty_scope = None
+        self.pending.clear()
+        if self.job:
+            self.job["stale"] = True
+        for index in range(self.mw.views()):
+            view = self.mw.view(index)
+            for i in range(view.num_rdbs() - 1, -1, -1):
+                if view.rdb(i).description == RDB_NAME:
+                    view.remove_rdb(i)
         self.mw.message("Live DRC markers cleared", 2000)
 
     # -- live mode ---------------------------------------------------------------
     def toggle_live(self):
         self.live = bool(self.a_live.is_checked())
-        self.prev, self.prev_key, self.dirty = None, None, None
+        self.prev = self.prev_key = self.prev_box = self.prev_fp = self.view_box = None
+        self.dirty = self.dirty_scope = None
         if self.live:
+            self._tick()
             self.timer.start()
         else:
             self.timer.stop()
         self.mw.message("Live DRC %s" % ("on" if self.live else "off"), 3000)
 
+    @staticmethod
+    def _combine_scopes(first, second):
+        return None if first is None or second is None else first + second
+
+    def _queue_dirty(self, window, scope):
+        if self.dirty is not None:
+            window = self.dirty + window
+            scope = self._combine_scopes(self.dirty_scope, scope)
+        self.dirty, self.dirty_scope = window, scope
+
     def _tick(self):
         v = self.mw.current_view()
         if v is None or v.active_cellview().cell is None:
+            return
+        if v.is_transacting():
             return
         cv = v.active_cellview()
         box = v.box()
         if box.width() > MAX_VIEW_UM or box.height() > MAX_VIEW_UM:
             return
-        key = (cv.index(), cv.cell.cell_index(), str(box))
-        snap = dirty.snapshot(cv.layout(), cv.cell, box)
-        if self.prev is None or key != self.prev_key:
-            self.prev, self.prev_key = snap, key
-            return
-        ch = dirty.changed(self.prev, snap, cv.layout().dbu)
-        self.prev = snap
+        cell_key = self._key(v, cv)
+        ly, cell = cv.layout(), cv.cell
+        halo = pdk.HALO.get(pdk.current(cv.technology), 2.0)
+        watch = box.enlarged(halo, halo)
+        # Snapshots flatten and merge everything in view, so they are taken only when the cheap fingerprint moved
+        # or the view settled on a new area. Between those, self.prev (of self.prev_box) still describes the
+        # layout; None when the view moved and its new area has no snapshot yet.
+        fp = dirty.fingerprint(ly, cell)
+        ch = None
+        scope = None
+        if cell_key == self.prev_key:
+            if fp != self.prev_fp:
+                if self.prev is None:
+                    ch = box          # edited before the moved view settled: nothing to compare, check it all
+                else:
+                    # Compare the same area on both sides so a pan or zoom cannot swallow an edit.
+                    current = dirty.snapshot(ly, cell, self.prev_box)
+                    scope = dirty.affected(self.prev, current, halo, ly.dbu)
+                self.prev = current if scope is not None and watch == self.prev_box else \
+                    dirty.snapshot(ly, cell, watch)
+                self.prev_box = watch
+            else:
+                scope = pya.Region()
+                if watch != self.prev_box or self.prev is None:
+                    if watch == self.view_box:      # settled for one tick: worth a snapshot now
+                        self.prev, self.prev_box = dirty.snapshot(ly, cell, watch), watch
+                    else:                           # still panning or zooming
+                        self.prev = None
+            if scope is not None and watch != self.view_box:
+                for markers in self.known.get(cell_key, {}).values():
+                    for _, shape in markers:
+                        bounds = shape.bbox()
+                        if bounds.touches(box) and not bounds.inside(self.view_box):
+                            scope.insert(bounds.enlarged(halo, halo).to_itype(ly.dbu))
+            if scope is not None and not scope.is_empty():
+                ch = scope.bbox().to_dtype(ly.dbu)
+        else:
+            self.dirty = self.dirty_scope = None
+            # Geometry might have changed while this cell was outside live polling.
+            cached = self.known.get(cell_key, {})
+            if any(shape.bbox().touches(box) for markers in cached.values() for _, shape in markers):
+                ch = box
+            elif self.label_view == v and self.prev_key is not None:
+                self._draw(v, cached)
+            self.prev, self.prev_box = dirty.snapshot(ly, cell, watch), watch
+        self.prev_fp, self.prev_key, self.view_box = fp, cell_key, watch
         if ch is not None:
-            self.dirty = ch if self.dirty is None else self.dirty + ch
+            c = ch.center()
+            hw, hh = max(ch.width(), MIN_AREA_UM) / 2, max(ch.height(), MIN_AREA_UM) / 2
+            window = pya.DBox(c.x - hw, c.y - hh, c.x + hw, c.y + hh).enlarged(halo, halo)
+            self._queue_dirty(window, scope)
+            if self.job and self.job["key"] == cell_key and self.job["cbox"].touches(ch):
+                self.job["stale"] = True
+                self._queue_dirty(self.job["window"], self.job["scope"])
+            self._check_fast(v, cv, window, changed=True, scope=scope)
             return
         if self.dirty is not None:
-            w = self.dirty
-            c = w.center()
-            hw, hh = max(w.width(), MIN_AREA_UM) / 2, max(w.height(), MIN_AREA_UM) / 2
-            self.dirty = None
-            self.run(v, cv, pya.DBox(c.x - hw, c.y - hh, c.x + hw, c.y + hh))
+            window, scope = self.dirty, self.dirty_scope
+            self.dirty = self.dirty_scope = None
+            self.run(v, cv, window, scope=scope)
 
 
 _instance = None

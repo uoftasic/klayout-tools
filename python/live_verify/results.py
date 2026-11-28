@@ -15,12 +15,21 @@ def keep(markers, window, cbox, band):
     out = []
     for rule, shape in markers:
         b = _bbox(shape)
-        if not b.overlaps(window) and not window.contains(b.center()):
+        if not b.touches(window):
             continue
         if not inner.contains(b.p1) or not inner.contains(b.p2):
             continue
         out.append((rule, shape))
     return out
+
+
+def in_scope(shape, scope, dbu):
+    """Whether the marker belongs to one of the affected parts of a live check."""
+    if scope is None:
+        return True
+    # Edge-pair markers may have a zero-width or zero-height bounding box.
+    box = shape.bbox().to_itype(dbu).enlarged(1, 1)
+    return not scope.interacting(db.Region(box)).is_empty()
 
 
 def to_rdb(rdb, cell_name, results, title="Live DRC"):

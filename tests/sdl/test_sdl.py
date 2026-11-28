@@ -23,7 +23,29 @@ HAVE_GF = HAVE_MAGIC and os.path.isdir(os.path.join(PDK_ROOT, "gf180mcuD", "libs
 needs_magic = unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")
 
 
+HIER = """.subckt top A Y VDD VSS
+x1 A MID VDD VSS inv WN=1
+x2 MID Y VDD VSS inv WN=3
+.ends
+
+.subckt inv in out vdd vss  WN=1
+XM1 out in vss vss sky130_fd_pr__nfet_01v8 L=0.15 W=WN nf=1
+XM2 out in vdd vdd sky130_fd_pr__pfet_01v8 L=0.15 W=2 nf=1
+.ends
+"""
+
+
 class TestNetlistAndMap(unittest.TestCase):
+    def test_top_is_the_root(self):
+        """xschem writes the top first and its blocks after it; Magic's extraction the other way round. The default
+        top is the subcircuit nothing instantiates, wherever it is; an explicit name still wins."""
+        self.assertEqual(netlist.read(HIER).name, "top")
+        blocks_first = HIER.split("\n\n")[1] + "\n" + HIER.split("\n\n")[0] + "\n"
+        self.assertEqual(netlist.read(blocks_first).name, "top")
+        self.assertEqual(netlist.read(HIER, "inv").name, "inv")
+        one = ".subckt a x y\nXM1 x y y y sky130_fd_pr__nfet_01v8 L=0.15 W=1\n.ends\n"
+        self.assertEqual(netlist.read(one).name, "a")
+
     def test_units(self):
         self.assertAlmostEqual(netlist.to_um("4u"), 4.0)
         self.assertAlmostEqual(netlist.to_um("4", 1e-6), 4.0)
@@ -41,7 +63,9 @@ class TestNetlistAndMap(unittest.TestCase):
                 self.assertEqual(unmapped, [])
                 m1 = next(v for k, v in want.items() if k.endswith("M1"))
                 self.assertEqual(m1["cell"], model)
-                self.assertEqual(m1["params"], {"w": 2.0, "l": 0.5, "nf": 2})
+                # gf180mcuD: the ring's metal1 only at its contacts and one gate contact, so a route can reach it
+                extra = {"full_metal": 0, "topc": 1, "botc": 0} if pdk == "gf180mcuD" else {}
+                self.assertEqual(m1["params"], dict({"w": 2.0, "l": 0.5, "nf": 2}, **extra))
                 self.assertEqual(m1["terminals"], {"D": "N1", "G": "VINP", "S": "TAIL", "B": "VSS"})
 
     def test_multiplier_and_expressions(self):
@@ -64,6 +88,43 @@ class TestNetlistAndMap(unittest.TestCase):
         want, unmapped = importer.plan(c, "sky130A")
         self.assertEqual(want, {})
         self.assertEqual(unmapped, ["XD1 (sky130_fd_pr__diode_pw2nd_05v5: no perim)"])
+
+
+@unittest.skipUnless(HAVE_KLAYOUT, "needs klayout")
+class TestFlightLineAccess(unittest.TestCase):
+    def test_block_pins_and_unavailable_access(self):
+        import klayout.db as db
+
+        table = pdk_rules.get("sky130A")
+        ly = db.Layout()
+        top = ly.create_cell("top")
+        metal = ly.layer(*table.layer("met1"))
+        labels = ly.layer(*table.label["met1"])
+        sidecar = {"instances": {}}
+
+        # The first pin is off-centre on a long internal wire. The second
+        # needs centring on an exact-width pad. The third pad is too small.
+        for i, (length, width) in enumerate(((4, 0.5), (0.14, 0.14), (0.10, 0.10))):
+            cell = ly.create_cell("block%d" % i)
+            cell.shapes(metal).insert(db.DBox(0, 0, length, width))
+            x = (0.25, 0.04, 0.05)[i]
+            pin = db.DPoint(x, width / 2)
+            cell.shapes(labels).insert(db.DText("P", db.DTrans(pin.x, pin.y)))
+            inst = top.insert(db.DCellInstArray(cell.cell_index(), db.DTrans(6.0 * i, 0.0)))
+            name = "x%d" % i
+            inst.set_property(importer.PROP, importer.PREFIX + name)
+            sidecar["instances"][name] = {"kind": "block", "terminals": {"P": "A"}}
+
+        res = check.check(ly, top, sidecar, table)
+        self.assertEqual(res.floating, [])
+        self.assertEqual(res.shorts, [])
+        self.assertEqual([t.instance for t in res.unavailable], ["x2"])
+        self.assertEqual(len(res.opens["A"]), 2)
+        for pair, line in zip(res.pairs["A"], res.opens["A"]):
+            for terminal, endpoint in zip(pair, line):
+                expected = db.DPoint(6.07, 0.07) if terminal.instance == "x1" else terminal.at
+                self.assertLess(endpoint.distance(expected), ly.dbu / 2)
+        self.assertEqual(check.to_rdb(res, top.name).num_items(), 3)
 
 
 class _Layout(unittest.TestCase):
@@ -137,6 +198,19 @@ class TestSky130(_Layout):
         self.assertEqual(r.shorts, [])
         self.assertEqual(r.floating, [])
 
+        l2n, regions = check.extract(self.ly, self.top, self.table)
+        relocated = 0
+        for net, pairs in r.pairs.items():
+            for pair, line in zip(pairs, r.opens[net]):
+                for terminal, point in zip(pair, line):
+                    if terminal.name == "G" and point != terminal.at:
+                        probe = l2n.probe_net(regions[terminal.layer], terminal.at)
+                        access = [l2n.probe_net(regions[layer], point)
+                                  for layer in pdk_rules.ROUTING_LAYERS[self.table.name]]
+                        self.assertTrue(any(n and n.cluster_id == probe.cluster_id for n in access))
+                        relocated += 1
+        self.assertGreater(relocated, 0)
+
     def _pad(self, t):
         """mcon on the terminal's li, a met1 pad and a via up to met2 (the cells draw no met2)."""
         L = {n: self.ly.layer(*self.table.layer(n)) for n in ("mcon", "met1", "via", "met2")}
@@ -167,6 +241,7 @@ class TestSky130(_Layout):
         self._bridge(d[0], s[0])                    # drain to source: N1 / TAIL short
         shorted = check.check(self.ly, self.top, self.sc, self.table)
         self.assertEqual(shorted.shorts, [["N1", "TAIL"]])
+        self.assertTrue(all(shorted.short_regions[0].contains(t.at) for t in (d[0], s[0])))
         db_ = check.to_rdb(shorted, "ota5t")
         cats = [c.name() for c in db_.each_category()]
         self.assertIn("short N1 / TAIL", cats)

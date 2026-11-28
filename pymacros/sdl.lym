@@ -25,8 +25,10 @@ if _py not in sys.path:
 import pya
 if pya.Application.instance().main_window() is not None:
     from sdl import ui
-    ui.install()
+    _sdl_ui = ui.install()
     from route import ui as route_ui
     route_ui.install()
+    from sdl import sidebar
+    sidebar.install(_sdl_ui)
 </text>
 </klayout-macro>

@@ -19,6 +19,7 @@ from ._rule import KINDS, SOURCES, R, Rule  # noqa: F401
 
 __version__ = "1.0"
 NAMES = ("sky130A", "gf180mcuD")
+ROUTING_LAYERS = {"sky130A": ("li", "met1", "met2", "met3"), "gf180mcuD": ("metal1", "metal2", "metal3")}
 
 
 class Table:

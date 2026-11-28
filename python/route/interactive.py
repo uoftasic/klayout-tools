@@ -1,6 +1,6 @@
 """Interactive wiring, Altium-style (roadmap Phase 5.3): a wire follows the
 cursor from the last fixed point with one 90 degree bend, each click fixes a
-corner, and a click on another piece of the net finishes it.
+corner, and a click on another point on the net's metal finishes it.
 
 ``Wiring(router, at, terms)`` starts a wire on the metal under ``at`` (the
 highest routing layer there), on that piece's net. Then:
@@ -10,10 +10,9 @@ highest routing layer there), on that piece's net. Then:
   swaps it) where both arms are legal; otherwise the shortest way round on
   the same layer, with few bends; otherwise the part of the L that is legal
   (``Leg.ok`` False). A cursor over a wall snaps to the nearest free node.
-  Over another piece of the net (on any layer), the leg ends on it, at the
-  nearest place within SNAP where the wire lands (else anywhere on that
-  piece of metal; on another layer, where the via stack down or up to it is
-  legal): ``Leg.finish``;
+  Over metal on the same net, the leg ends at the nearest legal landing
+  on the clicked metal, with a via stack if the metal is on another layer:
+  ``Leg.finish``;
 * ``commit(cursor)``: inserts that leg (cleaned up like a routed
   connection: notches and necks filled, violations reported) and fixes its
   end as the next corner;
@@ -33,6 +32,7 @@ from dataclasses import dataclass, field
 import klayout.db as db
 import numpy as np
 
+from .branches import Branch
 from .maze import NoRoute
 
 SPAN = 40.0           # um: half the side of the grid window
@@ -40,14 +40,23 @@ SNAP = 1.0            # um: how far a cursor over a wall snaps to a free node
 BEND = 8              # a bend costs this many grid steps in the detour search
 DETOUR = 3.0          # um: the detour search looks this far beyond the leg's box
 EXPAND = 60000        # nodes the detour search may expand
+MAZE_CELLS = 1_000_000
 
 
 @dataclass
 class Leg:
     path: list = field(default_factory=list)       # nodes (z, y, x)
     ok: bool = True                                # reaches the cursor (else only the legal part of the L)
-    finish: bool = False                           # ends on another piece of the net
+    finish: bool = False                           # ends on existing metal of the net
+    shapes: dict = field(default_factory=dict)      # cleaned maze preview, reused at commit
     boxes: list = field(default_factory=list)      # [(layer name, DBox)] for drawing
+
+
+@dataclass
+class MazePreview:
+    first: Leg = None
+    continuation: Leg = None
+    message: str = ""
 
 
 class Wiring:
@@ -67,10 +76,12 @@ class Wiring:
             raise NoRoute("no metal here to start a wire on")
         self.anchor = (self.z, at)                       # where the start piece is, to find it again
         self.flipped = False
-        self.legs = []                                   # [(start (z, Point), [(layer index, Shape)])]
+        self.legs = []                                   # [(start (z, Point), [(layer name, Shape)])]
+        self.branch = None
         self.done = False
-        self._build(at.to_itype(self.dbu))
-        start = self._nearest(self.start[self.z], self._index(at), anywhere=False)
+        p = at.to_itype(self.dbu)
+        self._build(p)
+        start = self._landing_on(self.z, p, self._index(p))
         if start is None:
             raise NoRoute("no room for a wire on this metal")
         self.point = (self.z, self._point(*start))      # the last fixed point (layer, dbu Point)
@@ -81,6 +92,8 @@ class Wiring:
         r = self.r
         z, at = self.anchor
         na = r.l2n.probe_net(r.regions[r.layers[z].name], at)
+        if na is None:
+            raise NoRoute("the starting conductor is gone")
         name, others = "", {}
         for net, ts in self.terms.items():
             clusters = {}
@@ -96,23 +109,14 @@ class Wiring:
                 break
         return na, list(others.values()), name
 
-    def _build(self, centre):
+    def _build(self, centre, window=None):
         r = self.r
         na, nbs, self.net = self._pieces()
         half = int(round(SPAN / self.dbu))
-        self.window = db.Box(centre, centre).enlarged(half, half)
-        self.wire, self.via, self.start, self.goal, self.own, self.others = r._prepare([na], nbs, self.window)
+        self.window = window if window is not None else db.Box(centre, centre).enlarged(half, half)
+        self.wire, self.via, _, _, self.own, self.others = r._prepare([na], nbs, self.window)
         self.x0, self.y0 = r.x0, r.y0
         self.wire_free = ~self.wire
-        self.start &= self.wire_free
-        self.goal &= self.wire_free
-        self.target = np.zeros_like(self.goal)           # the other pieces' metal itself, where a click means "end"
-        self.pieces = []
-        for z, layer in enumerate(r.layers):
-            metal = r._own(nbs, layer.name) & db.Region(self.window)
-            self.pieces.append(metal)
-            for bx in r._boxes(metal):
-                r._mark(self.target[z], bx, 0, strict=False)
 
     def _use(self):
         """The router's grid origin set to this wire's (another route may have moved it)."""
@@ -130,9 +134,8 @@ class Wiring:
     def _inside(self, y, x):
         return 0 <= y < self.wire.shape[1] and 0 <= x < self.wire.shape[2]
 
-    def _nearest(self, mask, yx, anywhere=True):
-        """The node of ``mask`` (2-D) nearest ``yx``, within SNAP (anywhere on the mask if ``anywhere`` is False
-        and nothing is that close)."""
+    def _nearest(self, mask, yx, fallback=False):
+        """The nearest node within SNAP, or anywhere on the mask if fallback is enabled."""
         y, x = yx
         k = int(round(SNAP / (self.r.p * self.dbu)))
         ny, nx = mask.shape
@@ -140,7 +143,7 @@ class Wiring:
         sub = np.argwhere(mask[y0:y1, x0:x1]) if y0 < y1 and x0 < x1 else np.zeros((0, 2), int)
         if len(sub):
             sub = sub + (y0, x0)
-        elif not anywhere:
+        elif fallback:
             sub = np.argwhere(mask)
         if not len(sub):
             return None
@@ -148,26 +151,35 @@ class Wiring:
         best = sub[int(np.argmin(d))]
         return int(best[0]), int(best[1])
 
-    def _around(self, mask, yx):
-        """Nodes of ``mask`` within SNAP of ``yx``, nearest first."""
-        y, x = yx
-        k = int(round(SNAP / (self.r.p * self.dbu)))
-        y0, x0 = max(y - k, 0), max(x - k, 0)
-        sub = np.argwhere(mask[y0:y + k + 1, x0:x + k + 1]) + (y0, x0)
-        order = np.argsort((sub[:, 0] - y) ** 2 + (sub[:, 1] - x) ** 2)
-        return [(int(sub[i][0]), int(sub[i][1])) for i in order]
+    def _landing(self, cursor, yx):
+        """Nearest legal grid point on the metal under the cursor, checking the current layer first."""
+        p = cursor.to_itype(self.dbu)
+        for target in sorted(range(len(self.r.layers)), key=lambda layer: abs(layer - self.z)):
+            at = self._landing_on(target, p, yx)
+            if at is not None:
+                return at, target
+        return None
 
-    def _on_piece(self, z, yx, lands):
-        """Where a wire may end on the polygon of target metal under ``yx`` (layer z), nearest first: for a click
-        on metal whose legal landings are all further than SNAP away (a strip next to a guard ring)."""
-        p = self._point(*yx)
-        piece = self.pieces[z].interacting(db.Region(db.Box(p, p).enlarged(1, 1)))
-        mask = np.zeros_like(self.goal[z])
-        for bx in self.r._boxes(piece):
-            self.r._mark(mask, bx, 0, strict=False)
-        sub = np.argwhere(mask & lands)
-        order = np.argsort((sub[:, 0] - yx[0]) ** 2 + (sub[:, 1] - yx[1]) ** 2)
-        return [(int(sub[i][0]), int(sub[i][1])) for i in order]
+    def _landing_on(self, target, p, yx):
+        r, z = self.r, self.z
+        piece = self._copper_at(target, p)
+        if piece.is_empty():
+            return None
+        lands = np.zeros_like(self.wire_free[z])
+        if target == z:
+            r._ends(lands, piece, r.layers[z].w // 2, snap=True)
+        else:
+            for box in r._boxes(piece):
+                r._mark(lands, box, 0, strict=False)
+            lo, hi = sorted((z, target))
+            for k in range(lo, hi):
+                lands &= ~self.via[k]
+        lands &= self.wire_free[z]
+        return self._nearest(lands, yx, fallback=True)
+
+    def _copper_at(self, layer, p):
+        probe = db.Region(db.Box(p, p).enlarged(1, 1))
+        return db.Region([p_ for p_ in self.own[layer].interacting(probe).each_merged() if p_.inside(p)])
 
     def _ensure(self, cursor):
         """Rebuild the grid round the last point when the cursor leaves the window."""
@@ -290,7 +302,177 @@ class Wiring:
                     heapq.heappush(heap, (c + abs(b[0] - y) + abs(b[1] - x), c, (y, x), nd))
         return None
 
-    def preview(self, cursor):
+    def _maze_leg(self, z, a, b):
+        # Crop the existing obstacle and via masks to the cursor leg and its detour margin.
+        margin = int(round(DETOUR / (self.r.p * self.dbu)))
+        y = max(0, min(a[0], b[0]) - margin)
+        x = max(0, min(a[1], b[1]) - margin)
+        window = np.s_[:, y:max(a[0], b[0]) + margin + 1, x:max(a[1], b[1]) + margin + 1]
+        wire = self.wire[window]
+        if wire.size > MAZE_CELLS:
+            raise NoRoute("interactive search window too large")
+        start = np.zeros_like(wire)
+        goal = np.zeros_like(wire)
+        start[z, a[0] - y, a[1] - x] = True
+        goal[z, b[0] - y, b[1] - x] = True
+        path = self.r._search(wire, self.via[window], start, goal, limit=EXPAND)
+        return [(layer, row + y, col + x) for layer, row, col in path[1:]]
+
+    def _destination_grid(self, points, refresh=False):
+        span = db.Box(self.point[1], self.point[1])
+        for p in points:
+            span += db.Box(p, p)
+        margin = round(2 * DETOUR / self.dbu)
+        window = span.enlarged(margin, margin)
+        if refresh or not self.window.contains(window.p1) or not self.window.contains(window.p2):
+            _, _, nx, ny = self.r._grid(window)
+            if nx * ny * len(self.r.layers) > 4 * MAZE_CELLS:
+                raise NoRoute("destination span is too large")
+            self.r.extract()
+            self._build(self.point[1], window)
+        self._use()
+
+    def destination_at(self, at):
+        """Lock a location and layer on the wire's net."""
+        point = at.to_itype(self.dbu)
+        self._destination_grid([point], refresh=True)
+        for z in sorted(range(len(self.r.layers)), key=lambda z: abs(z - self.z)):
+            if not self._copper_at(z, point).is_empty():
+                return at, z
+        raise NoRoute("click a pad or track on the wire's net")
+
+    def _fixed_search(self, source, goals, prefix=None):
+        r = self.r
+        z, y, x = source
+        if self.wire[source]:
+            raise NoRoute("no clearance at the fixed point")
+        for distance in (DETOUR, 2 * DETOUR):
+            margin = round(distance / (r.p * self.dbu))
+            y0 = max(0, min(y, min(g[1] for g in goals)) - margin)
+            x0 = max(0, min(x, min(g[2] for g in goals)) - margin)
+            y1 = max(y, max(g[1] for g in goals)) + margin + 1
+            x1 = max(x, max(g[2] for g in goals)) + margin + 1
+            clip = np.s_[:, y0:y1, x0:x1]
+            wire = self.wire[clip]
+            if wire.size > MAZE_CELLS:
+                raise NoRoute("interactive search window too large")
+            start, end = np.zeros_like(wire), np.zeros_like(wire)
+            start[z, y - y0, x - x0] = True
+            for layer, row, col in goals:
+                end[layer, row - y0, col - x0] = True
+            via = self.via[clip]
+            if prefix:
+                via = via.copy()
+                r.x0, r.y0 = self.x0 + x0 * r.p, self.y0 + y0 * r.p
+                try:
+                    for k, rule in enumerate(r.vias):
+                        for box in r._boxes(prefix.get(rule.cut, db.Region())):
+                            r._keep_away(via[k], box, rule.size // 2, rule.space)
+                finally:
+                    self._use()
+            try:
+                path = r._search(wire, via, start, end, limit=EXPAND)
+                return [(layer, row + y0, col + x0) for layer, row, col in path]
+            except NoRoute as error:
+                failure = str(error)
+        raise NoRoute(failure)
+
+    def _preview_leg(self, path, prefix=None, finish=False):
+        leg = Leg(path=path, finish=finish)
+        if len(path) < 2:
+            return leg
+        r = self.r
+        shapes, _ = r._draw(path)
+        own = self.own
+        if prefix:
+            own = [region + prefix.get(layer.name, db.Region()) for layer, region in zip(r.layers, own)]
+        r._clean(shapes, own, self.others)
+        combined = dict(prefix or {})
+        for name, region in shapes.items():
+            combined[name] = combined[name] + region if name in combined else region
+        violations = r._new_violations(combined)
+        if violations:
+            raise NoRoute(violations[0][0])
+        leg.shapes = shapes
+        leg.boxes = [(name, poly.to_dtype(self.dbu)) for name, region in shapes.items() for poly in region.each()]
+        return leg
+
+    def maze_to(self, cursor, destination, finish=False, refresh=False):
+        """Preview a waypoint leg and its continuation, or the direct finishing leg."""
+        at, target_layer = destination
+        goal_point = at.to_itype(self.dbu)
+        cursor_point = cursor.to_itype(self.dbu)
+        try:
+            self._destination_grid([goal_point] if finish else [goal_point, cursor_point], refresh)
+            copper = self._copper_at(target_layer, goal_point)
+            if copper.is_empty():
+                raise NoRoute("the destination is gone")
+            r = self.r
+            radius = round(SNAP / self.dbu)
+            local = db.Region(db.Box(goal_point, goal_point).enlarged(radius, radius))
+            destination_metal = copper & local
+            finish = finish or any(poly.inside(cursor_point) for poly in destination_metal.each_merged())
+            # Keep enough copper outside the landing window to test the end width.
+            hw = r.layers[target_layer].w // 2
+            lands = np.zeros_like(self.wire_free[target_layer])
+            r._ends(lands, copper & local.sized(hw), hw, snap=True)
+            lands &= self.wire_free[target_layer]
+            gy, gx = self._index(goal_point)
+            k = max(1, radius // r.p)
+            y0, x0 = max(0, gy - k), max(0, gx - k)
+            goals = [(target_layer, int(y) + y0, int(x) + x0)
+                     for y, x in np.argwhere(lands[y0:gy + k + 1, x0:gx + k + 1])]
+            if not goals and finish:
+                raise NoRoute("no legal landing near the destination")
+            z0, p0 = self.point
+            a = self._index(p0)
+            lead = self._vias(*a, z0, self.z)
+            if lead is None:
+                raise NoRoute("the starting via stack is blocked")
+            prefix = [(z0,) + a] + lead
+            source = prefix[-1]
+            starting_cuts = r._draw(prefix)[0] if lead else None
+            if finish:
+                path = prefix[:-1] + self._fixed_search(source, goals, starting_cuts)
+                return MazePreview(self._preview_leg(path, finish=True))
+        except NoRoute as error:
+            return MazePreview(message=str(error))
+
+        first = None
+        problem = "no legal junction near the cursor"
+        # A wire can start on the same track it is being routed back to.
+        finish_at_contact = set(goals).isdisjoint(prefix)
+        goal_nodes = set(goals) if finish_at_contact else set()
+        for z in sorted(range(len(self.r.layers)), key=lambda z: abs(z - self.z)):
+            near = self._nearest(self.wire_free[z], self._index(cursor_point))
+            if near is None:
+                continue
+            junction = (z,) + near
+            try:
+                path = prefix[:-1] + self._fixed_search(source, [junction], starting_cuts)
+                end = next((i + 1 for i, node in enumerate(path) if node in goal_nodes), None)
+                leg = self._preview_leg(path[:end], finish=end is not None)
+            except NoRoute as error:
+                if first is None:
+                    problem = str(error)
+                continue
+            new_metal = leg.shapes.get(r.layers[target_layer].name)
+            if leg.finish or (finish_at_contact and new_metal is not None
+                              and not new_metal.interacting(destination_metal).is_empty()):
+                leg.finish = True
+                return MazePreview(leg)
+            if first is None:
+                first = leg
+            if not goals:
+                return MazePreview(first, message="no legal landing near the destination")
+            try:
+                path = self._fixed_search(junction, goals, leg.shapes)
+                return MazePreview(leg, self._preview_leg(path, leg.shapes, finish=True))
+            except NoRoute as error:
+                problem = "continuation: " + str(error)
+        return MazePreview(first, message=problem)
+
+    def preview(self, cursor, maze=False):
         """The Leg from the last fixed point to ``cursor`` (a DPoint)."""
         self._ensure(cursor)
         z0, p0 = self.point
@@ -299,29 +481,32 @@ class Wiring:
         z = self.z
         b = self._index(cursor)
         leg = Leg()
-        # the end: another piece of the net under the cursor (this layer, else one reachable by vias)
+        # Both the starting piece and the net's other pieces can provide a landing.
         tail = []
-        if self._inside(*b):
-            # over the net's other metal (this layer first): end at the nearest place within SNAP where the wire
-            # lands, through a legal via stack if that metal is on another layer
-            for zz in sorted(range(len(self.r.layers)), key=lambda q: abs(q - z)):
-                if not self.target[zz][b]:
-                    continue
-                # on this layer the wire must fit on the metal; through vias, the pads must (the via mask)
-                lands = self.goal[zz] if zz == z else self.target[zz]
-                for c in self._around(lands, b) + self._on_piece(zz, b, lands):
-                    stack = [] if zz == z else self._vias(c[0], c[1], z, zz)
-                    if stack is not None and self.wire_free[z][c]:
-                        b, tail, leg.finish = c, stack, True
-                        break
-                if leg.finish:
-                    break
-        if not leg.finish:
+        landing = self._landing(cursor, b) if self._inside(*b) else None
+        if landing:
+            b, target = landing
+            tail = self._vias(*b, z, target)
+            leg.finish = b != a or bool(lead or tail)
+        else:
             snapped = self._nearest(self.wire_free[z], b) if self._inside(*b) else None
             if snapped is None:
                 leg.ok = False
                 return self._dress(leg, [(z0,) + a] + lead)
             b = snapped
+        if maze:
+            try:
+                path = self._maze_leg(z, a, b)
+            except NoRoute:
+                leg.ok = leg.finish = False
+                return self._dress(leg, [(z0,) + a])
+            leg.path = [(z0,) + a] + lead + path + tail
+            result = self.r._geometry(leg.path, self.own, self.others, self.net, self.window)
+            leg.shapes = result.shapes
+            leg.ok = not result.violations
+            leg.boxes = [(name, poly.to_dtype(self.dbu)) for name, reg in leg.shapes.items()
+                         for poly in reg.each()]
+            return leg
         order = self._order(b[0] - a[0], b[1] - a[1])
         best = None
         for o in (order, {"h": "v", "v": "h"}[order]):
@@ -345,25 +530,29 @@ class Wiring:
                 leg.boxes.append((name, poly.bbox().to_dtype(self.dbu)))
         return leg
 
-    def commit(self, cursor):
+    def commit(self, cursor, maze=False):
         """Insert the leg to ``cursor``; returns it (``Leg.finish``: the wire is done). Nothing is inserted for
         an empty leg."""
-        leg = self.preview(cursor)
-        if len(leg.path) < 2:
+        leg = self.preview(cursor, maze=maze)
+        if len(leg.path) < 2 or (maze and not leg.ok):
             return leg
+        return self.commit_leg(leg)
+
+    def commit_leg(self, leg):
+        """Insert the preview's first leg at the current grid origin."""
         r = self.r
-        shapes, _ = r._draw(leg.path)
-        r._clean(shapes, self.own, self.others)
+        shapes = leg.shapes
+        if not shapes:
+            shapes, _ = r._draw(leg.path)
+            r._clean(shapes, self.own, self.others)
         self.violations = r._new_violations(shapes)
-        handles = []
+        if self.branch is None:
+            self.branch = Branch(r.ly, r.top, r.T)
+        handles = self.branch.insert(shapes)
         names = {l_.name: z for z, l_ in enumerate(r.layers)}
-        for name, reg in shapes.items():
-            li = r.ly.layer(*r.T.layer(name))
-            z = names.get(name, len(r.layers))            # cuts: no own-metal bookkeeping
-            for poly in reg.each():
-                handles.append((z, r.top.shapes(li).insert(poly)))
-                if z < len(self.own):
-                    self.own[z].insert(poly)
+        for name, shape in handles:
+            if name in names:
+                self.own[names[name]].insert(shape.polygon)
         self.legs.append((self.point, handles))
         end = leg.path[-1]
         self.point = (end[0], self._point(end[1], end[2]))
@@ -379,6 +568,8 @@ class Wiring:
         for _, sh in handles:
             if sh.is_valid():
                 sh.delete()
+        if not self.legs:
+            self.branch = None
         self.point = start
         self.z = start[0]
         self.done = False

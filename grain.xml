@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <salt-grain>
  <name>klayout-tools</name>
- <version>0.11.0</version>
+ <version>0.11.1</version>
  <api-version>0.30.5; python3</api-version>
  <title>Power devices, matched arrays, generators and live DRC for KLayout</title>
  <doc>Layout tools for the open PDKs, on top of klayout-magic-pcells (the Magic-backed device libraries, installed as a dependency). The sky130_power library: PWR_FINGER, a metallised multi-finger power MOSFET, and HW_FET, a hybrid-waffle power MOSFET (after Yoo et al., ISPSD 2008) for sky130A, drawn from raw layers, with nfet/pfet 1.8 V (incl. lvt, hvt), 5 V and 16 V extended-drain devices, checked with the PDK's KLayout deck, Magic DRC and netgen LVS, plus metal Ron, gate RC and design-space analysis. The centroid library: CC_ARRAY, common-centroid matched arrays of any klayout-magic-pcells unit cell, with a balanced router. The sky130_gen and gf180mcu_gen libraries: GUARD_RING and VIA_STACK. Live DRC (Tools > Live verify): the PDK deck on the visible or just-edited area, sky130A and gf180mcuD. One shared, probe-checked rule table per PDK (pdk_rules).</doc>

@@ -4,6 +4,15 @@ import os
 
 from .pdk import deck
 
+WORKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "deck_worker.rb")
+
+
+def worker_request(job):
+    """The deck and its CLI-equivalent variables for one worker request."""
+    path, topvar, flags = deck(job["pdk"])
+    return {"deck": path, "variables": dict(flags, input=os.path.abspath(job["gds"]),
+                                            report=os.path.abspath(job["report"]), **{topvar: job["top"]})}
+
 
 def command(gds, top, report, pdk, klayout="klayout"):
     """argv running the PDK deck, or None when the PDK has none."""

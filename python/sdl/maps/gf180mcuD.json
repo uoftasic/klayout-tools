@@ -44,7 +44,12 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "fixed": {
+    "full_metal": 0,
+    "topc": 1,
+    "botc": 0
+   }
   },
   "nfet_03v3_dss": {
    "library": "gf180mcu_magic",
@@ -78,7 +83,12 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "fixed": {
+    "full_metal": 0,
+    "topc": 1,
+    "botc": 0
+   }
   },
   "nfet_06v0": {
    "library": "gf180mcu_magic",
@@ -95,7 +105,12 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "fixed": {
+    "full_metal": 0,
+    "topc": 1,
+    "botc": 0
+   }
   },
   "nfet_06v0_dss": {
    "library": "gf180mcu_magic",
@@ -193,7 +208,12 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "fixed": {
+    "full_metal": 0,
+    "topc": 1,
+    "botc": 1
+   }
   },
   "pfet_03v3_dss": {
    "library": "gf180mcu_magic",
@@ -227,7 +247,12 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "fixed": {
+    "full_metal": 0,
+    "topc": 1,
+    "botc": 0
+   }
   },
   "pfet_06v0": {
    "library": "gf180mcu_magic",
@@ -244,7 +269,12 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "fixed": {
+    "full_metal": 0,
+    "topc": 1,
+    "botc": 0
+   }
   },
   "pfet_06v0_dss": {
    "library": "gf180mcu_magic",
@@ -597,5 +627,6 @@
    "count": "m"
   }
  },
- "areas_note": "diodes: area in m2 and pj in m (xschem writes area='1u * 1u ' pj='2*1u + 2*1u ')"
+ "areas_note": "diodes: area in m2 and pj in m (xschem writes area='1u * 1u ' pj='2*1u + 2*1u ')",
+ "mos_note": "MOS fixed values: the guard ring's metal1 only where it has contacts (full_metal 0: Magic's default rings the device in metal1, so no gate contact can be reached); one gate contact (top) where that is clean in the KLayout deck, both on pfet_03v3 (one alone breaks NP.12/PP.3cii); the dss/nvt/asym variants keep Magic's defaults (they fail the deck on their own)."
 }

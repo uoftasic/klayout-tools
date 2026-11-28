@@ -22,7 +22,7 @@ PCELL_NAME = "PWR_FINGER"
 PDK = "sky130A"
 ERROR_LAYER = (255, 0)
 BUS_CHOICES = ("met2", "met2,met3")
-EDITABLE = ("device", "W", "w_finger", "L", "bus_w", "bus_metals", "body_to_source")
+EDITABLE = ("device", "W", "w_finger", "L", "bus_w", "bus_metals", "body_to_source", "tiles")
 
 
 def devices():
@@ -46,14 +46,19 @@ def check(v):
         return "L %.3f um: %s needs at least %.3f" % (v["L"], v["device"], lmin(v["device"]))
     if v["bus_w"] < 0.5:
         return "bus width %.3f um: at least 0.5" % v["bus_w"]
-    if v["W"] / v["w_finger"] > 400:
-        return "%d fingers: at most 400 in one cell" % round(v["W"] / v["w_finger"])
+    if v["tiles"] < 0:
+        return "tiles %d: 0 (automatic) or more" % v["tiles"]
+    if v["tiles"] and v["W"] / v["w_finger"] / v["tiles"] > 400:
+        return "%d fingers per tile: at most 400 in one cell (more tiles, or 0 for automatic)" % round(
+            v["W"] / v["w_finger"] / v["tiles"])
     return None
 
 
 def info_text(f):
-    return "%d fingers of %.3f um, W %.2f um, L %.3f um, %.1f um2 (W/area %.3f)" % (
-        f.nf, f.w_finger, f.W, f.l, f.area_um2, f.W / f.area_um2)
+    tiles = " in %d tiles" % f.tiles if f.tiles > 1 else ""
+    tap = "; diffusion within %.2f um of a tap" % f.tap_um if f.tap_um is not None else ""
+    return "%d fingers of %.3f um%s, W %.2f um, L %.3f um, %.1f um2 (W/area %.3f)%s" % (
+        f.nf, f.w_finger, tiles, f.W, f.l, f.area_um2, f.W / f.area_um2, tap)
 
 
 class FingerPCell(db.PCellDeclarationHelper):
@@ -68,6 +73,7 @@ class FingerPCell(db.PCellDeclarationHelper):
         self.param("bus_metals", self.TypeString, "S/D buses on", default="met2",
                    choices=[(c, c) for c in BUS_CHOICES])
         self.param("body_to_source", self.TypeBoolean, "Body tied to the source (no B pin)", default=False)
+        self.param("tiles", self.TypeInt, "Tiles sharing tap runners (0 = as few as latch-up needs)", default=0)
         self.param("info", self.TypeString, "Result", default="", readonly=True)
 
     def _values(self):
@@ -93,7 +99,7 @@ class FingerPCell(db.PCellDeclarationHelper):
                 raise ValueError(why)
             f = finger.draw(self.layout, self.cell, v["device"], v["W"], v["w_finger"], v["L"] or lmin(v["device"]),
                             v["bus_w"], tuple(v["bus_metals"].split(",")), PDK,
-                            body_to_source=bool(v["body_to_source"]))
+                            body_to_source=bool(v["body_to_source"]), tiles=int(v["tiles"]))
             self.info = info_text(f)
         except Exception as e:
             try:

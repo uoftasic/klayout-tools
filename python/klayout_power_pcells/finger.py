@@ -19,6 +19,18 @@ buses are the pins), so Ron x area compares like with like.
 it). Magic's met1 bar over the joined gates is extended to the left, across
 the guard ring, to a met1 gate pad; the pins are labelled S and D (on the top
 bus metal), G (met1) and B (li, on the ring), for LVS.
+
+**Tiles.** The fingers can be split into ``tiles`` copies of Magic's cell
+side by side, each shifted so its ring's left side lies on the previous
+one's right side: one vertical tap runner between tiles, as if separate
+devices were placed with their rings overlapping. The buses run across all
+tiles, the gate strap over the shared runners to the one pad. The top and
+bottom of the ring keep a finger's diffusion within about half a finger of
+a tap; the runners bound the other direction, which matters when fingers are
+tall and many (latch-up: sky130's LU.2, diffusion within 15 um of a tap) and
+past Magic's cell size (400 fingers). ``tiles=0`` picks the fewest tiles that
+keep every diffusion within the PDK's limit (``lu_max``); the result is in
+``FingerFET.tap_um``.
 """
 
 import math
@@ -48,6 +60,8 @@ class FingerFET:
     pins: dict = field(default_factory=dict)         # "S"/"D" -> [(metal, Region)]
     area_um2: float = 0.0
     bbox: object = None
+    tiles: int = 1
+    tap_um: float = None                             # the farthest any diffusion is from a tap
 
 
 def _box(cell, layer, x0, y0, x1, y1):
@@ -55,35 +69,99 @@ def _box(cell, layer, x0, y0, x1, y1):
 
 
 def build(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pdk="sky130A",
-          body_to_source=False):
+          body_to_source=False, tiles=1):
     """Draw the metallised finger FET of total width ``W`` (fingers of about
     ``w_finger``) into a new layout. Needs klayout_magic_pcells registered."""
     ly = db.Layout()
     ly.dbu = 0.001
     top = ly.create_cell("FINGER")
-    return draw(ly, top, device, W, w_finger, l, bus_w, bus_metals, pdk, body_to_source=body_to_source)
+    return draw(ly, top, device, W, w_finger, l, bus_w, bus_metals, pdk, body_to_source=body_to_source, tiles=tiles)
 
 
-def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pdk="sky130A",
-         gate_pin=True, labels=True, body_to_source=False):
-    """Draw the finger FET into ``top`` of ``ly``; returns its FingerFET. ``body_to_source``: the guard ring
-    (the body) tied to the source fingers where they cross its top side (mcon, met1 pad, via1), so the device
-    has no B pin."""
-    import pdk_rules
-    from sdl import terminals
-    T = pdk_rules.get(pdk)
-    nf = max(1, int(round(W / w_finger)))
-    wf = W / nf
+def tap_distance(ly, cell, table):
+    """The farthest any diffusion of ``cell`` is from a tap, um (to 0.01)."""
+    diff = db.Region(cell.begin_shapes_rec(ly.layer(*table.layer("diff")))).merged()
+    tap = db.Region(cell.begin_shapes_rec(ly.layer(*table.layer("tap")))).merged()
+    if diff.is_empty() or tap.is_empty():
+        return None
+    lo, hi = 0, int(round(1000 / ly.dbu))
+    while hi - lo > int(round(0.01 / ly.dbu)):
+        mid = (lo + hi) // 2
+        if (diff - tap.sized(mid)).is_empty():
+            hi = mid
+        else:
+            lo = mid
+    return round(hi * ly.dbu, 2)
+
+
+def _magic(ly, device, wf, l, nf):
     dev = ly.create_cell("sky130_fd_pr__" + device, "sky130_magic",
                          {"w": wf, "l": l, "nf": nf, "guard": 1, "conn_gates": 1, "topc": 1, "botc": 0})
     if dev is None:
         raise RuntimeError("sky130_magic is not registered")
-    inst = top.insert(db.CellInstArray(dev.cell_index(), db.Trans()))
-    L = {n: ly.layer(*T.layer(n)) for n in ("li", "licon", "mcon", "met1", "via", "met2", "via2", "met3", "diff", "tap")}
-    terms = terminals.mos_terminals(ly, inst, "M", T)
-    ring = next(t for t in terms if t.name == "B").box
-    m1 = db.Region(dev.begin_shapes_rec(L["met1"])).merged()
-    lic = db.Region(dev.begin_shapes_rec(L["licon"])) & db.Region(dev.begin_shapes_rec(L["diff"]))
+    return dev
+
+
+def _ring_li(ly, cell, li):
+    """(outer box, hole box) of the li guard ring of a Magic device cell, in its coordinates."""
+    for p in db.Region(cell.begin_shapes_rec(li)).merged().each():
+        if p.holes():
+            return (p.bbox().to_dtype(ly.dbu),
+                    db.Polygon(list(p.each_point_hole(0))).bbox().to_dtype(ly.dbu))
+    raise RuntimeError("no li guard ring in %s" % cell.name)
+
+
+def auto_tiles(ly, device, W, w_finger, l, table, limit=None):
+    """The fewest tiles that keep every diffusion within ``limit`` (the PDK's ``lu_max``) of a tap: from one
+    untiled cell, the finger pitch and the margin from the diffusion to the ring's inner side; a tile of k fingers
+    keeps its middle finger (k x pitch / 2 + margin) from its side runners. 1 when the top and bottom runners are
+    enough already (short fingers)."""
+    limit = limit if limit is not None else table.um("lu_max")
+    nf = max(1, int(round(W / w_finger)))
+    one = _magic(ly, device, W / nf, l, nf)
+    diff = db.Region(one.begin_shapes_rec(ly.layer(*table.layer("diff")))).merged().bbox().to_dtype(ly.dbu)
+    outer, hole = _ring_li(ly, one, ly.layer(*table.layer("li")))
+    vertical = diff.height() / 2 + (diff.bottom - hole.bottom)
+    if vertical <= limit and nf <= 400:
+        return 1
+    pitch = diff.width() / nf
+    margin = diff.left - hole.left
+    per_tile = max(1, min(400, int((limit - margin) * 2 / pitch) if vertical > limit else 400))
+    tiles = max(1, -(-nf // per_tile))
+    if tiles > 1 and one.parent_cells() == 0:
+        ly.delete_cell(one.cell_index())             # only measured, not used
+    return tiles
+
+
+def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pdk="sky130A",
+         gate_pin=True, labels=True, body_to_source=False, tiles=1):
+    """Draw the finger FET into ``top`` of ``ly``; returns its FingerFET. ``body_to_source``: the guard ring
+    (the body) tied to the source fingers where they cross its top side (mcon, met1 pad, via1), so the device
+    has no B pin. ``tiles``: the fingers split into that many Magic cells sharing their side runners (0: the
+    fewest that meet the PDK's latch-up distance, ``auto_tiles``)."""
+    import pdk_rules
+    from sdl import terminals
+    T = pdk_rules.get(pdk)
+    if tiles == 0:
+        tiles = auto_tiles(ly, device, W, w_finger, l, T)
+    tiles = max(1, int(tiles))
+    per = max(1, -(-int(round(W / w_finger)) // tiles))        # fingers per tile
+    nf = per * tiles
+    wf = W / nf
+    dev = _magic(ly, device, wf, l, per)
+    L = {n: ly.layer(*T.layer(n))
+         for n in ("li", "licon", "mcon", "met1", "via", "met2", "via2", "met3", "diff", "tap")}
+    outer, hole_local = _ring_li(ly, dev, L["li"])
+    step = outer.width() - (hole_local.left - outer.left)       # the next tile's ring starts on this one's right side
+    insts = [top.insert(db.CellInstArray(dev.cell_index(), db.Trans(db.DVector(k * step, 0).to_itype(ly.dbu))))
+             for k in range(tiles)]
+    terms = [t for inst in insts for t in terminals.mos_terminals(ly, inst, "M", T)]
+    ring = db.DBox()
+    for t in terms:
+        if t.name == "B":
+            ring += t.box
+    m1 = db.Region(top.begin_shapes_rec(L["met1"])).merged()
+    lic = db.Region(top.begin_shapes_rec(L["licon"])) & db.Region(top.begin_shapes_rec(L["diff"]))
     s_bus = db.DBox(ring.left, ring.top + BUS_GAP, ring.right, ring.top + BUS_GAP + bus_w)
     d_bus = db.DBox(ring.left, ring.bottom - BUS_GAP - bus_w, ring.right, ring.bottom - BUS_GAP)
     strips = {"S": [], "D": []}
@@ -111,13 +189,7 @@ def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, 
         strips[t.name].append(lic & db.Region(t.box.to_itype(ly.dbu)))
     if body_to_source:
         # the ring's top side (li) under each source finger: an mcon, a met1 pad, a via1 into the met2 finger
-        ring_li = [p.bbox().to_dtype(ly.dbu) for p in db.Region(dev.begin_shapes_rec(L["li"])).merged().each()
-                   if p.holes()]
-        if not ring_li:
-            raise RuntimeError("no li guard ring to tie the body to")
-        hole = db.Polygon(list(next(p for p in db.Region(dev.begin_shapes_rec(L["li"])).merged().each()
-                                    if p.holes()).each_point_hole(0))).bbox().to_dtype(ly.dbu)
-        yc = (hole.top + ring_li[0].top) / 2
+        yc = (hole_local.top + outer.top) / 2
         mc, m1h, vh = 0.17 / 2, 0.16, VIA1 / 2
         for t in terms:
             if t.name == "S":
@@ -147,11 +219,12 @@ def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, 
         if not bars:
             raise RuntimeError("no met1 gate bar above the strips")
         bar = max(bars, key=lambda b: b.width())
+        right = max(b.right for b in bars if abs(b.center().y - bar.center().y) < 1e-6)   # the last tile's bar
         gate_pad = db.DBox(ring.left - BUS_GAP - GATE_PAD, bar.center().y - GATE_PAD / 2,
                            ring.left - BUS_GAP, bar.center().y + GATE_PAD / 2)
-        # one full-height strap over the whole bar: Magic's bar is thinner between its mcon pads, and a
-        # strap ending there leaves a notch (m1.2)
-        _box(top, L["met1"], gate_pad.right - 0.01, bar.bottom, bar.right, bar.top)
+        # one full-height strap over every tile's bar, across the shared runners (li: met1 crosses freely):
+        # Magic's bar is thinner between its mcon pads, and a strap ending there leaves a notch (m1.2)
+        _box(top, L["met1"], gate_pad.right - 0.01, bar.bottom, right, bar.top)
         _box(top, L["met1"], gate_pad.left, gate_pad.bottom, gate_pad.right, gate_pad.top)
     if labels:
         for net, bus in (("S", s_bus), ("D", d_bus)):
@@ -163,7 +236,8 @@ def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, 
                 db.DText("B", db.DTrans(db.DPoint(ring.center().x, ring.bottom + 0.085))))
     regions = {n: db.Region(top.begin_shapes_rec(li)).merged() for n, li in L.items()}
     bb = top.dbbox()
-    return FingerFET(device, W, l, nf, wf, ly, top, regions, strips, pins, bb.width() * bb.height(), bb)
+    return FingerFET(device, W, l, nf, wf, ly, top, regions, strips, pins, bb.width() * bb.height(), bb, tiles,
+                     tap_distance(ly, top, T))
 
 
 def ron_metal(f, pixel=0.1):

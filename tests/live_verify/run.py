@@ -83,6 +83,46 @@ class TestDirty(unittest.TestCase):
         box = dirty.changed(a, dirty.snapshot(ly, top, view), ly.dbu)
         self.assertEqual(box, db.DBox(30, 0, 31, 2))
 
+    def test_fingerprint(self):
+        ly, top = layout_with_violations()
+        child = ly.create_cell("CHILD")
+        child.shapes(ly.layer(*M1)).insert(db.DBox(0, 0, 1, 1))
+        inst = top.insert(db.DCellInstArray(child.cell_index(), db.DTrans(10, 10)))
+        steps = []
+        before = dirty.fingerprint(ly, top)
+        self.assertEqual(before, dirty.fingerprint(ly, top))
+        # a shape moved inside the top: same count, same bounds of the layer
+        moved = next(top.shapes(ly.layer(*M1)).each())
+        moved.dbox = moved.dbox.moved(0.0, 0.05)
+        steps.append(dirty.fingerprint(ly, top))
+        top.shapes(ly.layer(*M1)).insert(db.DText("VDD", db.DTrans(0.5, 0.5)))
+        steps.append(dirty.fingerprint(ly, top))
+        inst.transform(db.DTrans(1, 0))
+        steps.append(dirty.fingerprint(ly, top))
+        child.shapes(ly.layer(*M1)).insert(db.DBox(2, 0, 3, 1))
+        steps.append(dirty.fingerprint(ly, top))
+        for i, fp in enumerate(steps):
+            self.assertNotEqual(fp, ([before] + steps)[i], "step %d not seen" % i)
+
+    def test_fingerprint_big_child_summarised(self):
+        ly, top = layout_with_violations()
+        child = ly.create_cell("BIG")
+        for i in range(dirty.FULL_HASH_CHILD + 1):
+            child.shapes(ly.layer(*M1)).insert(db.DBox(i, 0, i + 0.5, 1))
+        top.insert(db.DCellInstArray(child.cell_index(), db.DTrans(0, 20)))
+        before = dirty.fingerprint(ly, top)
+        child.shapes(ly.layer(*M1)).insert(db.DBox(1000, 0, 1001, 1))
+        self.assertNotEqual(before, dirty.fingerprint(ly, top))
+
+    def test_move_preserves_space_between_affected_areas(self):
+        from live_verify import results
+        left = db.Region(db.Box(-8000, 0, -7000, 1000))
+        right = db.Region(db.Box(8000, 0, 9000, 1000))
+        scope = dirty.affected({M1: left}, {M1: right}, 2, 0.001)
+        self.assertTrue(results.in_scope(db.DBox(-6, 0, -6, 1), scope, 0.001))
+        self.assertTrue(results.in_scope(db.DBox(8, 0, 9, 1), scope, 0.001))
+        self.assertFalse(results.in_scope(db.DBox(0, 0, 0.2, 0.2), scope, 0.001))
+
 
 class TestReport(unittest.TestCase):
     def test_rdb(self):

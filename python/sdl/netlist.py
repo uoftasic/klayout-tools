@@ -90,6 +90,7 @@ class Device:
     model: str
     nodes: list
     params: dict = field(default_factory=dict)   # lower-case names, values as written
+    block: bool = False                           # an instance of a block kept as a layout cell (flatten keep=)
 
 
 @dataclass
@@ -98,6 +99,95 @@ class Circuit:
     ports: list
     devices: list
     scale: float = None         # .option scale, None when the netlist sets none
+    params: dict = field(default_factory=dict)     # the .subckt line's defaults (lower-case names, as written)
+    hierarchy: dict = field(default_factory=dict)  # after flatten: instance path -> block (subcircuit) name
+    flattened: dict = field(default_factory=dict)  # after flatten with keep=: path -> why it was not kept
+
+
+class HierarchyError(ValueError):
+    pass
+
+
+MAX_DEPTH = 32
+_IDENT = re.compile(r"(?<![\w.])([A-Za-z_]\w*)")
+
+
+def _bare(value):
+    """A value without its quotes or braces (``'WN/2'``, ``{WN*2}``)."""
+    v = str(value).strip()
+    return v[1:-1].strip() if len(v) >= 2 and v[0] in "'\"{" and v[-1] in "'\"}" else v
+
+
+def subst(value, scope):
+    """``value`` with the names of ``scope`` ({lower-case name: value as written}) put in: a bare name becomes
+    that value as written (``W=WN`` with ``WN=1u`` is ``1u``); an expression over names becomes a quoted
+    expression (``'(1u)*2'``), which ``si`` evaluates keeping the units. Names not in scope stay."""
+    inner = _bare(value)
+    if inner.lower() in scope:
+        return scope[inner.lower()]
+    found = [m.group(1) for m in _IDENT.finditer(inner) if m.group(1).lower() in scope]
+    if not found:
+        return value
+    return "'%s'" % _IDENT.sub(lambda m: "(%s)" % _bare(scope[m.group(1).lower()])
+                               if m.group(1).lower() in scope else m.group(1), inner)
+
+
+def flatten(circuits, top, globals_=(), keep=None):
+    """``top`` with every instance of a subcircuit of ``circuits`` expanded into it, recursively: devices named by
+    instance path (``x2/XM1``, ``x3/x1/XM1``; copies of an instance with ``m=2`` as ``x1#1/...``), a block's port
+    nets joined to the parent's nets, its other nets named by path (``x2/n1``), node 0 and ``globals_`` kept
+    global; parameters per instance: the block's defaults overlaid by the instance's values, substituted into
+    the devices' (``subst``). ``hierarchy`` maps each instance path to its block.
+
+    ``keep(path, block, params)`` decides per instance whether it stays an instance (a ``Device`` with
+    ``block`` set, model the block's name, parameters as the instance sees them): True keeps it, a string is
+    the reason it is flattened (in ``flattened``), None/False flattens it without a word."""
+    by = {c.name.lower(): c for c in circuits}
+    glob = {g.lower() for g in globals_} | {"0"}
+    out = Circuit(top.name, list(top.ports), [], top.scale, dict(top.params))
+
+    def expand(c, prefix, netmap, scope, stack):
+        if len(stack) > MAX_DEPTH:
+            raise HierarchyError("hierarchy deeper than %d levels at %s" % (MAX_DEPTH, prefix.rstrip("/")))
+
+        def net(n):
+            if n in netmap:
+                return netmap[n]
+            return n if n.lower() in glob or not prefix else prefix + n
+
+        for d in c.devices:
+            block = by.get(d.model.lower()) if d.name[:1].upper() == "X" else None
+            if block is None:
+                params = {k: subst(v, scope) for k, v in d.params.items()}
+                out.devices.append(Device(prefix + d.name, d.model, [net(n) for n in d.nodes], params))
+                continue
+            if block.name.lower() in stack:
+                raise HierarchyError("%s instantiates itself (%s)" % (block.name, " > ".join(stack + [block.name])))
+            if len(d.nodes) != len(block.ports):
+                raise HierarchyError("%s%s: %d nodes for %s's %d ports" % (prefix, d.name, len(d.nodes),
+                                                                          block.name, len(block.ports)))
+            values = {k: subst(v, scope) for k, v in d.params.items()}
+            copies = values.pop("m", "1")
+            try:
+                copies = max(int(round(si(copies))), 1)
+            except ValueError:
+                raise HierarchyError("%s%s: m=%s is not a number" % (prefix, d.name, copies))
+            inner = dict(block.params)
+            inner.update(values)
+            for k in range(copies):
+                path = prefix + d.name + ("#%d" % (k + 1) if copies > 1 else "")
+                out.hierarchy[path] = block.name
+                verdict = keep(path, block.name, inner) if keep else None
+                if verdict is True:
+                    out.devices.append(Device(path, block.name, [net(n) for n in d.nodes], dict(inner), True))
+                    continue
+                if verdict:
+                    out.flattened[path] = verdict
+                expand(block, path + "/", {p: net(n) for p, n in zip(block.ports, d.nodes)}, inner,
+                       stack + [block.name.lower()])
+
+    expand(top, "", {}, dict(top.params), [top.name.lower()])
+    return out
 
 
 def _lines(text):
@@ -114,9 +204,13 @@ def _lines(text):
     return out
 
 
-def read(text, top=None):
-    """The subcircuit ``top`` (default: the last one) of a netlist."""
+def read(text, top=None, flat=True, keep=None):
+    """The subcircuit ``top`` of a netlist; by default the root: the one no other subcircuit of the file
+    instantiates, the first of several (xschem writes its top first and the blocks after it; Magic's extraction
+    writes the top last). With ``flat`` (the default) the instances of the file's other subcircuits are expanded
+    into it (``flatten``; ``keep`` passed on)."""
     scale = None
+    globals_ = []
     circuits, cur = [], None
     for line in _lines(text):
         low = line.lower()
@@ -125,9 +219,14 @@ def read(text, top=None):
             if m:
                 scale = si(m.group(1))
             continue
+        if low.startswith(".global"):
+            globals_.extend(line.split()[1:])
+            continue
         if low.startswith(".subckt"):
-            tok = line.split()
-            cur = Circuit(tok[1], [t for t in tok[2:] if "=" not in t], [])
+            tok = _split(line)
+            ports = [t for t in tok[2:] if "=" not in t and t.lower() != "params:"]
+            defaults = {t.split("=", 1)[0].lower(): t.split("=", 1)[1] for t in tok[2:] if "=" in t}
+            cur = Circuit(tok[1], ports, [], params=defaults)
             circuits.append(cur)
             continue
         if low.startswith(".ends"):
@@ -156,13 +255,26 @@ def read(text, top=None):
         cur.devices.append(Device(tok[0], model, nodes, params))
     if not circuits:
         raise ValueError("no .subckt in the netlist")
-    c = next((c for c in circuits if c.name.lower() == top.lower()), None) if top else circuits[-1]
+    c = next((c for c in circuits if c.name.lower() == top.lower()), None) if top else roots(circuits)[0]
     if c is None:
         raise ValueError("no subcircuit %r (have: %s)" % (top, ", ".join(x.name for x in circuits)))
     c.scale = scale
+    if c.params:                     # the top's own defaults in its devices' values (a block imported on its own)
+        for d in c.devices:
+            d.params = {k: subst(v, c.params) for k, v in d.params.items()}
+    if flat and any(d.name[:1].upper() == "X" and d.model.lower() in {x.name.lower() for x in circuits}
+                    for d in c.devices):
+        c = flatten(circuits, c, globals_, keep)
+    c.subckts = {x.name.lower(): x for x in circuits}      # every subcircuit of the file, as read
     return c
 
 
-def read_file(path, top=None):
+def roots(circuits):
+    """The subcircuits no other one instantiates, in file order; all of them if every one is instantiated."""
+    used = {d.model.lower() for c in circuits for d in c.devices if d.name[:1].upper() == "X"}
+    return [c for c in circuits if c.name.lower() not in used] or list(circuits)
+
+
+def read_file(path, top=None, flat=True, keep=None):
     with open(path) as f:
-        return read(f.read(), top)
+        return read(f.read(), top, flat, keep)

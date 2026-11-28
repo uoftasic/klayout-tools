@@ -39,9 +39,13 @@ class TestSdlGui(unittest.TestCase):
             with open(out) as f:
                 notes = json.load(f)
             self.assertNotIn("error", notes, notes.get("error"))
-            self.assertEqual(notes["menu"], ["Import schematic netlist...", "Check connectivity", "Live connectivity",
+            self.assertEqual(notes["menu"], ["Import schematic...", "Check connectivity", "Live connectivity",
                                              "Update from schematic (ECO)...", "Save schematic link",
-                                             "Clear flight lines", "Route all flight lines", "Label ports"])
+                                             "Clear flight lines", "Show room outlines", "Select room", "Copy room...",
+                                             "Make block from room",
+                                             "Route all flight lines", "Maze to Destination", "Unroute Branch",
+                                             "Move with Routing", "Label ports",
+                                             "Grow small metal to minimum area"])
             self.assertTrue(notes["clean"]["clean"], notes["clean"])
             self.assertEqual(notes["clean"]["markers"], 0)
             self.assertFalse(notes["cut"]["clean"])
@@ -62,6 +66,16 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(wire["layers"], ["met3", "met2"])      # 2: down to met2 (a via at the start)
             self.assertEqual(wire["right"], [True, True])           # right click: wire ended, still in Route
             self.assertEqual(wire["esc"], [True, True, True])       # Esc: wire ended, back to Select
+            rooms = notes["rooms"]
+            self.assertEqual(rooms["rooms"], ["x1", "x2"])
+            self.assertGreaterEqual(rooms["selected"], 4)          # rectangle, label and two devices
+            self.assertEqual(sorted(rooms["placed"]), ["x2/XM1", "x2/XM2"])
+            self.assertTrue(rooms["same"])                         # x2 arranged as x1, relative to its room
+            self.assertTrue(notes["room_overlay"])
+            self.assertTrue(notes["sidebar"])
+            self.assertEqual(notes["block"]["cell"], "inv")         # x1's room made into a block cell, placed
+            self.assertEqual(notes["block"]["replaced"], ["x1", "x2"])     # for both rooms
+            self.assertEqual(notes["block"]["instances"], [["x1", "block"], ["x2", "block"]])
             self.assertTrue(wire["done"])                          # the click on the other half ended it
             self.assertEqual(wire["lines"][1], wire["lines"][0] - 1)
         finally:

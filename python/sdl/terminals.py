@@ -42,6 +42,7 @@ class Terminal:
     layer: str         # the conductor to probe: "sd", a gate-poly layer name, or the tap layer
     at: object         # db.DPoint, top coordinates
     box: object        # db.DBox of the terminal shape, top coordinates
+    pin: bool = False  # True for explicit pin/port labels (preferred over internal metal)
 
 
 def inside_point(poly, dbu):
@@ -166,7 +167,7 @@ def labelled_terminals(layout, inst, name, table, names=("D", "G", "S", "B")):
                 p = sh.dtext.position()
                 under = conductor.interacting(db.Region(db.DBox(p, p).enlarged(0.001, 0.001).to_itype(dbu)))
                 box = under.bbox().to_dtype(dbu) if not under.is_empty() else db.DBox(p, p)
-                out.append(Terminal(name, sh.text.string, metal, t * p, t * box))
+                out.append(Terminal(name, sh.text.string, metal, t * p, t * box, pin=True))
                 seen.add(sh.text.string)
     return out
 
@@ -234,14 +235,21 @@ def pinlabel_terminals(layout, inst, name, table, spec):
                 p = it.dtrans() * sh.dtext.position()
                 under = conductor.interacting(db.Region(db.DBox(p, p).enlarged(0.001, 0.001).to_itype(dbu)))
                 if not under.is_empty():
-                    out.append(Terminal(name, want[sh.text.string], metal, t * p, t * under.bbox().to_dtype(dbu)))
+                    out.append(Terminal(name, want[sh.text.string], metal, t * p, t * under.bbox().to_dtype(dbu),
+                                        pin=True))
                     seen.add(want[sh.text.string])
             it.next()
     return out
 
 
 FINDERS = {"mos": mos_terminals, "res": res_terminals, "cap": cap_terminals, "labels": labelled_terminals}
-SPEC_FINDERS = {"rings": ring_terminals, "pinlabels": pinlabel_terminals}   # these read the instance's spec
+def block_terminals(layout, inst, name, table, spec):
+    """Terminals of an instance of a block cell (``importer`` kind "block"): the block's port labels in its cell."""
+    return labelled_terminals(layout, inst, name, table, tuple(spec["terminals"]))
+
+
+SPEC_FINDERS = {"rings": ring_terminals, "pinlabels": pinlabel_terminals,    # these read the instance's spec
+                "block": block_terminals}
 
 
 def label_terminals(layout, inst, name, label_ld):

@@ -5,4 +5,4 @@
 GUI turns clicks into calls to it.
 """
 
-from .maze import NoRoute, Route, Router, label_ports, net_terminals, route_opens  # noqa: F401
+from .maze import NoRoute, Route, Router, fix_min_area, label_ports, net_terminals, route_opens  # noqa: F401

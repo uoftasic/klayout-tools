@@ -131,3 +131,14 @@ On its own, `pnp_05p00x05p00` gives five "P-diffusion and N-ohmic must be over N
 Kind: compatibility gap. Status: not filed. Repository: the gf180mcu KLayout LVS deck. xschem writes a vertical
 npn/pnp as a subcircuit (`XQ1 c b e s npn_00p54x02p00`); the deck builds BJTs only from `Q` elements. Workaround
 here: `verify.klayout_lvs` drops the X in its copy of the schematic.
+
+## Found by routing gf180mcuD transistors as imported (`tests/sdl/test_hierarchy.py`)
+
+### 32. Magic gf180mcuD: the gate contact of a minimum-length MOS breaks M1.2a
+
+Kind: bug. Status: not filed. Repository: RTimothyEdwards/open_pdks (`gf180mcu.tcl`, the MOS device generator).
+At L 0.28 (the minimum of `nfet_03v3` / `pfet_03v3`), the metal1 pad of the gate contact (`topc` / `botc`) is
+0.209 um (corner to corner) from the source and drain metal1, under M1.2a's 0.23, in the device cell itself and
+for every contact setting; the KLayout deck and Magic's own `drc(full)` both flag it. From L 0.35 the pad is
+clean (its area, M1.3, is fine once a wire lands on it). Workaround here: none in the generator; use L 0.35 or
+more where the layout must be clean, or draw the gate contact outside the device, as the gf180 OTA layout does.

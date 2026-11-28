@@ -46,18 +46,31 @@ def _names(dev, copies):
     return [dev.name] if copies == 1 else ["%s#%d" % (dev.name, k + 1) for k in range(copies)]
 
 
-def plan(circuit, pdk, devmap=None, overrides=None):
+def plan(circuit, pdk, devmap=None, overrides=None, blocks=None):
     """(instances, unmapped): instances = {name: {model, library, cell, params, terminals, kind}}.
 
     ``overrides`` {netlist device name: entry} puts another cell in for one device, e.g. one PWR_FINGER for a
     pass device the schematic draws as m parallel transistors:
     {"XMP": {"library": "sky130_power", "cell": "PWR_FINGER", "kind": "labels", "terminals": ["D", "G", "S", "B"],
              "params": {"W": "W * m", "w_finger": "W / nf", "L": "L"}, "fixed": {"device": "pfet_01v8"}}}
-    An entry without ``count`` gives one instance; ``kind`` "labels" finds its terminals from the cell's labels."""
+    An entry without ``count`` gives one instance; ``kind`` "labels" finds its terminals from the cell's labels.
+
+    A device that is a kept block instance (``Device.block``, see ``import_file``) becomes an instance of its
+    layout cell: ``blocks`` {block name (lower case): {"cell", "ports"}}, kind "block", terminals = the block's
+    ports, in order, on the instance's nets."""
     dm = devmap or DeviceMap.load(pdk)
     overrides = overrides or {}
+    blocks = blocks or {}
     out, unmapped = {}, []
     for dev in circuit.devices:
+        if getattr(dev, "block", False):
+            b = blocks.get(dev.model.lower())
+            if b is None:
+                unmapped.append(dev.name + " (" + dev.model + ": no cell)")
+                continue
+            out[dev.name] = {"model": dev.model, "library": "", "cell": b["cell"], "kind": "block",
+                             "params": dict(dev.params), "terminals": dict(zip(b["ports"], dev.nodes))}
+            continue
         try:
             r = dm.resolve(dev, circuit.scale, overrides.get(dev.name))
         except KeyError as e:                       # a parameter the map's expressions need is not on the line
@@ -76,41 +89,62 @@ def plan(circuit, pdk, devmap=None, overrides=None):
     return out, unmapped
 
 
+def block_of(name):
+    """The top-level block instance a device belongs to (``x2`` for ``x2/XM1`` and ``x2/x1/XM1``), "" for the
+    top's own devices."""
+    return name.split("/", 1)[0] if "/" in name else ""
+
+
 def _park(layout, top, cells):
-    """Positions (um) for new cells: rows below whatever the cell already holds,
-    p-type first, then n-type, then the rest, left to right."""
+    """Positions (um) for new cells, below whatever the cell already holds: one group per top-level block instance
+    (the top's own devices first), groups side by side; within a group, rows of p-type, then n-type, then the
+    rest, left to right."""
     import klayout.db as db
     box = top.dbbox()
-    y = (box.bottom if not box.empty() else 0.0) - GAP
-    rows = {"p": [], "n": [], "": []}
+    y0 = (box.bottom if not box.empty() else 0.0) - GAP
+    groups = {}
     for name, cell, spec in cells:
-        key = "p" if spec["kind"] == "mos" and "pfet" in spec["cell"] else ("n" if spec["kind"] == "mos" else "")
-        rows[key].append((name, cell))
+        groups.setdefault(block_of(name), []).append((name, cell, spec))
     pos = {}
-    for key in ("p", "n", ""):
-        if not rows[key]:
-            continue
-        h = max(c.dbbox().height() for _, c in rows[key])
-        x = box.left if not box.empty() else 0.0
-        for name, cell in rows[key]:
-            b = cell.dbbox()
-            pos[name] = db.DTrans(x - b.left, y - b.top)
-            x += b.width() + GAP
-        y -= h + GAP
+    x0 = box.left if not box.empty() else 0.0
+    for key in sorted(groups, key=lambda k: (k != "", k)):
+        rows = {"p": [], "n": [], "": []}
+        for name, cell, spec in groups[key]:
+            kind = "p" if spec["kind"] == "mos" and "pfet" in spec["cell"] else ("n" if spec["kind"] == "mos" else "")
+            rows[kind].append((name, cell))
+        y, right = y0, x0
+        for kind in ("p", "n", ""):
+            if not rows[kind]:
+                continue
+            h = max(c.dbbox().height() for _, c in rows[kind])
+            x = x0
+            for name, cell in rows[kind]:
+                b = cell.dbbox()
+                pos[name] = db.DTrans(x - b.left, y - b.top)
+                x += b.width() + GAP
+            right = max(right, x)
+            y -= h + GAP
+        x0 = right + 3 * GAP
     return pos
 
 
-def apply(layout, top, circuit, pdk, devmap=None, overrides=None):
+def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None):
     """Create or update ``top`` from ``circuit``. Returns the report:
     {"added", "updated", "unchanged", "removed", "unmapped"} (instance names)."""
     import klayout.db as db
-    want, unmapped = plan(circuit, pdk, devmap, overrides)
+    want, unmapped = plan(circuit, pdk, devmap, overrides, blocks)
     have = instances_by_name(top)
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
               "unmapped": unmapped}
     new = []
     for name, spec in want.items():
         inst = have.get(name)
+        if spec["kind"] == "block":
+            if inst is not None:
+                report["unchanged"].append(name)              # a block cell changes in its own cell
+            else:
+                new.append((name, layout.cell(spec["cell"]), spec))
+            continue
         if inst is not None:
             cur = inst.pcell_parameters_by_name() if inst.is_pcell() else {}
             diff = {k: v for k, v in spec["params"].items() if k not in cur or _differs(cur[k], v)}
@@ -132,14 +166,25 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None):
     return report, want
 
 
-def sidecar(circuit, want, pdk, schematic=None, overrides=None):
-    """The sidecar dict for a layout made from ``circuit``."""
+def file_hash(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def sidecar(circuit, want, pdk, schematic=None, overrides=None, netlist_path=None):
+    """The sidecar dict for a layout made from ``circuit``. ``schematic``: what the user imported (a netlist, or an
+    xschem ``.sch``); ``netlist_path``: the netlist xschem wrote for a ``.sch``, whose hash is kept too."""
     src = {}
     if schematic and os.path.isfile(schematic):
-        with open(schematic, "rb") as f:
-            src = {"path": os.path.abspath(schematic), "sha256": hashlib.sha256(f.read()).hexdigest()}
+        src = {"path": os.path.abspath(schematic), "sha256": file_hash(schematic)}
+        if netlist_path and os.path.isfile(netlist_path):
+            src["netlist_sha256"] = file_hash(netlist_path)
     out = {"format": FORMAT, "pdk": pdk, "top": circuit.name, "source": src, "ports": list(circuit.ports),
            "instances": want}
+    if getattr(circuit, "params", None):
+        out["parameters"] = dict(circuit.params)          # what a block cell is drawn with
+    if getattr(circuit, "hierarchy", None):
+        out["hierarchy"] = dict(circuit.hierarchy)       # instance path -> block, for the GUI and rooms
     if overrides:
         out["overrides"] = overrides
     return out
@@ -159,19 +204,144 @@ def write_sidecar(data, path):
         f.write("\n")
 
 
-def read_sidecar(path):
+FORMAT2 = "sdl2"
+
+
+def read_link(path):
+    """{cell name: sidecar} of a link file: one cell (format sdl1, the cell named by ``top``) or several (sdl2:
+    a top and the block cells it uses, each imported from its own schematic)."""
     with open(path) as f:
         data = json.load(f)
-    if data.get("format") != FORMAT:
-        raise ValueError("%s: not an %s sidecar" % (path, FORMAT))
-    return data
+    if data.get("format") == FORMAT:
+        return {data["top"]: data}
+    if data.get("format") == FORMAT2:
+        return dict(data["cells"])
+    raise ValueError("%s: not an %s or %s sidecar" % (path, FORMAT, FORMAT2))
 
 
-def import_file(layout, top, netlist_path, pdk, devmap=None, subckt=None, overrides=None):
-    """Read a netlist file and apply it; returns (report, sidecar dict). ``overrides``: see ``plan``."""
-    circuit = nl.read_file(netlist_path, subckt)
-    report, want = apply(layout, top, circuit, pdk, devmap, overrides)
-    return report, sidecar(circuit, want, pdk, netlist_path, overrides)
+def default_cell(cells):
+    """The name of the link's top: the cell no other cell of the link places as a block (else the first)."""
+    used = {spec["cell"] for sc in cells.values() for spec in sc["instances"].values() if spec.get("kind") == "block"}
+    tops = [n for n in cells if n not in used]
+    return (tops or list(cells))[0] if cells else None
+
+
+def read_sidecar(path, cell=None):
+    """The sidecar of ``cell`` (default: the link's top) in a link file."""
+    cells = read_link(path)
+    name = cell or default_cell(cells)
+    if name not in cells:
+        raise KeyError("%s: no link for cell %s" % (path, name))
+    return cells[name]
+
+
+def write_link(cells, path):
+    """Write {cell name: sidecar}: one cell as sdl1 (as before blocks existed), several as sdl2."""
+    if len(cells) == 1:
+        write_sidecar(next(iter(cells.values())), path)
+        return
+    folder = os.path.dirname(os.path.abspath(path))
+    out = {}
+    for name, data in cells.items():
+        src = data.get("source") or {}
+        if src.get("path") and os.path.isabs(src["path"]):
+            data = dict(data, source=dict(src, path=os.path.relpath(src["path"], folder)))
+        out[name] = data
+    with open(path, "w") as f:
+        json.dump({"format": FORMAT2, "cells": out}, f, indent=1, sort_keys=True)
+        f.write("\n")
+
+
+def _read(path, pdk, subckt, work, keep=None):
+    """(circuit, netlist path or None) of a netlist file or an xschem schematic (netlisted into ``work``, a
+    temporary folder when None)."""
+    from . import xschem
+    if xschem.is_schematic(path):
+        if work is None:
+            import tempfile
+            work = tempfile.mkdtemp(prefix="sdl_xschem_")
+        spice = xschem.netlist(path, pdk, work)
+        return nl.read_file(spice, subckt, keep=keep), spice
+    return nl.read_file(path, subckt, keep=keep), None
+
+
+def _same(a, b):
+    try:
+        x, y = nl.si(a), nl.si(b)
+        return abs(x - y) <= 1e-9 * max(abs(x), abs(y), 1e-30)
+    except ValueError:
+        return str(a).strip() == str(b).strip()
+
+
+def block_rule(layout, blocks, flatten=()):
+    """(keep function for ``netlist.flatten``, {block name (lower case): {"cell", "ports"}}) for the block cells
+    ``blocks`` ({cell name: its sidecar}) that ``layout`` holds: an instance of a subcircuit with a cell of that
+    name is kept, unless its path is in ``flatten`` or its parameters differ from those the cell is drawn with."""
+    cells = {n.lower(): (n, sc) for n, sc in (blocks or {}).items() if layout.has_cell(n)}
+    found = {k: {"cell": n, "ports": list(sc.get("ports", []))} for k, (n, sc) in cells.items()}
+
+    def keep(path, block, params):
+        if path in flatten:
+            return "flattened as asked"
+        got = cells.get(block.lower())
+        if got is None:
+            return None
+        drawn = {k.lower(): v for k, v in (got[1].get("parameters") or {}).items()}
+        diff = [k for k in sorted(params) if k in drawn and not _same(params[k], drawn[k])]
+        if diff:
+            return "cell %s is drawn with %s; this instance has %s" % (
+                got[0], ", ".join("%s=%s" % (k, drawn[k]) for k in diff),
+                ", ".join("%s=%s" % (k, params[k]) for k in diff))
+        return True
+    return keep, found
+
+
+def _block_report(layout, report, circuit, found, pdk):
+    """Kept and flattened block instances, and kept blocks whose ports have no label in their cell."""
+    report["kept"] = {d.name: found[d.model.lower()]["cell"] for d in circuit.devices
+                      if getattr(d, "block", False) and d.model.lower() in found}
+    report["flattened_blocks"] = dict(getattr(circuit, "flattened", {}))
+    if not report["kept"]:
+        return
+    import pdk_rules
+    from .terminals import labelled_terminals
+    unlabelled = {}
+    for cell_name in sorted(set(report["kept"].values())):
+        info = next(v for v in found.values() if v["cell"] == cell_name)
+        cell = layout.cell(cell_name)
+        tmp = layout.create_cell("__sdl_block_probe")
+        try:
+            import klayout.db as db
+            inst = tmp.insert(db.CellInstArray(cell.cell_index(), db.Trans()))
+            got = {t.name for t in labelled_terminals(layout, inst, cell_name, pdk_rules.get(pdk),
+                                                      tuple(info["ports"]))}
+        finally:
+            layout.delete_cell(tmp.cell_index())
+        missing = [p for p in info["ports"] if p not in got]
+        if missing:
+            unlabelled[cell_name] = missing
+    report["unlabelled"] = unlabelled
+
+
+def import_file(layout, top, netlist_path, pdk, devmap=None, subckt=None, overrides=None, work=None, blocks=None,
+                flatten=()):
+    """Read a netlist file, or an xschem ``.sch`` (netlisted by xschem into ``work``), and apply it; returns
+    (report, sidecar dict). ``overrides``: see ``plan``.
+
+    ``blocks`` {cell name: sidecar} are block cells of the layout, each imported from its own schematic: an
+    instance of a subcircuit of that name becomes an instance of the cell (its pins: the port labels in the cell)
+    instead of being flattened, unless its path is in ``flatten`` or its parameters differ from the cell's. The
+    report says which were kept (``kept``), which flattened and why (``flattened_blocks``), and which kept
+    blocks have ports without a label (``unlabelled``)."""
+    keep, found = block_rule(layout, blocks, flatten)
+    circuit, spice = _read(netlist_path, pdk, subckt, work, keep if found else None)
+    report, want = apply(layout, top, circuit, pdk, devmap, overrides, found)
+    _block_report(layout, report, circuit, found, pdk)
+    sc = sidecar(circuit, want, pdk, netlist_path, overrides, spice)
+    if sc.get("hierarchy"):
+        from . import rooms
+        report["rooms"] = rooms.create(layout, top, sc)
+    return report, sc
 
 
 def net_changes(old, new):
@@ -200,7 +370,34 @@ def net_changes(old, new):
     return {"renamed": renamed, "rewired": sorted(rewired)}
 
 
-def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, overrides=None):
+def instance_renames(old, new):
+    """{old instance path: new path} for block instances renamed in the schematic: every device under the old path
+    is gone, the same relative names with the same cells and parameters appear under one new path, and no other
+    old path claims it."""
+    def under(names):
+        out = {}
+        for n in names:
+            if "/" in n:
+                path, rel = n.rsplit("/", 1)
+                out.setdefault(path, {})[rel] = n
+        return out
+    gone = under(n for n in old if n not in new)
+    came = under(n for n in new if n not in old)
+    found = {}
+    for path, rels in gone.items():
+        for cand, crels in came.items():
+            if set(rels) == set(crels) and all(old[rels[r]]["cell"] == new[crels[r]]["cell"] and
+                                               old[rels[r]]["params"] == new[crels[r]]["params"] for r in rels):
+                found.setdefault(path, []).append(cand)
+    claimed = {}
+    for path, cands in found.items():
+        if len(cands) == 1:
+            claimed.setdefault(cands[0], []).append(path)
+    return {paths[0]: cand for cand, paths in claimed.items() if len(paths) == 1}
+
+
+def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, overrides=None, work=None,
+        blocks=None, flatten=()):
     """Re-import a changed schematic onto a placed (and routed) layout.
 
     Placement and routing stay: matched instances keep their position and only get
@@ -208,15 +405,39 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
     reported and kept. Returns (report, new sidecar); the report adds ``renamed`` and
     ``rewired`` (``net_changes``) and ``changed_params`` {instance: {param: (old, new)}}.
     Run ``sdl.check`` with the new sidecar to see what routing the change broke.
-    ``overrides`` default to the old sidecar's.
+    ``overrides`` default to the old sidecar's. ``netlist_path`` may be an xschem ``.sch`` (see ``import_file``).
     """
     if overrides is None:
         overrides = old_sidecar.get("overrides")
-    circuit = nl.read_file(netlist_path, subckt)
-    report, want = apply(layout, top, circuit, pdk, devmap, overrides)
-    old = old_sidecar["instances"]
+    keep, found = block_rule(layout, blocks, flatten)
+    circuit, spice = _read(netlist_path, pdk, subckt, work, keep if found else None)
+    old = dict(old_sidecar["instances"])
+    # block instances renamed in the schematic: their devices are renamed in the layout first, so they keep
+    # their placement and routing
+    renames = instance_renames(old, plan(circuit, pdk, devmap, overrides, found)[0])
+    if renames:
+        have = instances_by_name(top)
+        for was, now in renames.items():
+            for name in [n for n in old if n.startswith(was + "/")]:
+                new_name = now + name[len(was):]
+                if name in have:
+                    have[name].set_property(PROP, PREFIX + new_name)
+                old[new_name] = old.pop(name)
+    report, want = apply(layout, top, circuit, pdk, devmap, overrides, found)
+    _block_report(layout, report, circuit, found, pdk)
     report.update(net_changes(old, want))
+    # kept blocks whose ports changed (the block's own schematic gained or lost one)
+    report["block_ports_changed"] = sorted(
+        n for n, spec in want.items() if spec["kind"] == "block" and n in old and
+        sorted(old[n]["terminals"]) != sorted(spec["terminals"]))
+    report["renamed_instances"] = renames
     report["changed_params"] = {
         n: {k: (old[n]["params"].get(k), v) for k, v in spec["params"].items() if old[n]["params"].get(k) != v}
         for n, spec in want.items() if n in old and old[n]["params"] != spec["params"]}
-    return report, sidecar(circuit, want, pdk, netlist_path, overrides)
+    sc = sidecar(circuit, want, pdk, netlist_path, overrides, spice)
+    if sc.get("hierarchy"):
+        from . import rooms
+        sc["rooms"] = list(old_sidecar.get("rooms", []))
+        report["moved_into_rooms"] = rooms.absorb(layout, top, sc, report["added"])
+        report["rooms"] = rooms.create(layout, top, sc)
+    return report, sc

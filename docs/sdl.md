@@ -77,13 +77,17 @@ headless):
 
 | Item | What it does |
 |---|---|
-| Import schematic netlist... | Places the netlist's devices into the current cell (parked below it; already linked instances only get new parameters) and links the layout to the schematic. The PDK comes from the layout's technology (`sky130A`, `gf180mcu`), else `$PDK`. |
-| Check connectivity (Ctrl+Alt+K) | Opens, shorts and floating terminals in the marker browser ("SDL connectivity"); yellow flight lines join the pieces of each open net, floating terminals are boxed in magenta. |
-| Live connectivity | The check again a second after each edit settles (cells up to 2 mm on a side). |
-| Update from schematic (ECO)... | Re-imports a changed netlist (by default the linked one) onto the placed layout and shows what changed. |
+| Import schematic... | Places the schematic's devices into the current cell (parked below it; already linked instances only get new parameters) and links the layout to the schematic. Takes the xschem `.sch` itself (netlisted by xschem in batch, with the PDK's xschemrc and the schematic's folder on the symbol path, into `<layout>.sdl/`) or its LVS netlist. The PDK comes from the layout's technology (`sky130A`, `gf180mcu`), else `$PDK`. |
+| Check connectivity (Ctrl+Alt+K) | Yellow flight lines join routing metal on disconnected pieces. An orange box marks a terminal probe used when the piece has no routing access candidate. Red outlines bound the terminals involved in each short, and magenta boxes mark floating terminals. Results appear in the SDL connectivity marker browser and the sidebar's Verify tab. |
+| Live connectivity | Refreshes after the first 150 ms poll that sees a committed edit. For cells wider or taller than 2 mm, live checks run up to a budget of 2,000 shapes and instances counted through the hierarchy. Use Check connectivity for a larger manual check. |
+| Update from schematic (ECO)... | Re-imports a changed netlist (by default the linked one) onto the placed layout and shows what changed. A linked `.sch` is netlisted again first; "Check connectivity" says when the schematic changed since the last import or update. |
 | Save schematic link | Writes `<layout>.sdl.json` once the layout has a file name. An import into an unsaved layout keeps the link in the session until then; a check on a saved layout writes it too. |
 | Clear flight lines | |
 | Route all flight lines (Ctrl+Alt+R), Label ports; the Route tool in the toolbar | Wiring by hand (the wire follows the cursor) and routing flight lines: see [route.md](route.md). |
+
+The **Layout sidebar** header compares the linked source with the last import or update. It shows
+**Schematic changed** when the file differs and **Source unavailable** when the saved source cannot be read.
+In **Verify**, choose **All**, **Connectivity**, or **DRC**, then select a result to zoom to its location.
 
 `tests/sdl/test_session.py` covers the steps headless, and `tests/gui/test_sdl_gui.py` runs the menu in KLayout
 under Xvfb: on the routed OTA the check is clean; after every metal3 track is cut, five nets are open and flight
@@ -103,6 +107,76 @@ blockers, which `sdl` avoids:
 
 It also only reads maps from its own installation folder. The device maps here could be exported to its format
 once it supports expressions; that would be the contribution to propose.
+
+## Hierarchical schematics
+
+A schematic built from your own blocks (symbols with their own schematics) is flattened at import
+(`netlist.flatten`): xschem's LVS netlist has the top first and every block's subcircuit after it, and the top is
+the subcircuit nothing instantiates.
+
+| | |
+|---|---|
+| Device names | the instance path: `x2/XM1`, nested `x3/x1/XM1`; an instance with `m=2` gives `x3#1/...`, `x3#2/...` |
+| Nets | a block's port nets are the parent's (`x2`'s `out` is `Y`); its other nets get the path (`x2/n1`); node `0` and `.GLOBAL` nets stay global |
+| Parameters | per instance: the block's `.subckt` defaults, overridden by the instance's values; expressions over them (`W=WN`, `{WN*2}`, `'WP/2'`, passed down any depth) are substituted keeping units (`WN=1u` stays SI) |
+| Errors | a block instantiating itself, or an instance with the wrong number of nodes, stops the import; a model that is neither mapped nor a subcircuit of the file is reported unmapped with its path |
+| Placement | new devices are parked in one group per top-level block instance, side by side |
+| Link | the sidecar's `hierarchy` maps each instance path to its block |
+| ECO | a block instance renamed in the schematic (`x2` → `x7`, same devices and parameters) keeps its placement: its devices' links are renamed first, and the report says so |
+| Blocks | an instance of a block that already has a layout cell is placed as that cell (below) |
+
+**Try it.** In a layout with the matching PDK, choose **Tools > Schematic-driven layout > Import schematic...**
+and open the inverter chain's [sky130A top.sch](../designs/hier_inv/sky130A/top.sch) or
+[gf180mcuD top.sch](../designs/hier_inv/gf180mcuD/top.sch). Keep `inv.sch` and `inv.sym` beside `top.sch`.
+The import parks four transistors in two rooms, `x1` and `x2`. The second inverter has three times the transistor
+width of the first, so you can inspect the per-instance parameter substitution in the layout.
+
+LVS needs nothing more: both PDKs' KLayout decks (`align`) and netgen flatten the schematic's hierarchy for a flat
+layout.
+
+### Rooms
+
+After PCB tools' rooms (Altium's rooms and Copy Room Formats, KiCad's multichannel tool), each top-level block
+instance gets a **room** at import (`sdl/rooms.py`): a rectangle on the annotation layer 255/20 (no mask or marker
+layer of either PDK; the decks don't read it) round its devices, with a text naming it (`x1 (inv)`). The
+rectangle in the layout is the room: move or resize it like any box.
+
+| | |
+|---|---|
+| Import / ECO | A room per new top-level instance; devices an update adds to an instance are moved into its room (the room grows) |
+| Check connectivity | Also lists, in a "placement" category, devices outside their own room and devices inside another room (a warning: "clean" stays about connectivity) |
+| Show room outlines | Toggles a live outline around each room’s placed components. The outline updates after each move, even with Live connectivity turned off. Available in the Schematic tab of the layout sidebar as well. |
+| Select room | Select a member or the room annotation and invoke this command, then use KLayout's Move. The selection includes the rectangle, its name, the member devices and their wires wholly inside the room. |
+| Copy room... | One room's placement and wires repeated onto one, several or all rooms of the same block, as is or mirrored left to right: devices matched by their path inside the block (`x1/XM1` is `x2/XM1`, so nothing has to be guessed), the target's own wires replaced, wires cut at the room's edge, the room resized; one undo step, then the check. Devices that no longer fit (an instance with other parameters) are reported, never forced |
+
+Cross-boundary wire shapes stay in place
+and may need reconnection. KLayout moves the individual selected objects together. The existing 255/20
+annotation stores the saved boundary and text, and schematic instance paths identify the members.
+
+### Blocks kept as cells
+
+Once a block has its own layout, the level above places that cell instead of flattening it:
+
+1. Create a cell named like the block's subcircuit (`inv`), import the block's schematic into it, lay it out,
+   Label ports (its pins), and check it like any top.
+2. Import the parent's schematic into its own cell: each instance of `inv` becomes an instance of the cell
+   (kind `block`), its pins found from the cell's port labels; flight lines, the Route tool and Route all work
+   between block pins as between devices. Instances are flattened instead when their parameters differ from
+   those the cell was drawn with (the report says which and why: "cell inv is drawn with wn=1; this instance has
+   wn=3") or when asked (`flatten=`); blocks whose ports have no label are reported.
+3. Each cell keeps its own link, check and update: a block's insides are its own cell's business, the parent
+   checks only its pins. An update of the parent reports instances of blocks whose ports changed.
+4. LVS compares block by block: the cells are named like the subcircuits (both engines).
+
+Or from a flat import: **Make block from room** turns a laid-out room into the block's cell (its own link made
+from the block's subcircuit, its ports labelled) and places it for every room of the block with the same
+parameters; rooms whose devices differ stay rooms, reported.
+
+The link file holds one entry per cell (format `sdl2`) once there is more than one; a layout with one linked cell
+keeps the `sdl1` file it always had. `tests/sdl/test_blocks.py`. `tests/sdl/test_rooms.py`: a four-channel inverter chain, one
+room routed and copied onto the others (one mirrored), no flight line left inside any room, then routed between
+rooms: DRC-clean and LVS-matched in both engines. `tests/sdl/test_hierarchy.py`; the plan for rooms and blocks kept as cells is
+[SDL_HIERARCHY_PLAN.md](SDL_HIERARCHY_PLAN.md).
 
 ## Limits
 
@@ -134,9 +208,16 @@ once it supports expressions; that would be the contribution to propose.
   rewrites and these limits are findings 26-31 in [upstream-findings.md](upstream-findings.md). A device whose
   netlist line lacks a parameter its map needs (a diode without `perim`) is reported as unmapped with the reason.
   Not mapped: photodiodes, inductors, ESD devices.
+- gf180mcuD transistors are imported with the guard ring's metal1 only where it has contacts (Magic's default,
+  `full_metal 1`, rings the device in metal1, so no route can reach its gate contacts) and one gate contact
+  (top) where that is clean in the KLayout deck; `pfet_03v3` keeps both (one alone breaks NP.12/PP.3cii), and
+  the dss/nvt/asym variants keep Magic's defaults (they fail the deck on their own). The values are the
+  `fixed` entries of `maps/gf180mcuD.json`. At the minimum L (0.28) Magic's gate pad itself is 0.21 um from the
+  source and drain metal (M1.2a 0.23): finding 32 in [upstream-findings.md](upstream-findings.md); L 0.35 and
+  up are clean.
 - Bulk terminals only where the cell has a tap; a tapless unit's body is not checked.
-- Live mode re-checks the whole cell after each edit (fine for blocks, not for a chip); shorts are listed, not
-  drawn.
+- Live mode re-checks the whole cell after a committed edit. A short marker shows the extent of the affected
+  terminals. Locating the exact metal bridge requires further inspection.
 - Placement is parking, not floorplanning.
 
 Tests: `python3 -m unittest discover -s tests/sdl -t .` (the OTA on both PDKs: units, GDS round trip, update,

@@ -81,6 +81,157 @@ class TestWiring(unittest.TestCase):
         self.assertEqual(w.violations, [])
         self.assertTrue(_joined(self.ly, self.top, self.terms["A"]))
 
+    def test_finish_on_other_contact_of_same_gate(self):
+        # Two metal pads already connected through the gate poly. The open
+        # on this net goes to B, but a manual wire can reinforce the gate.
+        _box(self.ly, self.top, "poly", 0.1, 0.1, 6.4, 0.4)
+        _box(self.ly, self.top, "met1", 6, 0, 6.5, 0.5)
+        for x in (0.25, 6.25):
+            for layer in ("licon", "li", "mcon"):
+                _box(self.ly, self.top, layer, x - 0.1, 0.15, x + 0.1, 0.35)
+        other_contact = _term("met1", 6.25, 0.25)
+        self.assertTrue(_joined(self.ly, self.top, [self.terms["A"][0], other_contact]))
+
+        for maze in (False, True):
+            with self.subTest(maze=maze):
+                w = self.wiring()
+                self.assertFalse(w.preview(self.terms["A"][0].at).finish)
+                leg = w.preview(other_contact.at, maze=maze)
+                self.assertTrue(leg.ok and leg.finish)
+                self.assertEqual(w._point(*leg.path[-1][1:]).to_dtype(self.ly.dbu), other_contact.at)
+                self.assertTrue(w.commit(other_contact.at, maze=maze).finish)
+                self.assertTrue(w.done)
+                self.assertEqual(w.violations, [])
+                self.assertFalse(_joined(self.ly, self.top, self.terms["A"]))
+                self.assertTrue(w.back())
+
+    def test_finish_on_clicked_pad_even_with_closer_landing_on_another_pad(self):
+        _box(self.ly, self.top, "met1", 4.8, 3.2, 5.8, 3.3)
+        _box(self.ly, self.top, "met1", 5.7, 3.0, 6.2, 3.5)
+        other_pad = _term("met1", 6.0, 3.25)
+        self.terms["A"].append(other_pad)
+        w = self.wiring()
+        corner = w.commit(self.db.DPoint(0.25, 2.6))   # above the wall, below either pad
+        self.assertTrue(corner.ok)
+        self.assertFalse(corner.finish)
+        leg = w.commit(self.db.DPoint(4.85, 3.25))
+        self.assertTrue(leg.ok and leg.finish)
+        self.assertTrue(_joined(self.ly, self.top, [self.terms["A"][0], other_pad]))
+        self.assertFalse(_joined(self.ly, self.top, self.terms["A"]))
+
+    def test_lands_on_minimum_width_track_between_pads(self):
+        for offset in (0, 0.015):
+            with self.subTest(offset=offset):
+                self.setUp()
+                _box(self.ly, self.top, "met1", 4.25, 3.18 + offset, 8.25, 3.32 + offset)
+                _box(self.ly, self.top, "met1", 8, 3, 8.5, 3.5)
+                tapped = self.db.DPoint(6.25, 3.29)
+                landing = self.db.DPoint(6.25, 3.25)
+                w = self.wiring(tapped.x, tapped.y)
+                self.assertEqual(w.point[1].to_dtype(self.ly.dbu), landing)
+
+                w = self.wiring()
+                self.assertTrue(w.commit(self.db.DPoint(0.25, 2.6)).ok)
+                leg = w.commit(tapped)
+                self.assertTrue(leg.ok and leg.finish)
+                self.assertEqual(w.point[1].to_dtype(self.ly.dbu), landing)
+                self.assertEqual(w.violations, [])
+                self.assertTrue(_joined(self.ly, self.top, self.terms["A"]))
+
+    def test_maze_cursor_crosses_wall_and_commits_preview(self):
+        _box(self.ly, self.top, "met1", 2, -20, 2.5, 20)
+        w = self.wiring()
+        end = self.db.DPoint(4.25, 3.25)
+        leg = w.preview(end, maze=True)
+        self.assertTrue(leg.ok and leg.finish)
+        self.assertGreater(len({z for z, _, _ in leg.path}), 1)
+        self.assertFalse(_joined(self.ly, self.top, self.terms["A"]))
+        actual = w.commit(end, maze=True)
+        self.assertEqual(actual.path, leg.path)
+        self.assertTrue(all((reg ^ actual.shapes[name]).is_empty() for name, reg in leg.shapes.items()))
+        self.assertTrue(_joined(self.ly, self.top, self.terms["A"]))
+
+    def test_maze_to_destination_places_only_the_waypoint_leg(self):
+        from route.branches import ownership
+
+        _box(self.ly, self.top, "met1", 2, -20, 2.5, 20)
+        w = self.wiring()
+        target = self.db.DPoint(4.25, 3.25)
+        cursor = self.db.DPoint(3.2, 0.25)
+        locked = w.destination_at(target)
+        preview = w.maze_to(cursor, locked)
+        self.assertIsNotNone(preview.continuation, preview.message)
+        self.assertEqual(preview.first.path[-1], preview.continuation.path[0])
+        self.assertGreater(len({node[0] for node in preview.first.path}), 1)
+        self.assertFalse(_joined(self.ly, self.top, self.terms["A"]))
+        w.commit_leg(preview.first)
+        self.assertFalse(w.done)
+        self.assertFalse(_joined(self.ly, self.top, self.terms["A"]))
+        finish = w.maze_to(target, locked, finish=True, refresh=True)
+        self.assertIsNotNone(finish.first, finish.message)
+        w.commit_leg(finish.first)
+        self.assertEqual(len(w.legs), 2)
+        self.assertEqual(len({ownership(s)[0] for _, handles in w.legs for _, s in handles}), 1)
+        self.assertTrue(_joined(self.ly, self.top, self.terms["A"]))
+        self.assertTrue(w.back())
+        self.assertFalse(_joined(self.ly, self.top, self.terms["A"]))
+
+    def test_maze_to_destination_finishes_on_a_different_point_of_the_locked_pad(self):
+        w = self.wiring()
+        locked = w.destination_at(self.db.DPoint(4.25, 3.25))
+        alternate = self.db.DPoint(4.43, 3.30)
+        self.assertGreater(alternate.distance(locked[0]), w.r.p * w.dbu)
+        preview = w.maze_to(alternate, locked)
+        self.assertIsNotNone(preview.first, preview.message)
+        self.assertTrue(preview.first.finish)
+        self.assertIsNone(preview.continuation)
+        w.commit_leg(preview.first)
+        self.assertTrue(w.done)
+        self.assertTrue(_joined(self.ly, self.top, self.terms["A"]))
+
+    def test_maze_to_destination_stops_at_the_pad_on_the_way_to_a_waypoint(self):
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.5, 0.5)
+        _box(ly, top, "met1", 4, 0, 4.5, 0.5)
+        a, b = _term("met1", 0.25, 0.25), _term("met1", 4.25, 0.25)
+        w = self.Wiring(self.route.Router(ly, top, T), a.at, {"A": [a, b]})
+        locked = w.destination_at(b.at)
+        preview = w.maze_to(self.db.DPoint(5.2, 0.25), locked)
+        self.assertIsNotNone(preview.first, preview.message)
+        self.assertTrue(preview.first.finish)
+        self.assertIsNone(preview.continuation)
+        self.assertLessEqual(preview.first.shapes["met1"].bbox().right, 4500)
+        w.commit_leg(preview.first)
+        self.assertTrue(w.done)
+        self.assertTrue(_joined(ly, top, [a, b]))
+
+    def test_maze_to_destination_allows_waypoint_when_start_is_on_the_locked_track(self):
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 3, 0.5)
+        a = _term("met1", 0.25, 0.25)
+        w = self.Wiring(self.route.Router(ly, top, T), a.at, {"A": [a]})
+        locked = w.destination_at(self.db.DPoint(1, 0.25))
+        preview = w.maze_to(self.db.DPoint(0.25, 1.5), locked)
+        self.assertIsNotNone(preview.first, preview.message)
+        self.assertFalse(preview.first.finish)
+        self.assertIsNotNone(preview.continuation, preview.message)
+
+    def test_maze_to_destination_keeps_first_leg_when_continuation_is_blocked(self):
+        for layer in ("li", "met1", "met2", "met3"):
+            _box(self.ly, self.top, layer, 2, -20, 2.5, 20)
+        w = self.wiring()
+        target = self.db.DPoint(4.25, 3.25)
+        locked = w.destination_at(target)
+        preview = w.maze_to(self.db.DPoint(0.25, 1), locked)
+        self.assertIsNotNone(preview.first)
+        self.assertIsNone(preview.continuation)
+        self.assertIn("continuation", preview.message)
+        w.commit_leg(preview.first)
+        self.assertFalse(w.done)
+        blocked = w.maze_to(target, locked, finish=True)
+        self.assertIsNone(blocked.first)
+        self.assertEqual(len(w.legs), 1)
+
     def test_flip(self):
         w = self.wiring()
         free = w.preview(self.db.DPoint(1.5, 2.5))                # open space: both Ls are legal
@@ -101,6 +252,8 @@ class TestWiring(unittest.TestCase):
 
     def test_corners_and_layers(self):
         """Up to met2 at A (a via), a corner, then B on met1: the leg ends through a via down."""
+        from route.branches import ownership, removable_shapes
+
         w = self.wiring()
         self.assertTrue(w.layer(+1))
         self.assertEqual(w.layer_name(), "met2")
@@ -112,6 +265,14 @@ class TestWiring(unittest.TestCase):
         self.assertEqual(w.violations, [])
         self.assertEqual(sorted({n[0] for n in leg.path}), [1, 2])
         self.assertTrue(_joined(self.ly, self.top, self.terms["A"]))
+        handles = [shape for _, shapes in w.legs for _, shape in shapes]
+        keys = {ownership(shape)[0] for shape in handles}
+        self.assertEqual(len(keys), 1)
+        members = removable_shapes(self.ly, self.top, keys.pop())
+        self.assertEqual(len(members), len(handles))
+        for shape in members:
+            shape.delete()
+        self.assertFalse(_joined(self.ly, self.top, self.terms["A"]))
 
     def test_layer_by_number(self):
         """3 from met1: straight up to met3 through a via and a via2 at the start; 0 is li; 4 is no layer."""

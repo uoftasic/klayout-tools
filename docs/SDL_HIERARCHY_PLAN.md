@@ -12,7 +12,7 @@ Roadmap Phase 3 (its extras) and the start of Phase 9. About 2–2½ weeks for o
 layout one flat cell, so the connectivity check, flight lines, the router and LVS work on it unchanged; step 4
 adds hierarchy.
 
-## Where things stand (Nov 26, 2026)
+## Netlist baseline (Nov 26, 2026)
 
 `sdl` imports the netlist xschem writes in LVS mode (`set lvs_netlist 1; set top_is_subckt 1`) and reads one
 subcircuit from it. Checked on a two-level schematic, an inverter block `inv` with its own symbol used twice in
@@ -43,7 +43,13 @@ netlist as it is.
 
 ---
 
-## Step 1: import the `.sch` itself (½–1 day)
+## Step 1: import the `.sch` itself (½–1 day) · **done** (Nov 27)
+
+Built as planned (`sdl/xschem.py`, `tests/sdl/test_xschem.py`). Found on the way: the PDKs' xschemrc files find
+their own files through `$PDK`, so xschem runs with `PDK` set to the layout's PDK (gf180mcuD's xschemrc read
+sky130A's menu file under `PDK=sky130A`); and xschem writes a netlist even when a symbol is missing (the device
+becomes a `IS MISSING` comment), so such a netlist is refused with xschem's message. The menu item is now
+"Import schematic..."; "Check connectivity" says when the linked schematic changed since the last import.
 
 Import and ECO run xschem in batch to get the LVS netlist, so the layout follows the schematic as saved.
 
@@ -67,7 +73,15 @@ Import and ECO run xschem in batch to get the LVS netlist, so the layout follows
 
 ---
 
-## Step 2: flatten your own blocks (2–3 days)
+## Step 2: flatten your own blocks (2–3 days) · **done** (Nov 27)
+
+Built as planned (`netlist.flatten`, `importer.instance_renames`, parking by block; `tests/sdl/test_hierarchy.py`).
+Differences: a renamed instance keeps its placement (its devices' links are renamed before the update), not only
+reported. The end-to-end check (a two-level schematic from its `.sch`, routed, both LVS engines against xschem's
+hierarchical netlist) passes on sky130A and on gf180mcuD (L 0.5; after the router's spacing became Euclidean and
+gf180's imported transistors got a reachable gate contact, see sdl.md). At gf180mcuD's minimum L, 0.28, Magic's
+own gate pad breaks M1.2a in the device cell (upstream finding 32). The two-stage Miller OTA as a hierarchical
+reference design moves to Track R.
 
 The importer expands every instance of a subcircuit defined in the netlist, recursively, into the one layout
 cell.
@@ -101,7 +115,8 @@ cell.
    - `tests/sdl/test_hierarchy.py`, no PDK needed: the netlist above (names, nets, `WN=3` reaching `x2/XM1`'s
      W), three levels, a value passed down two levels, `m=2` on an instance, `.GLOBAL`, a block missing from the
      file, self-instantiation.
-   - The inverter-chain fixture (`tests/sdl/data/hier/`: `top.sch`, `inv.sch`, `inv.sym`) through xschem,
+   - The inverter-chain fixture ([sky130A](../designs/hier_inv/sky130A/top.sch) and
+     [gf180mcuD](../designs/hier_inv/gf180mcuD/top.sch)) through xschem,
      imported, routed (`route.route_opens`), ports labelled, then KLayout LVS and netgen against the
      hierarchical netlist, on sky130A and (with its symbols) gf180mcuD.
 
@@ -112,7 +127,11 @@ tool.
 
 ---
 
-## Step 3: rooms and repeated layout (2–3 days)
+## Step 3: rooms and repeated layout (2–3 days) · **done** (Nov 27)
+
+Built as planned (`sdl/rooms.py`, Select room and Copy room... in the menu; `tests/sdl/test_rooms.py`, `tests/gui`),
+with the room layer at 255/20. Not done: rooms for nested instances (only top-level instances get one), and
+rotation in a copy (as is or mirrored left to right).
 
 What PCB tools do with hierarchical schematics, applied to a flat analog layout.
 
@@ -140,9 +159,10 @@ come from the same subcircuit. There is no topology to guess.
 2. **Rooms as a placement rule.** The connectivity check (and its live mode) also reports, in a "placement"
    category with markers, devices outside their own room and devices inside a room that isn't theirs. A warning,
    not an error.
-3. **Moving a room.** Tools > Schematic-driven layout > "Select room" (the room under the cursor, or all
-   selected rooms) selects the room's rectangle, its devices and its wires (below), so KLayout's own move, rotate
-   and mirror act on all of it; the sidecar's box follows at the next check. Resizing is editing the rectangle.
+3. **Moving a room.** Tools > Schematic-driven layout > "Select room" resolves a selected device or annotation
+   to its room, or prompts for a room. It selects the rectangle, the name text, the placed devices and their
+   wires contained in the room, so KLayout's own Move can move them together. The rectangle and name travel
+   together so the saved room can still be identified. Cross-boundary wires stay in place for reconnection.
 4. **A room's wires** are the routing-layer shapes inside its rectangle that belong to the room's nets: its
    internal nets (`x1/…`) and, cut at the rectangle's edge, its port nets. Wires of other nets that pass through
    the room (another block's, the top's) are not the room's: they are left alone by Select room and by the copy.
@@ -175,7 +195,25 @@ parameters.
 
 ---
 
-## Step 4: keep laid-out blocks as cells (about a week)
+### Live room overlays
+
+The translucent overlay is shelved because it did not reliably follow edits. Show room outlines draws the edges of the current component bounds after each move. The editable room boundary and label are saved on layer 255/20.
+
+The sidebar's room list calls Select room using the schematic instance path. It selects the saved outline
+and label, the linked devices, and the room wires contained within the boundary. KLayout's native Move can
+move that selection as a group. A dedicated room-pick mode is a possible follow-up.
+
+Continue testing hidden annotations, native Move and Undo, and reconnecting boundary-crossing wires on
+hierarchical layouts. Copy room and Make block from room write clipped or transformed copper as new shapes.
+That rewritten copper lacks Route branch tags. [Move Routed](route.md#move-routed) is an individual-device
+tool, with verification on working layouts deferred.
+
+## Step 4: keep laid-out blocks as cells (about a week) · **done** (Nov 27)
+
+Implemented and tested on sky130A with `importer.block_rule`, kind `block` terminals, per-cell links in
+`Session`, and Make block from room. An instance whose parameters differ from the block cell's is flattened
+and the import report gives the reason. Make block from room requires devices that match the block's own
+parameters. Follow-ups include a GUI chooser for per-instance flattening and the gf180mcuD end-to-end test.
 
 Once a block has its own layout, the level above places that cell instead of flattening the block, as Virtuoso
 places a layout view.
@@ -184,11 +222,9 @@ places a layout view.
    from its own schematic like any top. The sidecar becomes per cell: `cells: {"inv": {source, ports,
    instances}, "top": {…}}` (format `sdl2`; an `sdl1` file reads as one cell). Import, check and ECO act on the
    current cell's entry.
-2. **Keep or flatten, per block.** At import, an instance of a subcircuit that has a cell of that name with an
-   `sdl` entry becomes an instance of that cell (kind `block`); one without is flattened as in step 2. A
-   per-instance override (the import dialog, or `overrides={"x1": "flatten"}`) chooses otherwise. Instances with
-   different parameters can't share a cell: each parameter set gets its own (`inv__WN3`), imported from the same
-   schematic with those values, and the report says so.
+2. **Keep or flatten, per block.** Import reuses a linked cell with the subcircuit's name and matching
+   parameters as kind `block`. Missing cells and parameter mismatches use the flat import from step 2.
+   The API accepts `flatten=("x1",)` to flatten a particular instance.
 3. **Block terminals.** A block's pins are its port labels, the ones Route > Label ports places (texts on a
    metal label layer in the block cell itself, named like its `.subckt` ports): terminal finder kind `block`, the
    existing `labelled_terminals` with the block's port names. A port with no label is reported at import ("label
@@ -205,25 +241,49 @@ places a layout view.
    block (KLayout circuit by circuit, netgen cell by cell) instead of flattening. Tested both ways.
 8. **GUI:** the import report lists the blocks kept and flattened; "Check connectivity" checks the current cell,
    so descending into a block (KLayout's Descend) and checking there checks the block.
-9. **Tests** (`tests/sdl/test_blocks.py`): `inv` laid out (imported, routed, ports labelled), then `top` imported
-   with `inv` kept: two instances of the cell, block pins found, the two blocks routed to each other, top
-   clean, both LVS engines match hierarchically; `x2` with `WN=3` gets its own cell; flattening `x1` by override
-   gives a mixed top that still matches; an ECO adding a port to `inv` is reported at both levels; a room made
-   into a block; `sdl1` sidecars still load.
+9. **Tests** (`tests/sdl/test_blocks.py`): lay out `inv`, label its ports, then import and route a mixed top
+   with three reused `inv` instances and a flattened `x2` whose `WN` differs. Both LVS engines compare the kept
+   cell hierarchically. Separate tests cover forced flattening, block-port changes, Make block from room,
+   and loading a one-cell `sdl1` sidecar.
 
 *Exit:* the two-stage Miller OTA's two blocks laid out once each, placed by its top, routed between and matched
 hierarchically; then the bandgap and the LDO as blocks of one top (Phase 9's start).
 
 ---
 
+## Follow-up: what efabless's sky130 importer does that `sdl` doesn't (planned, about ½ day)
+
+The sky130A PDK ships its own netlist import (efabless, `libs.tech/klayout/pymacros/sky130_import_netlist.lym`,
+"experimental"): one regular expression per device type, placing efabless's `skywater130` PCells in a single row.
+It keeps no link to the schematic (no instance names, no nets), so nothing can be checked, updated or routed after
+it; a MOS line without all of L, W, nf and m is skipped without a word (the buck's drivers have no `m=`); in a
+hierarchy it places the blocks' devices but handles neither their parameters nor their nets (a `TODO` in its code).
+`sdl` covers all of that (both PDKs, Magic's devices, the link, the check, ECO, routing, hierarchy and blocks).
+Three things it does that `sdl` doesn't yet:
+
+1. **Global `.param` values.** It substitutes `.param NAME=value` into `{NAME}`. `sdl` reads a subcircuit's own
+   defaults and instance parameters, not top-level `.param` lines, which xschem writes when a schematic uses a
+   parameter symbol. Plan: read `.param` (and `.param` inside a subcircuit, as local defaults) into the scope
+   `flatten` and the top's substitution already use; expressions over other params allowed, as now; a test with
+   xschem's parameter symbol.
+2. **`.include`.** It follows included files (relative to the netlist). Plan: the same in `netlist.read_file`,
+   with a guard against include loops; included subcircuits join the file's.
+3. **More sky130 devices.** It maps photodiodes, metal and generic resistors and varactors. klayout-magic-pcells
+   draws them: `sky130_fd_pr__cap_var`, `_lvt`, `_hvt` (MOS-like: w, l, nf; terminal finder kind `mos` or rings,
+   to be checked against Magic's labels), `sky130_fd_pr__res_generic_*` (`l1`, `m1`–`m5`, `po`, `nd`, `pd` and
+   their `__hv`, `res_iso_pw`: w, l, nx; terminals like the poly resistors', on the body layer's ends) and
+   `sky130_fd_pr__photodiode` (nx, ny; rings). Plan: map entries in `maps/sky130A.json`, terminals checked
+   against Magic's labels, and the deck-side LVS of each, as for diodes and BJTs (`tests/sdl/test_devices.py`);
+   what an LVS deck can't read goes into `upstream-findings.md`.
+
 ## Order, effort, risks
 
 | Step | Effort | Depends on |
 |---|---|---|
-| 1 `.sch` import | ½–1 day | xschem in the image (it is) |
-| 2 flatten | 2–3 days | 1 for the end-to-end tests; its top-subcircuit fix (2.1) ships first, alone |
-| 3 rooms | 2–3 days | 2 (paths, parking by block) |
-| 4 blocks | about a week | 2; Route > Label ports for block pins; 3 only for "Make block from room" |
+| 1 `.sch` import | ½–1 day, **done** | xschem in the image (it is) |
+| 2 flatten | 2–3 days, **done** | 1 for the end-to-end tests |
+| 3 rooms | 2–3 days, **done** | 2 (paths, parking by block) |
+| 4 blocks | about a week, **done** | 2; Route > Label ports for block pins; 3 only for "Make block from room" |
 
 Risks:
 - **xschem netlist variants:** symbols with `spice_sym_def`, `schematic=` overrides, or a `spiceprefix` other than
