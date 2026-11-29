@@ -13,6 +13,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
                                 "python"))
 
 from klayout_centroid import metrics  # noqa: E402
+from klayout_centroid.__main__ import main  # noqa: E402
+from klayout_centroid.variation import mismatch, parse_variation  # noqa: E402
 from klayout_centroid.pattern import (DUMMY, STYLES, Grid, PatternError, _skeleton, _layout_counts,  # noqa: E402
                                       auto_shape, build, centroid_offsets, check_centroid, optimize,
                                       parse_devices, parse_grid)
@@ -143,6 +145,33 @@ class TestOptimized(unittest.TestCase):
 
 
 class TestMetrics(unittest.TestCase):
+    def test_pelgrom_pair_convention_and_ratio_scaling(self):
+        model = parse_variation("area=4, avt=6 abeta=4 ar=2 ac=0")
+        result = mismatch(parse_devices("A:1,B:1,C:4"), model)
+        self.assertEqual(result["A", "B"], {"avt": 3, "abeta": 2, "ar": 1, "ac": 0})
+        self.assertAlmostEqual(result["A", "C"]["avt"], 3 * (5 / 8) ** 0.5)
+        self.assertEqual(mismatch(parse_devices("A:4"), model), {})
+        self.assertEqual(mismatch(parse_devices("A:4,B:4"), None), {})
+
+    def test_variation_rejects_incomplete_or_invalid_inputs(self):
+        for text in ("area=0 avt=3", "area=1 avt=nan", "area=1 avt=inf", "avt=3",
+                     "area=1", "area=1 avt=-1", "area=1 avt=1 avt=2", "area=1 rho=.5"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_variation(text)
+
+    def test_cli_compares_patterns_and_reports_local_mismatch_once(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            status = main(["A:2,B:2", "--compare", "--variation", "area=4 ac=2"])
+        self.assertEqual(status, 0)
+        report = stdout.getvalue()
+        self.assertIn("quad grad", report)
+        self.assertEqual(report.count("Independent local mismatch"), 1)
+        self.assertIn("C ratio error (%) = 0.7071", report)
+
     def test_gradients(self):
         """Linear gradients cancel for every pattern; quadratic ones don't,
         and spreading the devices lowers them."""

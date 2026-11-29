@@ -42,16 +42,23 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(notes["menu"], ["Import schematic...", "Check connectivity", "Live connectivity",
                                              "Update from schematic (ECO)...", "Save schematic link",
                                              "Clear flight lines", "Show room outlines", "Select room", "Copy room...",
-                                             "Make block from room",
+                                             "Make block from room", "RTL blocks",
                                              "Route all flight lines", "Maze to Destination", "Unroute Branch",
                                              "Move with Routing", "Label ports",
                                              "Grow small metal to minimum area"])
+            self.assertEqual(notes["rtl_menu"], [
+                "Resize RTL room...", "RTL block settings...", "Estimate RTL fit and preview PDN...",
+                "Preview generated RTL PDN...", "Suggest RTL size...", "Find verified RTL size...",
+                "Apply RTL size suggestion...", "Place RTL pins...", "Check RTL pins...",
+                "Harden RTL block...", "RTL hardening status",
+            ])
             self.assertTrue(notes["clean"]["clean"], notes["clean"])
             self.assertEqual(notes["clean"]["markers"], 0)
             self.assertFalse(notes["cut"]["clean"])
             self.assertTrue(notes["cut"]["opens"])
             self.assertGreater(notes["cut"]["markers"], 0)
             self.assertIn("SDL connectivity", notes["cut"]["rdbs"])
+            self.assertEqual(notes["modes_bounced"], {})           # no plugin throws other tools back to Select
             self.assertTrue(notes["route_tool"])
             self.assertEqual(notes["route_plugin"], "RoutePlugin")
             n0, n1, n2 = notes["route"]["lines"]
@@ -72,7 +79,12 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(sorted(rooms["placed"]), ["x2/XM1", "x2/XM2"])
             self.assertTrue(rooms["same"])                         # x2 arranged as x1, relative to its room
             self.assertTrue(notes["room_overlay"])
+            self.assertTrue(notes["rtl_pin_tool"])
+            if os.environ.get("SDL_GUI_RTL_HARDEN"):
+                self.assertIn("x1 hardened", notes["rtl_harden"])
             self.assertTrue(notes["sidebar"])
+            self.assertTrue(notes["bandgap_sidebar"])
+            self.assertTrue(notes["cc_array_placement"])
             self.assertEqual(notes["block"]["cell"], "inv")         # x1's room made into a block cell, placed
             self.assertEqual(notes["block"]["replaced"], ["x1", "x2"])     # for both rooms
             self.assertEqual(notes["block"]["instances"], [["x1", "block"], ["x2", "block"]])

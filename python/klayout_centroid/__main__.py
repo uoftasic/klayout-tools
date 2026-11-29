@@ -9,7 +9,8 @@ import argparse
 import sys
 
 from .metrics import evaluate, report_text, summary_line
-from .pattern import STYLES, PatternError, build, parse_devices
+from .pattern import STYLES, build, parse_devices
+from .variation import mismatch_lines, parse_variation
 
 
 def main(argv=None):
@@ -23,18 +24,25 @@ def main(argv=None):
     ap.add_argument("--rho", type=float, default=0.9, help="correlation per pitch for the sigma score")
     ap.add_argument("--override", help="hand-written grid, rows split by /")
     ap.add_argument("--compare", action="store_true", help="one summary line per style")
+    ap.add_argument("--variation", default="", metavar="INPUTS",
+                    help='pair mismatch inputs, e.g. "area=1 avt=3 abeta=1" (area in µm²)')
     a = ap.parse_args(argv)
     try:
         devs = parse_devices(a.devices)
+        variation = parse_variation(a.variation)
         if a.compare:
             for s in STYLES:
                 p = build(devs, a.rows, a.cols, s, a.aspect, a.seed, rho=a.rho)
                 print("%-15s %s   %s" % (s, "/".join(p.grid), summary_line(evaluate(p, a.rho))))
-            return 0
-        p = build(devs, a.rows, a.cols, a.style, a.aspect, a.seed, a.override, rho=a.rho)
-        print(report_text(p, evaluate(p, a.rho)))
+        else:
+            p = build(devs, a.rows, a.cols, a.style, a.aspect, a.seed, a.override, rho=a.rho)
+            print(report_text(p, evaluate(p, a.rho)))
+        if variation is not None:
+            print("\nIndependent local mismatch (1σ, unit area %g µm²)" % variation[0])
+            for line in mismatch_lines(devs, variation):
+                print("    " + line)
         return 0
-    except PatternError as e:
+    except ValueError as e:
         print("error: %s" % e, file=sys.stderr)
         return 2
 

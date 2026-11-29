@@ -21,6 +21,25 @@ HAVE_GF = HAVE_KLAYOUT and shutil.which("magic") is not None and os.path.isdir(
 
 @unittest.skipUnless(HAVE_GF, "needs klayout, Magic and gf180mcuD")
 class TestGf180Arrays(unittest.TestCase):
+    def test_default_unit_with_only_gf180_available(self):
+        from unittest.mock import patch
+
+        import klayout.db as db
+        import klayout_magic_pcells as kmp
+        from klayout_centroid import pcell
+
+        self.assertIsNotNone(kmp.register("gf180mcuD"))
+        catalog = pcell.unit_catalog
+        self.addCleanup(catalog)
+        with patch.object(pcell, "unit_catalog", side_effect=lambda: catalog(["gf180mcu_magic"])):
+            declaration = pcell.CCArrayPCell()
+        layout = db.Layout()
+        pcell_id = layout.register_pcell("CC_ARRAY", declaration)
+        index = layout.add_pcell_variant(pcell_id, {"variation": "area=5 avt=3"})
+        cell = layout.cell(index)
+        self.assertEqual(cell.pcell_parameters_by_name()["unit"], "gf180mcu_magic/nfet_03v3")
+        self.assertEqual(cell.child_instances(), 24)
+
     def test_drc(self):
         import klayout.db as db
         import klayout_magic_pcells as kmp

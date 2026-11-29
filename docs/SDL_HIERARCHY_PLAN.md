@@ -246,8 +246,9 @@ places a layout view.
    cell hierarchically. Separate tests cover forced flattening, block-port changes, Make block from room,
    and loading a one-cell `sdl1` sidecar.
 
-*Exit:* the two-stage Miller OTA's two blocks laid out once each, placed by its top, routed between and matched
-hierarchically; then the bandgap and the LDO as blocks of one top (Phase 9's start).
+*Exit reached on sky130A.* The [Miller OTA](../designs/README.md) places two routed stage cells and their
+top-level MIM compensation capacitor. Magic and KLayout DRC pass, and both LVS engines match hierarchically.
+The bandgap and LDO assembled as blocks of one top are follow-up work.
 
 ---
 

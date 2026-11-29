@@ -23,6 +23,9 @@ PDKS = [p for p in ("sky130A", "gf180mcuD") if os.path.isdir(os.path.join(PDK_RO
 EXPECT = {
     ("ota5t", "sky130A"): {"a0": (35, 41), "ugbw": (10e6, 20e6)},
     ("ota5t", "gf180mcuD"): {"a0": (40, 46), "ugbw": (7e6, 14e6)},
+    ("ota_miller", "sky130A"): {"a0": (70, 78), "ugbw": (7e6, 10e6), "phase_margin": (60, 72)},
+    ("bandgap", "sky130A"): {"vnom": (1.16, 1.22), "span": (0, 0.01),
+                             "vsettled": (1.16, 1.22), "settled_span": (0, 0.001)},
     ("ldo", "sky130A"): {"vout_1m": (1.33, 1.37), "vout_10m": (1.33, 1.37), "load_reg_mv_per_ma": (0, 1.5),
                          "line_reg_mv_per_v": (-20, 20), "undershoot": (1.32, 1.37)},
     ("ldo", "gf180mcuD"): {"vout_1m": (2.37, 2.43), "vout_10m": (2.37, 2.43), "load_reg_mv_per_ma": (0, 1.5),

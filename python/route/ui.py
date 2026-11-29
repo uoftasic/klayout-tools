@@ -583,8 +583,11 @@ class UnroutePlugin(pya.Plugin):
             return False
         return True
 
-    def drag_cancel(self):
+    def key_event(self, key, buttons):
+        if key != KEY_ESCAPE:
+            return False
         self.view.switch_mode("select")
+        return True
 
 
 class UnrouteFactory(pya.PluginFactory):
@@ -618,7 +621,7 @@ def maze_to_destination(view):
 _factory = None
 _unroute_factory = None
 _move_factory = None
-_actions = []
+actions = {}
 
 
 def install():
@@ -646,5 +649,5 @@ def install():
             a.shortcut = shortcut
         a.on_triggered = (lambda f: lambda: f(mw.current_view()) if mw.current_view() else None)(cb)
         menu.insert_item("tools_menu.sdl.end", name, a)
-        _actions.append(a)
+        actions[name] = a
     return _factory

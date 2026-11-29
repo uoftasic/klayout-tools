@@ -279,7 +279,10 @@ def terminals(layout, top, sidecar, table):
         if not spec:
             continue
         kind = spec.get("kind")
-        if kind in SPEC_FINDERS:
+        if "rtl" in spec:
+            from .rtl import terminals as rtl_terminals
+            out.extend(rtl_terminals(layout, inst, name, table, spec))
+        elif kind in SPEC_FINDERS:
             out.extend(SPEC_FINDERS[kind](layout, inst, name, table, spec))
         elif kind in FINDERS:
             out.extend(FINDERS[kind](layout, inst, name, table))

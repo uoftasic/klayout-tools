@@ -1,0 +1,23 @@
+* Two-stage Miller OTA, sky130A tt, 1.8 V, 1 pF load.
+.lib /foss/pdks/sky130A/libs.tech/ngspice/sky130.lib.spice tt
+.include ota_miller.spice
+VDD VDD 0 1.8
+VBIAS VBIAS 0 0.8
+VIN VINP 0 DC 0.9 AC 1
+* Close feedback at DC to set the operating point, then open it for AC.
+LDC VOUT VINN 1G
+CAC VINN 0 1
+XOTA VINP VINN VBIAS VOUT VDD 0 ota_miller
+CLOAD VOUT 0 1p
+.control
+op
+print v(vout) v(xota.vx) i(vdd)
+ac dec 100 1 1G
+let phase_deg = cph(v(vout)) * 180 / pi
+meas ac a0 find vdb(vout) at=1
+meas ac ugbw when vdb(vout)=0 fall=1
+meas ac unity_phase find phase_deg when vdb(vout)=0 fall=1
+let phase_margin = 180 + unity_phase
+print phase_margin
+.endc
+.end

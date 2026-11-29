@@ -17,6 +17,7 @@ from . import rules as rules_mod
 from .metrics import evaluate, summary_line
 from .pattern import STYLES, PatternError, build, parse_devices
 from .placer import place
+from .variation import QUANTITIES, mismatch_lines, parse_variation
 
 log = logging.getLogger("klayout_centroid")
 
@@ -26,7 +27,7 @@ ERROR_LAYER = (255, 0)
 DUMMY_CHOICES = (("full ring of dummy units", "ring"), ("dummy columns left and right", "edge"),
                  ("none (only the grid's own . cells)", "none"))
 EDITABLE = ("unit", "unit_params", "devices", "style", "rows", "cols", "override", "dummies",
-            "gap_x", "gap_y", "seed", "labels", "route", "source", "dummy_tie")
+            "gap_x", "gap_y", "seed", "labels", "route", "source", "dummy_tie", "variation")
 ROUTE_CHOICES = (("no routing (place only)", "none"),
                  ("met2 row tracks + met3 trunks (MOS units)", "tracks"))
 SOURCE_CHOICES = (("common source (pin S)", "common"), ("a source per device (pins <dev>_S)", "separate"))
@@ -40,6 +41,8 @@ FAMILY_LABEL = {"mos": "MOS", "mim_cap": "MIM cap", "varactor": "varactor", "res
 SIZE_PARAMS = ("w", "l", "nf", "nx", "ny", "guard")
 DEFAULT_UNIT = "sky130_magic/sky130_fd_pr__nfet_01v8"
 DEFAULT_UNIT_PARAMS = "w=1 l=0.5 nf=2 guard=1"
+GF180_UNIT = "gf180mcu_magic/nfet_03v3"
+GF180_UNIT_PARAMS = "w=5 l=1 nf=2 guard=1"
 LAST_UNIT = "last_unit"
 
 # value -> (label, suggested unit parameters); filled by unit_catalog()
@@ -93,8 +96,9 @@ def unit_catalog(libs=None):
     _catalog.clear()
     for _, label, value, sugg in rows:
         _catalog[value] = (label, sugg)
-    if DEFAULT_UNIT in _catalog:
-        _catalog[DEFAULT_UNIT] = (_catalog[DEFAULT_UNIT][0], DEFAULT_UNIT_PARAMS)
+    for unit, params in ((DEFAULT_UNIT, DEFAULT_UNIT_PARAMS), (GF180_UNIT, GF180_UNIT_PARAMS)):
+        if unit in _catalog:
+            _catalog[unit] = (_catalog[unit][0], params)
     return [(label, value) for _, label, value, _ in rows]
 
 
@@ -175,6 +179,8 @@ def parse_unit_params(text, decl):
         k, v = tok.split("=", 1)
         k = k.strip()
         if decl and k not in types:
+            if k.lower() == "area" or k.lower() in QUANTITIES:
+                raise PatternError(f"Enter {k} under Mismatch inputs.", "unit_params")
             raise PatternError("the unit cell has no parameter %r" % k, "unit_params")
         t = types.get(k)
         try:
@@ -204,17 +210,42 @@ def pattern_of(v, aspect=1.0):
                     int(v["seed"]), round(aspect, 3))
 
 
+def _unit_parameters(unit_value, unit_params):
+    lib_name, name = split_unit(unit_value)
+    lib = db.Library.library_by_name(lib_name)
+    if lib is None:
+        raise PatternError("library %s is not registered (is klayout-magic-pcells installed, "
+                           "and its PDK in KMP_PDKS?)" % lib_name, "unit")
+    decl = lib.layout().pcell_declaration(name)
+    if decl is None:
+        raise PatternError("library %s has no PCell %s" % (lib_name, name), "unit")
+    return lib_name, name, parse_unit_params(unit_params, decl)
+
+
+def _check_placement_inputs(v):
+    lib_name, _, _ = _unit_parameters(v["unit"], v["unit_params"])
+    rules = rules_mod.for_library(lib_name)
+    for gap in ("gap_x", "gap_y"):
+        if rules is None and v[gap] <= 0:
+            raise PatternError("Give positive gap x and gap y for this unit's PDK.", gap)
+    if v["route"] != "none" and not (rules and "route" in rules):
+        raise PatternError("Automatic routing is available for sky130A MOS units.", "route")
+
+
 class CCArrayPCell(db.PCellDeclarationHelper):
     """Common-centroid array of unit cells, with dummies."""
 
     def __init__(self):
         super().__init__()
         choices = unit_catalog()
-        if DEFAULT_UNIT not in [v for _, v in choices]:
-            choices = [("nfet_01v8 (sky130_magic)", DEFAULT_UNIT)] + choices
-        self.param("unit", self.TypeString, "Unit cell", default=DEFAULT_UNIT, choices=choices)
+        if not choices:
+            choices = [("nfet_01v8 (sky130_magic)", DEFAULT_UNIT)]
+        available = {value for _, value in choices}
+        unit = next((u for u in (DEFAULT_UNIT, GF180_UNIT) if u in available), choices[0][1])
+        params = suggested_params(unit)
+        self.param("unit", self.TypeString, "Unit cell", default=unit, choices=choices)
         self.param("unit_params", self.TypeString, "Unit parameters (name=value ...; filled in when a unit is picked)",
-                   default=DEFAULT_UNIT_PARAMS)
+                   default=params)
         self.param("devices", self.TypeString, "Devices (A:4,B:4 or a ratio 1:2:4:8)", default="A:4,B:4")
         self.param("style", self.TypeString, "Pattern style", default="optimized",
                    choices=[(s, s) for s in STYLES])
@@ -231,10 +262,14 @@ class CCArrayPCell(db.PCellDeclarationHelper):
         self.param("dummy_tie", self.TypeString, "Dummies (routing)", default="S", choices=list(TIE_CHOICES))
         self.param("labels", self.TypeBoolean, "Label each unit with its device (text only, on a layer "
                    "no extraction reads)", default=True)
-        self.param(LAST_UNIT, self.TypeString, "Unit the parameters were filled in for", default=DEFAULT_UNIT,
+        self.param(LAST_UNIT, self.TypeString, "Unit the parameters were filled in for", default=unit,
                    hidden=True)
         self.param("grid", self.TypeString, "Pattern", default="", readonly=True)
         self.param("info", self.TypeString, "Report", default="", readonly=True)
+        self.param("variation", self.TypeString, "Mismatch inputs (optional, e.g. area=1 avt=3 abeta=1)",
+                   default="")
+        self.param("variation_info", self.TypeString, "Independent local mismatch by pair (1 sigma)",
+                   default="", readonly=True)
 
     def _values(self, states=None):
         if states is not None:
@@ -251,15 +286,23 @@ class CCArrayPCell(db.PCellDeclarationHelper):
         if unit != last:
             self.unit_params = params_for_new_unit(unit, last, self.unit_params)
             setattr(self, LAST_UNIT, unit)
+        self.variation_info = ""
+        values = self._values()
         try:
-            p = pattern_of(self._values())
+            p = pattern_of(values)
             self.grid = " / ".join(p.grid)
             self.info = summary_line(evaluate(p))
-        except PatternError as e:
-            self.grid = ""
-            self.info = "not drawn: %s" % e
         except Exception as e:
             self.grid = ""
+            self.info = "not drawn: %s" % e
+            return
+        try:
+            self.variation_info = "  |  ".join(mismatch_lines(p.devices, parse_variation(self.variation)))
+        except ValueError as e:
+            self.variation_info = str(e)
+        try:
+            _check_placement_inputs(values)
+        except PatternError as e:
             self.info = "not drawn: %s" % e
 
     def callback_impl(self, name):
@@ -271,7 +314,15 @@ class CCArrayPCell(db.PCellDeclarationHelper):
             st.icon = db.PCellParameterState.NoIcon
             st.tooltip = ""
         try:
-            pattern_of(self._values(states))
+            parse_variation(states.parameter("variation").value)
+        except ValueError as e:
+            st = states.parameter("variation")
+            st.icon = db.PCellParameterState.ErrorIcon
+            st.tooltip = str(e)
+        try:
+            values = self._values(states)
+            pattern_of(values)
+            _check_placement_inputs(values)
         except PatternError as e:
             st = states.parameter(e.param if e.param in EDITABLE else "devices")
             st.icon = db.PCellParameterState.ErrorIcon
@@ -298,15 +349,7 @@ class CCArrayPCell(db.PCellDeclarationHelper):
 
 def unit_cell(layout, unit_value, unit_params):
     """(unit cell variant in ``layout``, library name)."""
-    lib_name, name = split_unit(unit_value)
-    lib = db.Library.library_by_name(lib_name)
-    if lib is None:
-        raise PatternError("library %s is not registered (is klayout-magic-pcells installed, "
-                           "and its PDK in KMP_PDKS?)" % lib_name, "unit")
-    decl = lib.layout().pcell_declaration(name)
-    if decl is None:
-        raise PatternError("library %s has no PCell %s" % (lib_name, name), "unit")
-    params = parse_unit_params(unit_params, decl)
+    lib_name, name, params = _unit_parameters(unit_value, unit_params)
     cell = layout.create_cell(name, lib_name, params)
     if cell is None:
         raise PatternError("could not create %s %s" % (lib_name, name), "unit")

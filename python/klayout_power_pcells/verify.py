@@ -260,7 +260,51 @@ def _diode_params(text):
     return re.sub(r"^[xX]\S*\s.*$", fix, text, flags=re.M)
 
 
-def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeout=3600):
+def _sky130_mim_for_deck(text):
+    """Give the deck's MIM classes the plate area and perimeter from xschem."""
+    models = {"sky130_fd_pr__cap_mim_m3_1": "sky130_fd_pr__model__cap_mim",
+              "sky130_fd_pr__cap_mim_m3_2": "sky130_fd_pr__model__cap_mim_m4"}
+    pattern = r"^x(\S+[ \t]+\S+[ \t]+\S+)[ \t]+(" + "|".join(models) + r")[ \t]+([^\n]+)"
+    classes = set()
+
+    def convert(match):
+        element, model, parameters = match.groups()
+        params = dict(re.findall(r"\b(\w+)\s*=\s*(\S+)", parameters.lower()))
+        try:
+            width, length = _um(params["w"]), _um(params["l"])
+            count = float(params.get("m", "1"))
+        except (KeyError, ValueError):
+            return match.group(0)
+        target = models[model.lower()]
+        classes.add(target.upper())
+        return f"C{element} {target} A={count * width * length:.12g} P={2 * count * (width + length):.12g}"
+
+    return re.sub(pattern, convert, text, flags=re.I | re.M), sorted(classes)
+
+
+def _sky130_lvs_deck(deck, work, top, blackboxes, mim_classes):
+    if any(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is None or name.lower() == top.lower()
+           for name in blackboxes):
+        raise ValueError("Expected macro circuit names other than the top circuit")
+    with open(deck) as f:
+        script = f.read()
+    anchor = "\nalign\n"
+    if script.count(anchor) != 1:
+        raise RuntimeError("Couldn't locate the sky130A deck's LVS alignment step")
+    additions = []
+    for name in mim_classes:
+        additions.extend((f'cap = schematic.device_class_by_name("{name}")',
+                          'cap.enable_parameter("C", false)', 'cap.enable_parameter("A", true)',
+                          'cap.enable_parameter("P", true)'))
+    for name in blackboxes:
+        additions.extend((f'netlist.blank_circuit("{name}")', f'schematic.blank_circuit("{name.upper()}")'))
+    deck = os.path.abspath(os.path.join(work, "sky130_compare.lvs"))
+    with open(deck, "w") as f:
+        f.write(script.replace(anchor, "\n" + "\n".join(additions) + "\n" + anchor))
+    return deck
+
+
+def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeout=3600, *, blackboxes=()):
     """(matched, info) of the PDK's KLayout LVS deck: ``gds``/``top`` against
     the SPICE file ``schematic`` (a .subckt named like ``top``).
 
@@ -270,13 +314,19 @@ def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeou
     prepended in a copy; the copy also has the device lines the deck reads
     differently from xschem rewritten (``_for_deck``). ``info``: ``report`` (.lvsdb), ``extracted``
     (netlist), ``circuits`` ({layout circuit: status}) and ``log``.
+    On sky130A, ``blackboxes`` names already verified macros to compare by
+    interface. The deck still extracts the full layout before blanking them.
     """
     cfg = KLAYOUT_LVS[pdk]
+    work = os.path.abspath(work)
     os.makedirs(work, exist_ok=True)
     sch = os.path.abspath(schematic)
     with open(sch) as f:
         text = f.read()
     fixed = _for_deck(text, pdk)
+    mim_classes = []
+    if pdk == "sky130A":
+        fixed, mim_classes = _sky130_mim_for_deck(fixed)
     if cfg["scale"] and not re.search(r"^\s*\.options?\s+.*\bscale\s*=", text, re.I | re.M):
         fixed = ".option scale=%s\n%s" % (cfg["scale"], fixed)
     if fixed != text:
@@ -293,7 +343,12 @@ def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeou
     rd.update(cfg["flags"])
     if substrate:
         rd["lvs_sub"] = substrate
-    cmd = ["klayout", "-b", "-r", os.path.join(PDK_ROOT, pdk, *cfg["deck"])]
+    deck = os.path.join(PDK_ROOT, pdk, *cfg["deck"])
+    if blackboxes and pdk != "sky130A":
+        raise ValueError("Black-box KLayout LVS is supported on sky130A")
+    if blackboxes or mim_classes:
+        deck = _sky130_lvs_deck(deck, work, top, blackboxes, mim_classes)
+    cmd = ["klayout", "-b", "-r", deck]
     for k, v in rd.items():
         cmd += ["-rd", "%s=%s" % (k, v)]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=work)
@@ -309,7 +364,71 @@ def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeou
         circuits[(a or b).name] = str(cp.status())
     good = {"Match", "MatchWithWarning", "Skipped"}
     matched = bool(circuits) and all(s.split(".")[-1] in good for s in circuits.values())
+    if blackboxes:
+        matched = matched and circuits.get(top) in {"Match", "MatchWithWarning"}
+    for name in blackboxes:
+        circuit = lvs.netlist().circuit_by_name(name)
+        pins = list(lvs.xref().each_pin_pair(circuit)) if circuit else []
+        matched = matched and circuits.get(name) == "Match" and bool(pins) and all(
+            pair.first() and pair.second() and pair.first().name().lower() == pair.second().name().lower()
+            for pair in pins
+        )
     return matched, {"report": report, "extracted": extracted, "circuits": circuits, "log": log}
+
+
+def _blank_spice_subckts(text, names):
+    """Remove the selected circuit bodies, preserving their extracted pin order."""
+    names = {name.lower() for name in names}
+    found = set()
+    out = []
+    body = False
+    for line in re.sub(r"\n[ \t]*\+", " ", text).splitlines(keepends=True):
+        tokens = line.lower().split()
+        directive = tokens[0] if tokens else ""
+        if directive == ".subckt" and tokens[1] in names:
+            found.add(tokens[1])
+            out.append(line)
+            body = True
+        elif directive == ".ends":
+            out.append(line)
+            body = False
+        elif not body:
+            out.append(line)
+    if found != names:
+        raise ValueError(f"Missing black-box circuits: {', '.join(sorted(names - found))}")
+    return "".join(out)
+
+
+def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, blackboxes=()):
+    """Extract the GDS with Magic and compare its top circuit to the schematic."""
+    if any(name.lower() == top.lower() for name in blackboxes):
+        raise ValueError("Expected macro circuit names other than the top circuit")
+    work = os.path.abspath(work)
+    os.makedirs(work, exist_ok=True)
+    schematic = os.path.abspath(schematic)
+    extracted, _ = extract(gds, top, work, pdk=pdk, timeout=timeout)
+    options = []
+    if blackboxes:
+        for path, name in ((extracted, "layout"), (schematic, "schematic")):
+            with open(path) as f:
+                blank = _blank_spice_subckts(f.read(), blackboxes)
+            output = os.path.join(work, name + "_blackbox.spice")
+            with open(output, "w") as f:
+                f.write(blank)
+        extracted = os.path.join(work, "layout_blackbox.spice")
+        schematic = os.path.join(work, "schematic_blackbox.spice")
+        options.append("-blackbox")
+    setup = os.path.join(PDK_ROOT, pdk, "libs.tech", "netgen", f"{pdk}_setup.tcl")
+    report = os.path.join(work, "netgen.log")
+    if os.path.exists(report):
+        os.remove(report)
+    cmd = ["netgen", "-batch", "lvs", f"{extracted} {top}", f"{schematic} {top}", setup, report, *options]
+    proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=timeout)
+    if proc.returncode or not os.path.isfile(report):
+        raise RuntimeError(f"netgen wrote no successful report: {(proc.stdout + proc.stderr)[-800:]}")
+    with open(report) as f:
+        matched = re.search(r"^Final result:\s+Circuits match uniquely\.", f.read(), flags=re.M) is not None
+    return matched, report
 
 
 def netgen_lvs(spice, top, model, w_total, l, work, pdk="sky130A", timeout=3600, body="B"):

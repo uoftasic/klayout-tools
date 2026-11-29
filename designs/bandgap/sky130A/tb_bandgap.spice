@@ -1,0 +1,19 @@
+* Sky130A bandgap voltage reference, TT, 1.8 V and a 1 pF load.
+.lib /foss/pdks/sky130A/libs.tech/ngspice/sky130.lib.spice tt
+.include bandgap.spice
+VDD VDD 0 DC 1.8 PWL(0 0 10u 1.8)
+XREF VDD 0 VREF bandgap
+CLOAD VREF 0 1p
+.control
+op
+print v(vref) v(xref.v2) v(xref.v1) v(xref.ctrl) i(vdd)
+dc temp -40 125 5
+meas dc vlo find v(vref) at=-40
+meas dc vnom find v(vref) at=25
+meas dc vhi find v(vref) at=125
+meas dc span pp v(vref)
+tran 100n 150u
+meas tran vsettled find v(vref) at=140u
+meas tran settled_span pp v(vref) from=80u to=150u
+.endc
+.end

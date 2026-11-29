@@ -46,7 +46,7 @@ def _names(dev, copies):
     return [dev.name] if copies == 1 else ["%s#%d" % (dev.name, k + 1) for k in range(copies)]
 
 
-def plan(circuit, pdk, devmap=None, overrides=None, blocks=None):
+def plan(circuit, pdk, devmap=None, overrides=None, blocks=None, source=None):
     """(instances, unmapped): instances = {name: {model, library, cell, params, terminals, kind}}.
 
     ``overrides`` {netlist device name: entry} puts another cell in for one device, e.g. one PWR_FINGER for a
@@ -62,7 +62,15 @@ def plan(circuit, pdk, devmap=None, overrides=None, blocks=None):
     overrides = overrides or {}
     blocks = blocks or {}
     out, unmapped = {}, []
+    rtl_cache = {}
     for dev in circuit.devices:
+        if dev.name[:1].upper() == "X" and "verilog" in dev.params:
+            from .rtl import instance_spec
+            try:
+                out[dev.name] = instance_spec(dev, source, rtl_cache)
+            except (OSError, ValueError) as e:
+                raise ValueError(f"RTL instance {dev.name}: {e}") from e
+            continue
         if getattr(dev, "block", False):
             b = blocks.get(dev.model.lower())
             if b is None:
@@ -128,17 +136,23 @@ def _park(layout, top, cells):
     return pos
 
 
-def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None):
+def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, source=None, planned=None):
     """Create or update ``top`` from ``circuit``. Returns the report:
     {"added", "updated", "unchanged", "removed", "unmapped"} (instance names)."""
     import klayout.db as db
-    want, unmapped = plan(circuit, pdk, devmap, overrides, blocks)
+    want, unmapped = planned if planned is not None else plan(circuit, pdk, devmap, overrides, blocks, source)
     have = instances_by_name(top)
+    from .rtl import INSTANCE_PROPERTY
+    for name in have.keys() & want.keys():
+        if (have[name].property(INSTANCE_PROPERTY) == "sdl:rtl") != ("rtl" in want[name]):
+            raise ValueError(f"{name} changed between RTL and analog. Rename the new schematic instance.")
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
               "unmapped": unmapped}
     new = []
     for name, spec in want.items():
         inst = have.get(name)
+        if "rtl" in spec:
+            continue
         if spec["kind"] == "block":
             if inst is not None:
                 report["unchanged"].append(name)              # a block cell changes in its own cell
@@ -163,6 +177,22 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None):
         inst = top.insert(db.DCellInstArray(cell.cell_index(), pos[name]))
         inst.set_property(PROP, PREFIX + name)
         report["added"].append(name)
+    rtl_names = [name for name, spec in want.items() if "rtl" in spec]
+    if rtl_names:
+        from . import rtl
+        import pdk_rules
+
+        table = pdk_rules.get(pdk)
+        for name in rtl_names:
+            spec = want[name]
+            inst = have.get(name)
+            if inst is None:
+                inst = rtl.create_instance(layout, top, name, spec["model"])
+                report["added"].append(name)
+            else:
+                rtl.reconcile_pins(layout, inst, table, spec["rtl"]["directions"])
+                report["unchanged"].append(name)
+            rtl.update_instance_spec(spec, inst)
     return report, want
 
 
@@ -194,13 +224,28 @@ def sidecar_path(layout_path):
     return layout_path + ".sdl.json"
 
 
-def write_sidecar(data, path):
-    """Write the sidecar; the schematic's path is stored relative to the sidecar's folder."""
+def _relative_source(path, folder):
+    return os.path.relpath(path, folder) if os.path.isabs(path) else path
+
+
+def _sidecar_for_disk(data, folder):
     src = data.get("source") or {}
-    if src.get("path") and os.path.isabs(src["path"]):
-        data = dict(data, source=dict(src, path=os.path.relpath(src["path"], os.path.dirname(os.path.abspath(path)))))
+    if src.get("path"):
+        data = dict(data, source=dict(src, path=_relative_source(src["path"], folder)))
+    instances = data["instances"]
+    if any(spec.get("rtl") for spec in instances.values()):
+        instances = {
+            name: dict(spec, rtl=dict(spec["rtl"], source=_relative_source(spec["rtl"]["source"], folder)))
+            if spec.get("rtl") else spec for name, spec in instances.items()
+        }
+        data = dict(data, instances=instances)
+    return data
+
+
+def write_sidecar(data, path):
+    """Write the sidecar with schematic and Verilog paths relative to its folder."""
     with open(path, "w") as f:
-        json.dump(data, f, indent=1, sort_keys=True)
+        json.dump(_sidecar_for_disk(data, os.path.dirname(os.path.abspath(path))), f, indent=1, sort_keys=True)
         f.write("\n")
 
 
@@ -213,10 +258,17 @@ def read_link(path):
     with open(path) as f:
         data = json.load(f)
     if data.get("format") == FORMAT:
-        return {data["top"]: data}
-    if data.get("format") == FORMAT2:
-        return dict(data["cells"])
-    raise ValueError("%s: not an %s or %s sidecar" % (path, FORMAT, FORMAT2))
+        cells = {data["top"]: data}
+    elif data.get("format") == FORMAT2:
+        cells = data["cells"]
+    else:
+        raise ValueError("%s: not an %s or %s sidecar" % (path, FORMAT, FORMAT2))
+    folder = os.path.dirname(os.path.abspath(path))
+    for cell in cells.values():
+        for spec in cell["instances"].values():
+            if spec.get("rtl"):
+                spec["rtl"]["source"] = os.path.abspath(os.path.join(folder, spec["rtl"]["source"]))
+    return cells
 
 
 def default_cell(cells):
@@ -236,17 +288,14 @@ def read_sidecar(path, cell=None):
 
 
 def write_link(cells, path):
-    """Write {cell name: sidecar}: one cell as sdl1 (as before blocks existed), several as sdl2."""
+    """Write {cell name: sidecar}, using sdl1 when its top name is sufficient."""
     if len(cells) == 1:
-        write_sidecar(next(iter(cells.values())), path)
-        return
+        name, data = next(iter(cells.items()))
+        if name == data.get("top"):
+            write_sidecar(data, path)
+            return
     folder = os.path.dirname(os.path.abspath(path))
-    out = {}
-    for name, data in cells.items():
-        src = data.get("source") or {}
-        if src.get("path") and os.path.isabs(src["path"]):
-            data = dict(data, source=dict(src, path=os.path.relpath(src["path"], folder)))
-        out[name] = data
+    out = {name: _sidecar_for_disk(data, folder) for name, data in cells.items()}
     with open(path, "w") as f:
         json.dump({"format": FORMAT2, "cells": out}, f, indent=1, sort_keys=True)
         f.write("\n")
@@ -335,10 +384,10 @@ def import_file(layout, top, netlist_path, pdk, devmap=None, subckt=None, overri
     blocks have ports without a label (``unlabelled``)."""
     keep, found = block_rule(layout, blocks, flatten)
     circuit, spice = _read(netlist_path, pdk, subckt, work, keep if found else None)
-    report, want = apply(layout, top, circuit, pdk, devmap, overrides, found)
+    report, want = apply(layout, top, circuit, pdk, devmap, overrides, found, netlist_path)
     _block_report(layout, report, circuit, found, pdk)
     sc = sidecar(circuit, want, pdk, netlist_path, overrides, spice)
-    if sc.get("hierarchy"):
+    if sc.get("hierarchy") or any("rtl" in spec for spec in want.values()):
         from . import rooms
         report["rooms"] = rooms.create(layout, top, sc)
     return report, sc
@@ -414,7 +463,8 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
     old = dict(old_sidecar["instances"])
     # block instances renamed in the schematic: their devices are renamed in the layout first, so they keep
     # their placement and routing
-    renames = instance_renames(old, plan(circuit, pdk, devmap, overrides, found)[0])
+    planned = plan(circuit, pdk, devmap, overrides, found, netlist_path)
+    renames = instance_renames(old, planned[0])
     if renames:
         have = instances_by_name(top)
         for was, now in renames.items():
@@ -423,7 +473,20 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
                 if name in have:
                     have[name].set_property(PROP, PREFIX + new_name)
                 old[new_name] = old.pop(name)
-    report, want = apply(layout, top, circuit, pdk, devmap, overrides, found)
+    report, want = apply(layout, top, circuit, pdk, devmap, overrides, found, planned=planned)
+    report["rtl_ports_changed"] = {}
+    for n, spec in want.items():
+        previous = old.get(n, {}).get("rtl")
+        if "rtl" in spec and previous:
+            before, after = previous["directions"], spec["rtl"]["directions"]
+            if before != after:
+                report["rtl_ports_changed"][n] = (
+                    sorted(after.keys() - before.keys()), sorted(before.keys() - after.keys()),
+                    sorted(p for p in before.keys() & after.keys() if before[p] != after[p]),
+                )
+            for key in ("run", "settings"):
+                if key in previous:
+                    spec["rtl"][key] = previous[key]
     _block_report(layout, report, circuit, found, pdk)
     report.update(net_changes(old, want))
     # kept blocks whose ports changed (the block's own schematic gained or lost one)
@@ -435,7 +498,7 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
         n: {k: (old[n]["params"].get(k), v) for k, v in spec["params"].items() if old[n]["params"].get(k) != v}
         for n, spec in want.items() if n in old and old[n]["params"] != spec["params"]}
     sc = sidecar(circuit, want, pdk, netlist_path, overrides, spice)
-    if sc.get("hierarchy"):
+    if sc.get("hierarchy") or any("rtl" in spec for spec in want.values()):
         from . import rooms
         sc["rooms"] = list(old_sidecar.get("rooms", []))
         report["moved_into_rooms"] = rooms.absorb(layout, top, sc, report["added"])

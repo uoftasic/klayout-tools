@@ -1,0 +1,16 @@
+** sch_path: mixed_top.sch
+.subckt mixed_top AIN CLK IN[14] IN[13] IN[12] IN[11] IN[10] IN[9] IN[8] IN[7] IN[6] IN[5] IN[4] IN[3] IN[2] IN[1] OUT[3] OUT[2]
++ OUT[1] OUT[0] AVDD DVDD VSS
+*.PININFO AIN:I CLK:I IN[14:1]:I OUT[3:0]:O AVDD:B DVDD:B VSS:B
+XMP BIT0 AIN AVDD AVDD sky130_fd_pr__pfet_01v8 L=0.3 W=2 nf=1
+XMN BIT0 AIN VSS VSS sky130_fd_pr__nfet_01v8 L=0.3 W=1 nf=1
+x1 CLK IN[14] IN[13] IN[12] IN[11] IN[10] IN[9] IN[8] IN[7] IN[6] IN[5] IN[4] IN[3] IN[2] IN[1] BIT0 OUT[3] OUT[2] OUT[1] OUT[0]
++ DVDD VSS thermometer
+.ends
+
+* The RTL macro has its own LibreLane signoff.
+.subckt thermometer clk thermometer_in[14] thermometer_in[13] thermometer_in[12] thermometer_in[11]
++ thermometer_in[10] thermometer_in[9] thermometer_in[8] thermometer_in[7] thermometer_in[6]
++ thermometer_in[5] thermometer_in[4] thermometer_in[3] thermometer_in[2] thermometer_in[1] thermometer_in[0]
++ code[3] code[2] code[1] code[0] VPWR VGND
+.ends

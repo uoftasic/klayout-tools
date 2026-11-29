@@ -67,6 +67,12 @@ ok, info = verify.klayout_lvs("cc_dp.gds", "cc_dp", "cc_dp.spice", "work/", pdk=
 Tests: `python3 -m unittest discover -s tests/lvs -t .` (about 35 s; skips a PDK
 whose deck is missing).
 
+The sky130A helper maps xschem MIM dimensions to the deck's plate area and perimeter for comparison.
+It also accepts `blackboxes=("thermometer",)` to compare an already verified macro by its named interface pins
+after full-layout extraction. The Magic and netgen helper `verify.netgen_compare` accepts the same option.
+The [reference signoff suite](../tests/designs/test_hierarchical_signoff.py) checks both paths, including a
+changed capacitor dimension and a swapped macro pin connection.
+
 ## What this means for the plan
 
 - The KLayout decks are usable as a **second LVS engine** next to Magic + netgen, and

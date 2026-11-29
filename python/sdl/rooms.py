@@ -22,6 +22,7 @@ import re
 import klayout.db as db
 
 ROOM_LAYER = (255, 20)
+OUTLINE_PROPERTY = 4       # editable RTL outline, identified independently of its label
 MARGIN = 1.0           # um round a new room's devices
 _TEXT = re.compile(r"^(\S+) \((\S+)\)$")
 
@@ -46,7 +47,8 @@ def read(layout, top):
     out = {}
     for path, block, t in texts:
         p = t.dtext.position()
-        inside = [b for b in boxes if b.dbbox().contains(p)]
+        owned = [b for b in boxes if b.property(OUTLINE_PROPERTY) == path]
+        inside = owned or [b for b in boxes if not b.property(OUTLINE_PROPERTY) and b.dbbox().contains(p)]
         if inside:
             box = min(inside, key=lambda b: b.dbbox().width() * b.dbbox().height())
             out[path] = {"block": block, "box": box.dbbox(), "shape": box, "text": t}
@@ -68,7 +70,7 @@ def _set_box(layout, top, room, box):
 
 def members(sidecar, path):
     """The device names under instance ``path``."""
-    return [n for n in sidecar["instances"] if n.startswith(path + "/")]
+    return [n for n, spec in sidecar["instances"].items() if n.startswith(path + "/") and "rtl" not in spec]
 
 
 def top_level(sidecar):
@@ -83,7 +85,8 @@ def outlines(layout, top, sidecar):
     boxes = {}
     for name, inst in instances_by_name(top).items():
         path, separator, _ = name.partition("/")
-        if separator and path in blocks and name in sidecar["instances"]:
+        spec = sidecar["instances"].get(name)
+        if separator and path in blocks and spec and "rtl" not in spec:
             bounds = inst.dbbox()
             if not bounds.empty():
                 boxes[path] = boxes.get(path, db.DBox()) + bounds
@@ -96,6 +99,8 @@ def outlines(layout, top, sidecar):
         elif path in saved and not box.inside(saved[path]["box"]):
             state = "outside"
         out.append((path, blocks[path], box, state))
+    out.extend((path, room["block"], room["box"], "ok") for path, room in sorted(saved.items())
+               if "rtl" in sidecar["instances"].get(path, {}))
     return out
 
 
@@ -129,7 +134,7 @@ def absorb(layout, top, sidecar, added, margin=MARGIN):
     insts = instances_by_name(top)
     moved = []
     for path, room in rooms.items():
-        new = [n for n in added if n.startswith(path + "/") and n in insts]
+        new = [n for n in members(sidecar, path) if n in added and n in insts]
         if not new:
             continue
         old = db.DBox()
@@ -161,7 +166,9 @@ def placement(layout, top, sidecar):
     out = []
     for name, inst in sorted(insts.items()):
         b = inst.dbbox()
-        own = next((p for p in rooms if name.startswith(p + "/")), None)
+        if b.empty():
+            continue
+        own = name if name in rooms else next((p for p in rooms if name.startswith(p + "/")), None)
         if own is not None and not (rooms[own]["box"].contains(b.p1) and rooms[own]["box"].contains(b.p2)):
             out.append((name, "outside its room %s" % own, b))
         for p, r in rooms.items():
@@ -185,7 +192,7 @@ def wires(layout, top, sidecar, table, path):
     l2n, regions = extract(layout, top, table)
     ours = set()
     for t in find_terminals(layout, top, sidecar, table):
-        if t.instance.startswith(path + "/"):
+        if t.instance == path or t.instance.startswith(path + "/"):
             reg = regions.get(t.layer)
             net = l2n.probe_net(reg, t.at) if reg is not None else None
             if net is not None:
@@ -217,6 +224,8 @@ def copy(layout, top, sidecar, table, src, dst, mirror=False):
     {"placed": [...], "missing": [relative names with no counterpart], "wires": n, "removed": n,
     "overlaps": [(device, device)]}."""
     from .importer import instances_by_name
+    if any("rtl" in sidecar["instances"].get(path, {}) for path in (src, dst)):
+        raise ValueError("Place or move RTL pins with Place RTL Pins")
     rooms = read(layout, top)
     if src not in rooms or dst not in rooms:
         raise KeyError("no room %s" % (src if src not in rooms else dst))

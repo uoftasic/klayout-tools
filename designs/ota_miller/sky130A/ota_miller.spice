@@ -1,0 +1,29 @@
+** sch_path: ota_miller.sch
+.subckt ota_miller VINP VINN VBIAS VOUT VDD VSS
+*.PININFO VINP:I VINN:I VBIAS:I VOUT:O VDD:B VSS:B
+xinput VINP VINN VBIAS VX VDD VSS miller_input
+xoutput VX VBIAS VOUT VDD VSS miller_output
+XCC VX VOUT sky130_fd_pr__cap_mim_m3_1 W=30 L=30
+.ends
+
+* expanding   symbol:  miller_input.sym # of pins=6
+** sym_path: miller_input.sym
+** sch_path: miller_input.sch
+.subckt miller_input VINP VINN VBIAS VX VDD VSS
+*.PININFO VINP:I VINN:I VBIAS:I VX:O VDD:B VSS:B
+XM1 N1 VINN TAIL VSS sky130_fd_pr__nfet_01v8 L=0.5 W=4 nf=2
+XM2 VX VINP TAIL VSS sky130_fd_pr__nfet_01v8 L=0.5 W=4 nf=2
+XM3 N1 N1 VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=2 nf=2
+XM4 VX N1 VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=2 nf=2
+XM5 TAIL VBIAS VSS VSS sky130_fd_pr__nfet_01v8 L=2 W=4 nf=2
+.ends
+
+
+* expanding   symbol:  miller_output.sym # of pins=5
+** sym_path: miller_output.sym
+** sch_path: miller_output.sch
+.subckt miller_output VX VBIAS VOUT VDD VSS
+*.PININFO VX:I VBIAS:I VOUT:O VDD:B VSS:B
+XM6 VOUT VX VDD VDD sky130_fd_pr__pfet_01v8 L=0.5 W=12 nf=4
+XM7 VOUT VBIAS VSS VSS sky130_fd_pr__nfet_01v8 L=2 W=12 nf=2
+.ends

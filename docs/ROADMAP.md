@@ -52,8 +52,9 @@ open way to lay out an OTA, an LDO, a bandgap or a capacitor DAC. In practice th
 The core of Phases 0–3 is complete. Phase 4 has power generators and initial analysis, with validation, gate RC
 for PWR_FINGER, and extraction work remaining. Phase 5 has live DRC, live connectivity, and working routing tools.
 Maze to Destination works in hands-on use, with procedure refinements pending. Move Routed is implemented and
-verification on working layouts is deferred. The routed reference circuits are the 5T OTA on both PDKs and the LDO
-and buck on sky130A. All four layouts also route from placement with the Route engine.
+verification on working layouts is deferred. The 5T OTA is routed on both PDKs. The LDO, buck, two-stage Miller
+OTA and bandgap are routed on sky130A. The sky130A CMOS
+input stage and RTL encoder demonstrate mixed-signal assembly and interface signoff.
 Package version is 0.11.0. GitHub CI runs both suites on relevant pull requests and on manual dispatch.
 Git retains the history before the move, including branches of the old fork and the v0.8.0 merge.
 
@@ -135,7 +136,7 @@ Git retains the history before the move, including branches of the old fork and 
 | Rule verification against the real decks | — | **Done**: KLayout decks (sky130A 63/63, gf180mcuD 32/32) and Magic (`--magic`, pinned) | `pdk_rules.probe` | — | Must |
 | Config views (schematic / RC-extracted / C-only) | Hierarchy Editor | Not started | Build on kpex + CACE; study OpenLayout | 7 | Should |
 | Design intent stored in the layout (net class, matching group, voltage domain as cell/instance properties) | Constraint-aware OA data | Not started | Build; same schema as the constraint file | 6 | Should |
-| Block abstracts (LEF / abstract cell with pins, obstructions, antenna data) for digital P&R | Abstract Generator | Not started. The digital box needs the opposite direction too: a small DEF writer (die area, pins) for LibreLane, as KLayout reads DEF but does not write it | KLayout LEF/DEF I/O; check against LibreLane macro flow; the DEF writer lives with the abstract exporter | 9 | Should |
+| Block abstracts (LEF / abstract cell with pins, obstructions, antenna data) for digital P&R | Abstract Generator | LEF export planned. A headless DEF template writer for the reverse direction is tested on sky130A | KLayout LEF/DEF I/O for abstracts; `sdl.digital` writes the LibreLane die area and pins | 9 | Should |
 | Layer-property and tech files consistent across all packages and PDKs | Display resources / tech lib | **Done**: every package uses the PDK's .lyp; every rule-table layer is in it (test) | — | — | Should |
 
 ### 1b. Device and structure generators
@@ -177,9 +178,9 @@ Git retains the history before the move, including branches of the old fork and 
 | ECO: re-import a changed schematic without losing placement (added/removed devices, renamed nets highlighted) | Layout XL "Update Components and Nets" | **Done** (`importer.eco`, Tools menu) | `sdl` | — | Should |
 | Per-instance power device choice: map each schematic FET to a power device, PWR_FINGER (finger) or HW_FET (waffle), with the choice kept in the sidecar and shown and changed in the Schematic tab. Lets one netlist mix the two styles, for example a finger pass device beside a waffle pass device | Overrides already live in the sidecar ([sdl.md](sdl.md#overrides-another-cell-for-one-device)); add a waffle entry with its W-to-(nx, ny) translation, and a Schematic-tab chooser that writes the override. Flow notes under Phase 3, item 5 | 3 | Should |
 | Diodes, BJTs, MOM caps and other devices in the SDL maps | — | **Done** (sky130A: diodes, BJTs, MOM caps; gf180mcuD: diodes, BJTs; [sdl.md](sdl.md)); LVS limits in the PDK decks (findings 26-31) | Terminal finders per kind | 3 | Should |
-| Additional netlist sources | — | SPICE/LVS subcircuits supported. CDL is planned (Could). **Verilog module declarations (port names, directions, buses) are needed first by the digital box (Should)**; gate-level Verilog netlists as a source for placement are not. | Extend the Phase 3 parser and block flow | 9 | Should (Verilog ports), Could (CDL) |
-| RTL block in the schematic: an xschem symbol whose model is a Verilog file becomes a **digital box instance** (a room for it, no devices flattened), with its ports read from the module | Layout XL with a digital or black-box view | Planned ([DIGITAL_BOX_PLAN.md](DIGITAL_BOX_PLAN.md), "From an xschem RTL block to the box") | `sdl` importer: a new instance kind next to `device` and `block`; room from `sdl/rooms.py`; sidecar entry per box | 9 | Should |
-| Block pin definition: place, move and check a block's pins on its box edge (layer, width, track-snapped, names from the module's ports or the symbol's pins, multibit ports as pin groups placed at a pitch and flipped along or between edges, order along an edge) | Pin Editor / Create Pin / Pin Placement | Planned (box pins only). Analog blocks today get pins by Label ports after routing, not before | New pin tool on top of `route`'s Label ports; writes the DEF template and keeps the pins' record in the sidecar | 9 | Should |
+| Additional netlist sources | — | SPICE/LVS subcircuits and the elaborated Verilog ports of an RTL box are supported. Broader CDL import is planned. | Phase 3 parser, RTL import through Yosys | 9 | Could (CDL) |
+| RTL block in the schematic: an xschem symbol whose model is a Verilog file becomes a **digital box instance** (a room for it, no devices flattened), with its ports read from the module | Layout XL with a digital or black-box view | Supported by the SDL importer using `verilog` and `rtl_ports` ([DIGITAL_BOX_PLAN.md](DIGITAL_BOX_PLAN.md#in-klayout-today)) | `digital` instance, Yosys port directions, room from `sdl/rooms.py` and sidecar entry | 9 | Should |
+| Block pin definition: place, move and check a block's pins on its box edge | Pin Editor / Create Pin / Pin Placement | sky130A track-snapped pins, ordered groups, all-pin preflight, and batch repair after resizing. Edge power and pin spreading planned | `sdl.rtl_ui` previews edge pins and stores the plan with the layout | 9 | Should |
 | Floorplanning aids: place instances grouped by hierarchy or constraint group, rows, regions | Placement planning | Not started | Phase 3 data + constraint file | 9 | Could |
 
 ### 1d. Interactive editing
@@ -216,7 +217,7 @@ Git retains the history before the move, including branches of the old fork and 
 | LVS debug aids: short and open locators, device-parameter mismatch explained on the layout | Calibre RVE / LVS debugger | Partial: Magic/netgen results come back as markers | Build on netgen output and KLayout's LVS database browser | 5 | Should |
 | ERC on the extracted netlist: floating gates, floating wells, bulk not tied, missing taps, unconnected pins | PERC | Not started | Build | 6 | Should |
 | Antenna and density checks in the batch target | Calibre antenna / density | Checked: gf180mcuD and IHP decks have both; sky130A's deck neither (density is a chip-level script) | Add to the final target; sky130A antenna from Magic/OpenROAD | 8 | Should |
-| Mismatch estimate (Pelgrom ΔVth, Δβ; resistor/cap ratio σ) in the CC_ARRAY report and constraint checker | — | Not started | PDK mismatch parameters | 6 | Could |
+| Mismatch estimate (Pelgrom ΔVth, Δβ; resistor/cap ratio σ) in the CC_ARRAY report and constraint checker | — | CC_ARRAY form and CLI report estimates from supplied area and coefficients. Constraint checker integration planned. | [Mismatch model](centroid.md#local-process-mismatch) | 6 | Could |
 | Layout-dependent effects (WPE, LOD/SA-SB) in the extracted netlist | — | Not started | Depends on what each PDK's models read; evaluate | Backlog | Could |
 
 ### 1f. Power analysis and signoff
@@ -261,7 +262,7 @@ Git retains the history before the move, including branches of the old fork and 
 | Visual layout diff in PRs | — | Not started | KLayout XOR (the parity harness's compare) | 8 | Could |
 | Scripted / AI control of KLayout (MCP) | SKILL API | Not started | Evaluate klink; Undine | Watch | Could |
 | Top-level assembly with digital blocks (LibreLane/OpenROAD macros), top-level LVS | Mixed-signal integration | Not started | Abstracts (§1a) + PDK decks | 9 | Should |
-| Digital box: draw a box and its edge pins in the layout, LibreLane places and routes a Verilog module inside it, the result comes back as a block cell | Virtuoso mixed-signal digital block (Genus + Innovus; LibreLane = Yosys + OpenROAD) | Planned ([DIGITAL_BOX_PLAN.md](DIGITAL_BOX_PLAN.md)) | LibreLane `Odb.ApplyDEFTemplate`; `sdl` rooms and blocks kept as cells | 9 | Should |
+| Digital box: draw a box and its edge pins in the layout, LibreLane places and routes a Verilog module inside it, the result comes back as a block cell | Virtuoso mixed-signal digital block (Genus + Innovus; LibreLane = Yosys + OpenROAD) | sky130A import, pin placement, background hardening and GDS replacement in KLayout ([DIGITAL_BOX_PLAN.md](DIGITAL_BOX_PLAN.md#in-klayout-today)) | LibreLane `Odb.ApplyDEFTemplate`; SDL rooms and blocks kept as cells | 9 | Should |
 | Generators usable outside the GUI (stable Python API, callable from gdsfactory / gLayout scripts) | — | Partial: CLI exists; CC pattern core is KLayout-free | Document and version the API | 10 | Could |
 
 ### 1i. Reference designs, documentation and adoption
@@ -282,8 +283,8 @@ DRC-clean in both decks and LVS-matched in both engines. The work is tracked as 
 | Diff pair + current-mirror load (5T OTA) | SDL, CC_ARRAY, router, LVS, PEX | **routed** | **routed** |
 | LDO with a large pass device | `PWR_FINGER` / HW_FET, poly divider, Ron/IR, gate RC, SOA | **routed** (PWR_FINGER) | schematic (needs the power FETs on gf180) |
 | Synchronous buck power stage + gate driver | HW_FET vs `PWR_FINGER`, EM/IR, latch-up, voltage-aware spacing, switching testbench | **routed** (PWR_FINGER) | schematic |
-| Two-stage Miller OTA | Building blocks, MIM compensation cap, symmetry, configs, corners | — | — |
-| Bandgap reference | Ratioed BJT/resistor matching, CC for passives, Monte Carlo | — | — |
+| Two-stage Miller OTA | Hierarchical SDL, MIM compensation, routing and LVS | **routed** | — |
+| Bandgap reference | Vertical PNPs, common-centroid resistor strings and hierarchical LVS | **routed** | — |
 | 6-bit capacitor DAC | Cap arrays, balanced trunks, dispersion vs routing trade-off | — | — |
 | Mixed-signal top (one of the above + a small digital controller) | Abstracts, top-level assembly, tapeout target | — | — |
 
@@ -518,7 +519,7 @@ The live toggles, toolbar and menus use the same checker state.
 |---|---|---|
 | **Schematic** | Import or update the link, see when the source changes on disk, and select a room by instance path | — |
 | **Route** | Activate Route, zoom to a flight line, run Route all, and label ports | Review the maze routing procedure after hands-on use |
-| **Verify** | Run a connectivity or visible-area DRC check. Filter results and select one to zoom to it. See the PDK deck's progress and failure reasons. | On-demand LVS when its results workflow is ready |
+| **Verify** | Run a connectivity or visible-area DRC check. Filter results and select one to zoom to it. Completed deck results stay visible during refresh, and the selection stays on a surviving violation. See the PDK deck's progress and failure reasons. | On-demand LVS when its results workflow is ready |
 
 Other layouts worth trying include a single context-sensitive inspector that follows the selection, and a workflow
 view that guides a new user through import, placement, routing and verification. The three-tab dock gives frequent
@@ -545,7 +546,8 @@ and preserving the tab and live-check settings when collapsing the dock.
    compositions of CC_ARRAY + router + GUARD_RING, each emitting its own constraint-file entries so the checker
    verifies what the generator promised. Add shielding/isolation structures here.
 7. **Generalise the power tools** (with step 3): `ron` and `gate` entry points that take any net or device, so
-   EM/IR covers pad-to-device paths and `PWR_FINGER`. Add a Pelgrom mismatch estimate to the CC_ARRAY report.
+   EM/IR covers pad-to-device paths and `PWR_FINGER`. The CC_ARRAY report accepts Pelgrom coefficients and
+   geometry. Bring its estimates into the constraint checker.
 8. **Large metal areas as a mesh** (1 week): `METAL_MESH` in `klayout_gen`, a PCell over a rectangle or an
    arbitrary outline (a shape parameter, editable in place like GUARD_RING's), with keep-out holes. Per layer:
    metal, strip width and pitch (or a solid sheet), direction (alternating by default); via arrays (VIA_STACK) at
@@ -603,17 +605,18 @@ and preserving the tab and live-check settings when collapsing the dock.
 
 1. **Abstracts:** export a block as LEF (pins, obstructions, antenna info) plus GDS, and check it in a LibreLane
    macro-placement run.
-2. **Top-level assembly:** bring a digital block from LibreLane/OpenROAD into KLayout next to an analog block,
-   connect them, run top-level DRC/LVS. Preferred form, the **digital box** ([DIGITAL_BOX_PLAN.md](DIGITAL_BOX_PLAN.md)):
+2. **Top-level assembly:** a sky130A CMOS input stage and encoder pass full-layout DRC and top-level black-box
+   LVS in both engines. The power stage and digital controller remain the milestone design. The
+   **digital box** ([DIGITAL_BOX_PLAN.md](DIGITAL_BOX_PLAN.md)) workflow lets you
    draw a box and its edge pins in the analog layout, and LibreLane fills it from Verilog (`FP_DEF_TEMPLATE` +
    `DIE_AREA`), so the analog layout decides where the block and its pins go. It is the stock LibreLane flow with the
    floorplan and pins fixed by the analog side; the plan trusts LibreLane and Yosys for synthesis and P&R. The
    starting point is the schematic: an xschem symbol whose model is a Verilog file is imported as a digital box
    instance, and its pins are defined on the box edge from the module's ports.
 3. **Pads and ESD:** evaluate the PDKs' IO libraries; add pad/ESD cells only where they are missing.
-4. **Netlist sources and floorplanning:** SPICE/CDL import and Verilog module declarations (ports, directions,
-   buses; the digital box's input, so it comes first); place instances grouped by hierarchy or
-   constraint group. Builds on [SDL_HIERARCHY_PLAN.md](SDL_HIERARCHY_PLAN.md) (blocks kept as cells, rooms).
+4. **Netlist sources and floorplanning:** SDL reads the RTL box's elaborated ports, directions and buses.
+   Broader SPICE/CDL import and placement by hierarchy or constraint group remain planned. This builds on
+   [the hierarchy plan](SDL_HIERARCHY_PLAN.md).
 - *Milestone M5: the mixed-signal reference top (power stage + small digital controller) passes top-level DRC/LVS.*
 
 ### Phase 10 — Documentation, examples, distribution (≈2–3 weeks, partly continuous)
@@ -633,19 +636,16 @@ Each routed design is a phase exit test. Track R runs alongside the phases as it
 1. **Buck power stage, sky130A:** ~~PWR_FINGER switches, the tapered drivers, DRC/LVS~~ (done Nov 26: `designs/buck/
    layout.py`); left: an HW_FET variant, then the switching testbench on the extracted layout (Phases 4, 6, 7).
 2. **gf180mcuD LDO and buck:** need PWR_FINGER (or HW_FET) on gf180mcuD (Phase 8 step 1).
-3. **Two-stage Miller OTA:** the next new reference circuit. Lay out the input and output stages as kept cells,
-   connect them and the MIM compensation cap with Route, and use it as the next hierarchical DRC/LVS exit test.
-4. **Bandgap:** ~~BJTs in the SDL maps~~ (done), resistor arrays in CC_ARRAY.
+3. **Two-stage Miller OTA, sky130A:** routed and signed off in both engines. The input and output stages are
+   kept cells connected by Route to each other and to the top-level MIM compensation capacitor.
+4. **Bandgap, sky130A:** routed and signed off in both engines. The 5T amplifier and PNP core are kept as
+   separate cells, with common-centroid resistor strings in the core. General CC_ARRAY resistor routing and
+   mismatch analysis remain follow-ups.
 5. **6-bit capacitor DAC:** CC_ARRAY capacitor routing (Phase 5 step 4).
 6. **Mixed-signal top:** Phase 9.
 
 ### Backlog — not yet scheduled
 
-- **DRC viewer results disappear during navigation:** with multiple live DRC violations listed, use the arrow
-  keys to step through them. The results temporarily disappear and return after the next automatic DRC run.
-  The refreshed list cycles through entries, preventing traversal of the full list. Expected behavior is for
-  the last completed results to stay visible and navigable during a refresh, with the current violation still
-  selected if it remains in the updated results.
 - **Move Routed leaves dangling branches:** after moving a routed component, wire branches can remain at the
   former pin locations, leaving dead ends. The move should reconnect the affected branches to the new pin
   locations, remove obsolete wire segments, and preserve any shared trunks.
@@ -686,9 +686,9 @@ Each routed design is a phase exit test. Track R runs alongside the phases as it
 | 6 Constraints, blocks, power signoff | not started | 9–10 | **M4** power signoff |
 | 7 Sim env + configs | not started | 5–7 | pre/post-layout in one click, layout-in-the-loop sweeps |
 | 8 Ports + tapeout | partly (gf180mcuD for generators, `sdl`, the OTA) | 5–7 | reference designs on gf180mcuD, tapeout targets, parameter translation layer |
-| 9 Hierarchy + mixed-signal | not started | 3–4 | **M5** mixed-signal top |
+| 9 Hierarchy + mixed-signal | sky130A RTL hardening and top-level DRC/LVS demonstrated on the encoder and CMOS input stage | 3–4 | **M5** power stage with digital controller |
 | 10 Docs + distribution | partly (package docs) | 2–3 | **M6** a new user finishes a tutorial |
-| R Reference-design layouts | 3 of 7 circuits routed across 4 layouts | 3–4 | every design routed and signed off |
+| R Reference-design layouts | 5 of 7 circuits routed across 6 layouts | 3–4 | every design routed and signed off |
 
 **Total remaining:** about 36–50 effort weeks for one contributor, not counting the backlog. The *Must* items alone
 (the core path: Ron validation and kpex in Phase 4, Phase 6 steps 1–3, Phase 7 steps 1–2,
@@ -758,13 +758,12 @@ reference designs are what prove it works as a flow.
   extraction is worth doing.
 - Which mismatch parameters (Pelgrom A_VT, A_β; resistor and cap matching) each PDK publishes.
 - Whether LibreLane's macro flow accepts a KLayout-written LEF as-is.
-- Whether a LibreLane run with a DEF template keeps pins exactly where they were drawn, and which power arrangement
-  works for a small digital box ([DIGITAL_BOX_PLAN.md](DIGITAL_BOX_PLAN.md), open questions).
-- How an RTL block is marked in xschem so `sdl` can tell it from a subcircuit. Proposed: `type=primitive`,
-  `spice_primitive=true`, and a format line carrying a `verilog_file` property (`spice_ignore` would drop the
-  instance's connections, so it is out). Untested on a real symbol, as is whether xschem accepts bus pins
-  (`q[3:0]`) on symbols and how its netlister splits them. Today the importer reports such an instance as "no
-  device map entry".
+- Whether LibreLane can copy edge supply pins while keeping strict signal-pin matching. The sky130A headless
+  prototype preserved all drawn signal pins with either straps or a ring
+  ([DIGITAL_BOX_PLAN.md](DIGITAL_BOX_PLAN.md#sky130a-results)).
+- Whether xschem can emit the port mapping automatically. SDL currently validates the symbol's explicit
+  `rtl_ports` field against the module's elaborated port names and reads the directions from Yosys
+  ([DIGITAL_BOX_PLAN.md](DIGITAL_BOX_PLAN.md#in-klayout-today)).
 - How a digital box's supply pins appear in the schematic: hidden pins through `extra` / `verilog_extra`, or added
   by the tool from the PDK's supply names. The manual does not say that VDD/VSS names are global by themselves.
 - How much of the reference-design set already exists as open designs that could be reused rather than redrawn.

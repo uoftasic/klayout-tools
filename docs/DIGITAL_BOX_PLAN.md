@@ -1,8 +1,13 @@
 # Plan: digital boxes, synthesized logic filled in by LibreLane
 
-Status: **plan only** (Nov 27, 2026), explored but nothing built. It changes roadmap Phase 9 step 2 ("top-level
-assembly"): instead of hardening a digital block on its own and fitting the analog layout around it, the analog
-layout decides where the digital block goes and where its pins are.
+Status: **sky130A RTL workflow implemented** (Nov 28, 2026). See [In KLayout today](#in-klayout-today)
+for schematic import, track-snapped pins and background hardening. The [headless workflow](#headless-workflow)
+includes the separate experiments and timing results.
+
+The [RTL box UI plan](RTL_BOX_UI_PLAN.md) covers resize-first editing, port and timing dialogs, background
+progress, library selection, and previews for floorplanning, power and sizing.
+In roadmap Phase 9 step 2 ("top-level assembly"), the analog layout decides where the digital block goes
+and where its pins are.
 
 ## The idea
 
@@ -108,8 +113,67 @@ Built on `sdl`'s rooms and blocks kept as cells ([sdl.md](sdl.md)):
 5. **Re-run** after a pin moves, the box changes size or the Verilog changes, like an ECO: the cell is replaced
    in place, and wires to pins that moved show up as opens.
 
-The PDK's standard cells are what LibreLane places. The box's contents are its business: our live DRC skips
-inside it (it is checked by LibreLane), and only its edge and pins are checked against the surroundings.
+LibreLane places the PDK's standard cells and checks the resulting block. The planned live DRC integration
+will check the box's edge and pins against the surrounding layout.
+
+### In KLayout today
+
+Use the sky130A PDK with Yosys, LibreLane, and the `sky130_fd_sc_hd` standard-cell library. Open or create the analog layout and
+import [rtl_box.sch](../designs/rtl_box/sky130A/rtl_box.sch) with **Tools > Schematic-driven layout > Import schematic…**.
+The example contains one RTL room. Find the commands below under **Tools > Schematic-driven layout > RTL blocks**.
+Selecting the room in the Layout sidebar's **Schematic** tab also exposes resize, settings, pin placement,
+pin checking, hardening, and run status. To mark a symbol of your own, set `type=primitive` and
+`spice_primitive=true`. In the symbol format name the pins with xschem's `@@pin` syntax, and supply their
+matching RTL names as `rtl_ports`. Here is the relevant part of the bundled symbol:
+
+```text
+format="@name @@clk @@thermometer_in[14:0] @@code[3:0] @symname verilog=@verilog_file rtl_ports=@rtl_ports"
+template="name=x1 verilog_file=thermometer.v rtl_ports=clk,thermometer_in[14:0],code[3:0]"
+```
+
+The symbol name identifies the RTL module. `verilog_file` is absolute or relative to the imported schematic.
+The comma-separated `rtl_ports` order maps positional nets to port bits. SDL checks the expanded names and net
+count against the ports Yosys reads. Optional schematic ports named `VPWR` and `VGND` can map to separate
+top-level supply nets in the same list.
+Without those ports the hardened macro uses its dedicated nets `VPWR` and `VGND`.
+
+1. Choose **Resize RTL room…**, then click and drag an edge or corner. Release to apply the previewed
+   outline on the manufacturing grid, or set its four edges in **RTL block settings…**.
+   Use **Select room** to move the room and its anchor together. The settings dialog also selects the
+   library, timing, core margins, and power grid.
+2. Optionally run **Estimate RTL fit and preview PDN…** before placing pins. The run panel reports mapped
+   utilization and reserve, and the layout displays the core and nominal power grid. **Preview generated
+   RTL PDN…** runs through PDN generation for an OpenROAD overlay. **Suggest RTL size…** previews a relative
+   floorplan, which **Apply RTL size suggestion…** can apply.
+3. Use **Place RTL pins…** to choose a port or an ordered group such as `thermometer_in[14:0],clk`. Use the
+   opposite range for reverse order, and specify spacing in tracks. Hover for a preview, then click the edge.
+   Left and right pins use met3, and top and bottom pins use met2. Choose a placed pin or group again to move it.
+   The pin geometry and labels travel with the layout and are usable by SDL connectivity and routing before the
+   first hardening run.
+4. After a resize, use **Check RTL pins…** to review ready, unplaced, off-edge and off-track pins.
+   Choose the affected edge, for example **Move pins to resized top edge (4)**. Orange shows the current
+   pin positions and green shows the proposal. **Apply** moves that edge's pins in one undo step,
+   preserving their order and spacing. The check verifies track alignment, fit and clearance to other
+   pins. Pins on other edges and existing analog wiring stay in place. Select a flagged pin to re-place
+   it individually. On an older pin plan, batch repair is available once SDL identifies the original
+   edge, either during pin placement or before resizing with the RTL tool.
+5. Use **Harden RTL block…** to set the clock port, period, I/O delays in ns, and optional LibreLane
+   settings. Pin preflight runs before LibreLane starts. **RTL hardening status** shows progress,
+   the active step, initial utilization, and **View log**. When the original cell is active, KLayout
+   checks the GDS boundary, signal pin geometry and labels, power labels, routing, DRC, and LVS before
+   replacing the macro. The existing macro stays in place while you edit its proposed room and pins.
+   Recheck analog connectivity after replacement.
+6. After changing the RTL port list, update the schematic symbol and use **Update from schematic (ECO)…**.
+   Unchanged pin plans stay in place. Place any new pins and harden again. After the first layout save, use
+   **Save schematic link** to persist the link beside the layout.
+
+After placing pins, **Find verified RTL size…** can try up to five candidate sizes, from smallest to largest.
+The search keeps its runs separate and stops at the first candidate that passes timing, geometry and signoff.
+Applying the suggestion edits the proposed rectangle and pins. Harden that plan to replace the current macro.
+
+This workflow supports rectangular, unrotated rooms, one clock, fixed signal pins, and LibreLane-generated
+power geometry. The mixed-signal reference exercises top-level black-box LVS in both engines. Interactive
+power pins, mirrored rooms, pin spreading, and live DRC exclusion remain planned.
 
 ## From an xschem RTL block to the box
 
@@ -121,22 +185,19 @@ draws an xschem symbol for the RTL block, connects it to the analog circuit, and
 |---|---|---|
 | `device` | A PDK primitive with a map entry | A PCell, terminals from geometry |
 | `block` | A subcircuit of our own with a layout | A cell, pins from its port labels |
-| `digital` (new) | A symbol whose model is a Verilog file | A room (the box), pins on its edge, filled by LibreLane |
+| `digital` | A symbol whose model is a Verilog file | A room (the box), pins on its edge, filled by LibreLane |
 
 What xschem gives us (from its manual, symbol property syntax and netlisting pages) and what the importer does today:
 
-- **The importer reads xschem's SPICE netlist**, not the symbol: `sdl/xschem.py` runs xschem with `lvs_netlist 1` and
-  `top_is_subckt 1` on the `.sch`. Any instance with no device-map entry is reported "not placed (no device map
-  entry)". So today an RTL symbol is dropped with that message; it is not an error in the importer's logic but the
-  `digital` kind does not exist yet.
+- **The importer reads xschem's SPICE netlist.** SDL runs xschem with `lvs_netlist 1` and `top_is_subckt 1`
+  and recognizes instance lines marked with `verilog=`. It uses Yosys to read the elaborated HDL ports and
+  validates the symbol's ordered `rtl_ports` list against them.
 - **`spice_ignore` is the wrong tool.** It removes the instance from the netlist, so its connections would vanish
   and the box would have no flight lines. (`spice_ignore=short` shorts all pins together, also wrong.)
-- **Proposed marking.** A symbol with `type=primitive`, `spice_primitive=true` (the manual: only the format
-  string is dumped, no `.subckt`) and a format that carries the Verilog file as a parameter, e.g.
-  `format="@name @pinlist @symname verilog=@verilog_file"`, with `verilog_file` a symbol property. The netlist
-  then has an ordinary instance line the importer already parses, plus the file name. The importer treats an
-  instance with a `verilog=` parameter as kind `digital`. To be tested on a real symbol: that `@verilog_file`
-  substitutes as expected, and that `type=primitive` leaves xschem's netlister silent.
+- **Symbol marking.** Set `type=primitive` and `spice_primitive=true`. The symbol's format emits an instance
+  line with explicit nodes, module name, `verilog=` and `rtl_ports=`. The powered example adds
+  schematic-only `VPWR` and `VGND` ports to map the generated power straps onto top-level nets.
+  [Powered symbol](../designs/rtl_box/sky130A/thermometer_powered.sym)
 - **Reuse xschem's own Verilog properties where they exist.** `verilog_sym_def` with an `` `include `` of a `.v`
   file is xschem's mechanism for Verilog co-simulation; a symbol that already carries it can point at the same file,
   so one symbol serves both xschem's Verilog netlist and the box. The importer may read the file name from there as
@@ -145,9 +206,9 @@ What xschem gives us (from its manual, symbol property syntax and netlisting pag
 - **Ports from the module, pins from the ports.** The module declaration gives names, directions and widths. A bus
   `q[3:0]` becomes four pins `q[0]`…`q[3]`. The symbol's own pins are checked against it (a missing or extra pin is
   reported, as the strict template check would fail anyway). Direction feeds the SDC and the pin's I/O type. The
-  manual's pages on symbols do not say whether a symbol pin can be a bus (`q[3:0]`) or how the netlist splits it
-  (net labels and instance names are documented with `[3:0]`; pins are not). To be tested; if it fails, the symbol
-  carries one pin per bit.
+  xschem trial expanded a symbol pin named `code[3:0]` into four positional net names, in descending order.
+  The netlist carries the connected net names without the corresponding symbol port names. The symbol's
+  `rtl_ports` mapping defines the order, and the importer validates the expanded names against the RTL.
 - **No flattening.** A digital instance is never expanded to devices. In the netlist it is a call with no
   `.subckt`, which the importer and both LVS engines treat as a black box at the top.
 - **Supplies.** RTL symbols rarely show power pins. Two routes in xschem: hidden pins through `extra`
@@ -220,6 +281,11 @@ reported, not accepted.
 - **DRC at the edge:** the PDK deck over the whole top, since the halo and the pins' surroundings are where
   analog and digital meet.
 
+The [sky130A mixed-signal example](../designs/README.md) connects a CMOS input stage to the encoder, routes the
+shared ground and extends a generated digital power strap to an external landing. Both DRC decks check the
+full GDS. Both LVS engines extract the full layout, then compare the encoder by its 22 named interface pins
+using the [top-level LVS reference](../designs/rtl_box/sky130A/mixed_top_lvs.spice).
+
 ## Where to cut (flash ADC example)
 
 A slice is ladder tap → preamp → comparator latch → bubble-correction gate → encoder. Up to the latch, matching,
@@ -242,27 +308,81 @@ logic) is the box, with its inputs on the edge facing the slices, one pin per sl
 4. **Pin tool:** edge-only, snapped to the box's tracks, names from the module's ports; port panel, group
    placement at a pitch, spread, live checks ("Defining the pins"). Together with the `digital` instance kind in
    the importer, so it starts from an xschem RTL symbol.
-5. **Top-level checks:** black-box LVS in both engines, DRC over the edge.
+5. **Top-level checks implemented for sky130A:** black-box LVS in both engines and full-layout DRC on
+   the CMOS input stage and encoder example.
 6. **Reference design:** a small flash ADC (comparator array drawn, encoder in a box) or the mixed-signal top's
-   controller (roadmap §1i), passing top-level DRC/LVS.
+   power-stage controller (roadmap §1i), passing top-level DRC/LVS.
 
 Exit: the reference design's box hardens from KLayout in one click, and the top is DRC-clean and LVS-matched in
 both engines.
 
+## Headless workflow
+
+With KLayout's Python module, LibreLane, OpenROAD and the installed sky130A PDK, from the repository root:
+
+```sh
+demo="$(mktemp -d)"
+python3 tools/sdl/digital_box.py "$demo"
+librelane --manual-pdk --pdk-root "$PDK_ROOT" --pdk sky130A --scl sky130_fd_sc_hd \
+  --run-tag demo "$demo/config.json"
+
+RTL_TEMPLATE="$demo/thermometer.def" \
+RTL_TECH_LEF="$PDK_ROOT/sky130A/libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__nom.tlef" \
+  openroad -no_init -exit -db "$demo/runs/demo/final/odb/thermometer.odb" tools/sdl/check_digital_pins.tcl
+```
+
+Use the same OpenROAD build as LibreLane to read its database. In IIC-OSIC-TOOLS that executable is
+`openroad-librelane`. Run in separate directories with `--off-track` to offset the signal pins by 0.10 µm
+along their edges, `--uncapped` for PDK-default signal routing layers, or `--power ring` for a met4/met5
+PDN ring. `--power edge` reproduces the strict-template failure described below.
+
+To export an existing layout in Python with `python/` on the module path, use
+`sdl.digital.room_geometry(layout, top, table, path, directions)`. It reads an existing SDL room on 255/20,
+and matches port labels in that room to rectangles on the corresponding PDK pin layers. Supply a mapping from
+port name (one entry per bus bit) to `INPUT`, `OUTPUT` or `INOUT`. Pass the returned box and pins to
+`sdl.digital.write_inputs`, with the module name, Verilog sources, `table.grid`, clock, period, I/O delays
+and supply names. Timing values are in ns. Export to a dedicated run directory. The exporter checks that
+pins are on the manufacturing grid, touch the room edge from inside, and are separate on each metal layer.
+The DEF and `DIE_AREA` share an origin at the room's lower-left corner, so a hardened cell returned at
+(0, 0) can be placed there. LibreLane checks that the exported pin set matches the RTL.
+
+To estimate utilization before placement, stop the flow with `--to OpenROAD.Floorplan` and pass the
+`state_out.json` files from `Yosys.Synthesis` and `OpenROAD.Floorplan` to
+`sdl.digital.initial_utilization`. The result is synthesized cell area divided by the actual core area,
+before physical cells and timing repairs consume space.
+
+### sky130A results
+
+LibreLane v3.1.0.dev6, Classic flow, `sky130_fd_sc_hd`, 77 × 75 µm die, 20 ns clock and 2 ns I/O
+delays. The encoder uses 560.54 µm² of synthesized cells. All four completed runs preserved the die area
+and all 20 pin rectangles, including the layer of each pin, in the final OpenDB database. Detailed
+routing, Magic DRC, KLayout DRC and netgen LVS all reported zero errors on the hardened encoder.
+SDL's existing block terminal finder found all 22 labels over conductor geometry in the final GDS.
+
+| Pins and power | Max signal routing layer | Core area (µm²) | Initial utilization | Worst setup slack (ns) |
+|---|---|---:|---:|---:|
+| On-track, met4 straps | met4 | 3399.51 | 16.49% | +16.760 |
+| Off-track, met4 straps | met4 | 3399.51 | 16.49% | +16.764 |
+| On-track, met4/met5 ring | met4 | 2275.93 | 24.63% | +16.760 |
+| On-track, met4 straps | PDK default (met5) | 3399.51 | 16.49% | +16.760 |
+
+The encoder's signals stayed at met4 or below even with the PDK-default limit. The ring required
+`PDN_MULTILAYER: true` and wider core margins, and used met5 for power with a met4 signal routing limit.
+In strict edge-power mode, `Odb.ApplyDEFTemplate` failed on VPWR and VGND.
+The tested version excludes supply pins from the template pin set even when it includes them in the
+design pin set. Straps and ring use the supply geometry generated by OpenROAD and keep strict matching
+for signals. In a separate edge-power experiment with LibreLane's
+`--override-config FP_TEMPLATE_MATCH_MODE=permissive`, the met4 supply pads intersected the PDN straps.
+The run finished with zero power-grid, DRC and LVS errors, and the OpenDB comparison matched all 22
+template pins. This comparison checks for missing, extra or moved signal pins after the run. Tool-generated
+configs keep strict matching.
+
 ## Open questions
 
-- Whether LibreLane's GDS carries pin labels that `sdl`'s block kind reads as is, or whether the tool labels the
-  pins from the DEF/LEF after the run.
-- Which power arrangement works first time for a small box: edge pins copied from the template, or a ring.
-- Whether `ApplyDEFTemplate` + `DIE_AREA` keep pins at exactly the drawn coordinates through the whole flow (no
-  later step moves them), including pins off the tracks.
+- How to support edge supply pins while keeping strict matching for signal pins.
 - How small a box LibreLane handles well: margins (4 rows, 12 sites by default), tap cells and the PDN take a
   fixed share, so a box for a few dozen cells may need smaller margins or `CORE_AREA`.
-- Whether the iic-osic-tools image that CI pins (2026.11) has LibreLane 3.x with these variables. Expected, but
-  not checked.
-- Which LibreLane step and variable names used above and in the plan exist under those names in 3.0.17
-  (`RT_MAX_LAYER`, `--from` / `--to`); only the template, sizing and
-  PDN rows were checked in the source.
+- Whether the iic-osic-tools image that CI pins (2026.11) has the same LibreLane setup as the development container.
 - Whether synthesis area from Yosys's report predicts the placed utilization well enough to reject a box early,
   and at what threshold a box fails to route.
 - Whether capping `RT_MAX_LAYER` is enough to keep the box from interfering with analog routing over it, or

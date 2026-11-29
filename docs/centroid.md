@@ -25,12 +25,18 @@ the library browser and set:
 | Gap x, Gap y | space between unit bounding boxes; 0 = the DRC minimum for the PDK (sky130A only so far) |
 | Seed | for the optimized style |
 | Labels | on by default: each unit gets a text with its device name (`A`, `B`, ..., `dummy`) at its centre |
+| Mismatch inputs | optional effective unit area and pair coefficients, for example `area=1 avt=3 abeta=1` |
+
+**Tools > Insert CC_ARRAY at view center** inserts the editable default
+array in the active cell and selects it. Press **Q** to edit its parameters.
 
 ![The Unit cell dropdown](img/cc-unit-dropdown.png)
 
 The read-only **Pattern** and **Report** fields show the letter grid and one
-summary line. Values that can't be drawn put an error icon on the parameter
-to blame, and the cell shows a 1 x 1 um box with a `CC_ERROR` text on 255/0.
+summary line. **Report** also shows setup errors such as an unavailable unit
+library, invalid unit parameters, or missing explicit gaps. Values that can't
+be drawn put an error icon on the affected parameter, and the cell shows a
+1 x 1 um box with a `CC_ERROR` text on 255/0.
 
 The labels are texts on `81/79` (areaid.analog) in sky130A, never on a
 layer that extraction reads: a text `A` on li or met1 would become a net
@@ -51,6 +57,7 @@ cd python
 python3 -m klayout_centroid A:4,B:4 --style optimized      # grid + full report
 python3 -m klayout_centroid 1:2:4:8:16 --compare           # one line per style
 python3 -m klayout_centroid A:2,B:2 --override ABBA/BAAB   # check a hand-made grid
+python3 -m klayout_centroid A:4,B:4 --variation 'area=1 avt=3 abeta=1'
 ```
 
 The pattern core (`pattern.py`, `metrics.py`) does not import KLayout, so
@@ -97,6 +104,34 @@ centre. This is checked with exact fractions before anything is drawn.
 - **gradient**: the device-mean mismatch under a synthetic gradient. The
   linear term always cancels; the x², y² and x·y terms show what a common
   centroid leaves behind (Sharma 2021).
+
+### Local process mismatch
+
+Enter **Mismatch inputs** in KLayout or pass the same values to `--variation`. The
+**Independent local mismatch by pair** field reports one standard deviation per
+device pair and supplied quantity. Use the effective matching area of one physical
+unit, including its active fingers for a MOS unit when the model calls for total gate
+area. Supply the coefficient for that device type and process model.
+
+| Input | Meaning | Units |
+|---|---|---|
+| `area` | Effective matching area of one unit | µm² |
+| `avt` | Threshold-voltage pair coefficient | mV·µm |
+| `abeta` | Relative current-factor pair coefficient | %·µm |
+| `ar` | Resistance-ratio pair coefficient | %·µm |
+| `ac` | Capacitance-ratio pair coefficient | %·µm |
+
+The coefficient `K` follows the pair convention, where the mismatch of two
+single units of area `S` is `K / sqrt(S)`. For groups of `nA` and `nB`
+equally weighted, independently varying units, the estimate is
+`K / sqrt(S) * sqrt((1/nA + 1/nB) / 2)`. Multiply a single-device
+coefficient by √2 to convert to this convention. The passive results
+approximate small relative ratio errors for equal-weight units in each group.
+
+The tool leaves the estimate blank until you supply coefficients and area.
+The numbers in the example are illustrative. Dummies contribute no samples.
+The report's correlation score and synthetic gradients describe placement
+sensitivity. Global process corners are evaluated in circuit simulation.
 
 ## Placement and DRC
 

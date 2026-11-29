@@ -4,7 +4,7 @@ import os
 
 import pya
 
-from . import rooms
+from . import importer, rooms
 from .session import pdk_for
 
 MENU = "tools_menu.layout_sidebar"
@@ -12,6 +12,9 @@ MENU = "tools_menu.layout_sidebar"
 
 class LayoutSidebar:
     def __init__(self, sdl):
+        from live_verify import ui as drc_ui
+        from route.ui import actions as route_actions
+
         self.sdl = sdl
         self.mw = sdl.mw
         self.entries = {}
@@ -26,22 +29,38 @@ class LayoutSidebar:
         layout.addWidget(self.header)
 
         self.toggles = [
-            self._toggle(body, layout, "Live connectivity", "tools_menu.sdl.sdl_live"),
-            self._toggle(body, layout, "Live DRC", "tools_menu.live_verify.drc_live"),
+            self._toggle(body, layout, "Live connectivity", lambda: sdl.a_live),
+            self._toggle(body, layout, "Live DRC", lambda: getattr(drc_ui._instance, "a_live", None),
+                         needs_link=False),
         ]
         self.tabs = pya.QTabWidget(body)
         layout.addWidget(self.tabs)
         page, col = self._tab("Schematic")
         self.import_button = self._button(page, col, "Import schematic…", sdl.import_netlist)
         self.update_button = self._button(page, col, "Update from schematic…", sdl.update)
-        self.toggles.append(self._toggle(page, col, "Show room outlines", "tools_menu.sdl.sdl_room_outlines"))
-        self.room_list = self._list(page, col, "rooms", self._select_room)
+        self.toggles.append(self._toggle(page, col, "Show room outlines", lambda: sdl.a_rooms))
+        self.room_list = self._list(page, col, "rooms", self._select_schematic_item)
+        self.rtl_controls = pya.QWidget(page)
+        rtl_grid = pya.QGridLayout(self.rtl_controls)
+        self.rtl_buttons = {}
+        for index, (label, name) in enumerate([
+            ("Resize room", "sdl_rtl_resize"), ("RTL settings", "sdl_rtl_settings"),
+            ("Place pins", "sdl_rtl_pins"), ("Check pins", "sdl_rtl_preflight"),
+            ("Harden", "sdl_rtl_harden"), ("Run status", "sdl_rtl_status"),
+        ]):
+            button = pya.QPushButton(label, self.rtl_controls)
+            button.clicked = lambda *_, command=name: self._run_rtl(command)
+            rtl_grid.addWidget(button, index // 2, index % 2)
+            self.rtl_buttons[name] = button
+        col.addWidget(self.rtl_controls)
+        self.rtl_controls.hide()
 
         page, col = self._tab("Route")
         self.route_button = self._button(page, col, "Activate Route", self._activate_route)
         self.route_all_button = self._button(page, col, "Route all flight lines",
-                                             lambda: self._trigger("tools_menu.sdl.route_all"))
-        self.ports_button = self._button(page, col, "Label ports", lambda: self._trigger("tools_menu.sdl.route_ports"))
+                                             lambda: self._trigger(route_actions["route_all"]))
+        self.ports_button = self._button(page, col, "Label ports",
+                                         lambda: self._trigger(route_actions["route_ports"]))
         self.open_list = self._list(page, col, "opens", self._zoom)
 
         page, col = self._tab("Verify")
@@ -83,11 +102,11 @@ class LayoutSidebar:
         column.addWidget(button)
         return button
 
-    def _toggle(self, parent, column, title, action):
+    def _toggle(self, parent, column, title, get_action, needs_link=True):
         checkbox = pya.QCheckBox(title, parent)
-        checkbox.clicked = lambda *_: self._trigger(action)
+        checkbox.clicked = lambda *_: self._trigger(get_action())
         column.addWidget(checkbox)
-        return checkbox, action
+        return checkbox, get_action, needs_link
 
     def _list(self, parent, column, key, callback):
         widget = pya.QListWidget(parent)
@@ -101,10 +120,9 @@ class LayoutSidebar:
         if 0 <= row < len(entries) and self.context == self._key(view, cv):
             callback(view, entries[row][1])
 
-    def _trigger(self, name):
-        menu = self.mw.menu()
-        if menu.is_valid(name):
-            menu.action(name).trigger()
+    def _trigger(self, action):
+        if action is not None:
+            action.trigger()
             self.refresh()
 
     def toggle(self):
@@ -131,11 +149,21 @@ class LayoutSidebar:
         return (id(view), cv.index(), cv.cell.cell_index()) if cv is not None else None
 
     def _replace(self, key, widget, rows):
-        if rows == self.entries.get(key):
+        previous = self.entries.get(key)
+        if rows == previous:
             return
+        previous = previous or ()
+        current = widget.currentRow
+        selected = previous[current] if key == "issues" and 0 <= current < len(previous) else None
         self.entries[key] = rows
-        widget.clear()
-        widget.addItems([title for title, _ in rows])
+        blocked = widget.blockSignals(True)
+        try:
+            widget.clear()
+            widget.addItems([title for title, _ in rows])
+            if selected in rows:
+                widget.setCurrentRow(rows.index(selected))
+        finally:
+            widget.blockSignals(blocked)
 
     def _activate_route(self):
         from route.ui import TOOL
@@ -143,8 +171,38 @@ class LayoutSidebar:
         if view is not None:
             view.switch_mode(TOOL)
 
-    def _select_room(self, view, path):
-        self.sdl.select_room(path)
+    def _select_schematic_item(self, view, path):
+        cv = view.active_cellview()
+        if path in rooms.read(cv.layout(), cv.cell):
+            self.sdl.select_room(path)
+        else:
+            instance = importer.instances_by_name(cv.cell).get(path)
+            if instance is not None:
+                selected = pya.ObjectInstPath()
+                selected.cv_index, selected.top = cv.index(), cv.cell.cell_index()
+                selected.append_path(pya.InstElement(instance))
+                view.object_selection = [selected]
+        self.refresh()
+
+    def _rtl_room(self, view, cv, link):
+        if not link or link["pdk"] != "sky130A" or self.context != self._key(view, cv):
+            return None
+        row, entries = self.room_list.currentRow, self.entries.get("rooms", [])
+        if 0 <= row < len(entries):
+            path = entries[row][1]
+            if link["sidecar"]["instances"].get(path, {}).get("rtl"):
+                return path
+        return None
+
+    def _run_rtl(self, command):
+        view, cv = self._active()
+        if cv is None:
+            return
+        link = self.sdl.session.link(cv.layout(), cv.filename() or None, cv.cell)
+        path = self._rtl_room(view, cv, link)
+        if path is not None:
+            self.sdl.rtl_commands[command](path)
+            self.refresh()
 
     def _check_drc(self):
         from live_verify import ui as drc_ui
@@ -185,20 +243,24 @@ class LayoutSidebar:
                        self.check_button, self.update_button):
             button.setEnabled(link is not None)
         self.import_button.setEnabled(cv is not None)
-        menu = self.mw.menu()
         self.drc_button.setEnabled(key is not None and drc_ui._instance is not None)
-        for checkbox, name in self.toggles:
-            valid = menu.is_valid(name)
-            checked = valid and menu.action(name).is_checked()
-            applicable = cv is not None if name.startswith("tools_menu.live_verify") else link is not None
-            checkbox.setEnabled(valid and (applicable or checked))
+        for checkbox, get_action, needs_link in self.toggles:
+            action = get_action()
+            checked = action is not None and action.is_checked()
+            applicable = link is not None if needs_link else cv is not None
+            checkbox.setEnabled(action is not None and (applicable or checked))
             checkbox.setChecked(checked)
 
         room_rows = []
         if link:
-            room_rows = [("%s (%s)" % (path, room["block"]), path)
-                         for path, room in sorted(rooms.read(cv.layout(), cv.cell).items())]
+            saved_rooms = rooms.read(cv.layout(), cv.cell)
+            items = {path: room["block"] for path, room in saved_rooms.items()}
+            for path, spec in link["sidecar"]["instances"].items():
+                if path not in saved_rooms and path.partition("/")[0] not in saved_rooms:
+                    items[path] = spec["cell"] if spec.get("kind") == "block" else spec.get("model") or spec["cell"]
+            room_rows = [("%s (%s)" % (path, name), path) for path, name in sorted(items.items())]
         self._replace("rooms", self.room_list, room_rows)
+        self.rtl_controls.setVisible(self._rtl_room(view, cv, link) is not None)
 
         connectivity = self.sdl.last if self.sdl.last_context == key and link else None
         opens, connectivity_issues = [], []

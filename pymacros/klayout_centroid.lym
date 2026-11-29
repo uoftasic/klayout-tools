@@ -26,5 +26,9 @@ if _py not in sys.path:
 
 import klayout_centroid
 klayout_centroid.register()
+import pya
+if pya.Application.instance().main_window() is not None:
+    from klayout_centroid import ui
+    ui.install()
 </text>
 </klayout-macro>

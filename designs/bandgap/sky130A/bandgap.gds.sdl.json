@@ -1,0 +1,525 @@
+{
+ "cells": {
+  "bandgap": {
+   "format": "sdl1",
+   "hierarchy": {
+    "xbandgap_core": "bandgap_core",
+    "xota5t": "ota5t"
+   },
+   "instances": {
+    "XCC": {
+     "cell": "sky130_fd_pr__cap_mim_m3_1",
+     "kind": "cap",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__cap_mim_m3_1",
+     "params": {
+      "l": 22.0,
+      "w": 22.0
+     },
+     "terminals": {
+      "M": "VSS",
+      "P": "CTRL"
+     }
+    },
+    "xbandgap_core": {
+     "cell": "bandgap_core",
+     "kind": "block",
+     "library": "",
+     "model": "bandgap_core",
+     "params": {},
+     "terminals": {
+      "BIAS": "BIAS",
+      "CTRL": "CTRL",
+      "V1": "V1",
+      "V2": "V2",
+      "VDD": "VDD",
+      "VREF": "VREF",
+      "VSS": "VSS"
+     }
+    },
+    "xota5t": {
+     "cell": "ota5t",
+     "kind": "block",
+     "library": "",
+     "model": "ota5t",
+     "params": {},
+     "terminals": {
+      "VBIAS": "BIAS",
+      "VDD": "VDD",
+      "VINN": "V1",
+      "VINP": "V2",
+      "VOUT": "CTRL",
+      "VSS": "VSS"
+     }
+    }
+   },
+   "pdk": "sky130A",
+   "ports": [
+    "VDD",
+    "VSS",
+    "VREF"
+   ],
+   "rooms": [],
+   "source": {
+    "netlist_sha256": "e3ee62bdc94fe105f0a978a073afa2e5ccfc3ae630b23ab185cf1e00b6794e63",
+    "path": "bandgap.sch",
+    "sha256": "09137eae9f30cf0e0b3440c14727cffd3625a4591b90aa12b3b3913e6fccb294"
+   },
+   "top": "bandgap"
+  },
+  "bandgap_core": {
+   "format": "sdl1",
+   "instances": {
+    "XMB": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 2.0,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "BIAS",
+      "G": "BIAS",
+      "S": "VSS"
+     }
+    },
+    "XMP1": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 1.0,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "V1",
+      "G": "CTRL",
+      "S": "VDD"
+     }
+    },
+    "XMP2": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 1.0,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "V2",
+      "G": "CTRL",
+      "S": "VDD"
+     }
+    },
+    "XMPR1": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 1.0,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "VREF",
+      "G": "CTRL",
+      "S": "VDD"
+     }
+    },
+    "XMPR2": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 1.0,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "VREF",
+      "G": "CTRL",
+      "S": "VDD"
+     }
+    },
+    "XMS": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 3.0,
+      "nf": 1,
+      "w": 0.42
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "CTRL",
+      "G": "START",
+      "S": "VSS"
+     }
+    },
+    "XMSN": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.5,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "START",
+      "G": "VREF",
+      "S": "VSS"
+     }
+    },
+    "XMSP": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 1.0,
+      "nf": 1,
+      "w": 1.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "START",
+      "G": "VREF",
+      "S": "VDD"
+     }
+    },
+    "XQ1": {
+     "cell": "sky130_fd_pr__pnp_05v5_W0p68L0p68",
+     "kind": "rings",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pnp_05v5_W0p68L0p68",
+     "params": {},
+     "rings": [
+      "E",
+      "B",
+      "C"
+     ],
+     "terminals": {
+      "B": "VSS",
+      "C": "VSS",
+      "E": "V1"
+     }
+    },
+    "XQ2": {
+     "cell": "sky130_fd_pr__pnp_05v5_W3p40L3p40",
+     "kind": "rings",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pnp_05v5_W3p40L3p40",
+     "params": {},
+     "rings": [
+      "E",
+      "B",
+      "C"
+     ],
+     "terminals": {
+      "B": "VSS",
+      "C": "VSS",
+      "E": "E2"
+     }
+    },
+    "XQR": {
+     "cell": "sky130_fd_pr__pnp_05v5_W0p68L0p68",
+     "kind": "rings",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pnp_05v5_W0p68L0p68",
+     "params": {},
+     "rings": [
+      "E",
+      "B",
+      "C"
+     ],
+     "terminals": {
+      "B": "VSS",
+      "C": "VSS",
+      "E": "ER"
+     }
+    },
+    "XRA1": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 1.6
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "PA",
+      "P": "V2"
+     }
+    },
+    "XRA2": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 1.6
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "E2",
+      "P": "PA"
+     }
+    },
+    "XRB1": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 1.6
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "PB1",
+      "P": "VREF"
+     }
+    },
+    "XRB2": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 1.6
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "PB2",
+      "P": "PB1"
+     }
+    },
+    "XRB3": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 1.6
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "PB3",
+      "P": "PB2"
+     }
+    },
+    "XRB4": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 1.6
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "PB4",
+      "P": "PB3"
+     }
+    },
+    "XRB5": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 1.6
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "PB5",
+      "P": "PB4"
+     }
+    },
+    "XRB6": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 1.6
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "ER",
+      "P": "PB5"
+     }
+    },
+    "XRBI1": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 11.84
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "RBI_MID",
+      "P": "VDD"
+     }
+    },
+    "XRBI2": {
+     "cell": "sky130_fd_pr__res_xhigh_po_0p35",
+     "kind": "res",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__res_xhigh_po_0p35",
+     "params": {
+      "l": 11.84
+     },
+     "terminals": {
+      "B": "VSS",
+      "M": "BIAS",
+      "P": "RBI_MID"
+     }
+    }
+   },
+   "pdk": "sky130A",
+   "ports": [
+    "V2",
+    "V1",
+    "BIAS",
+    "CTRL",
+    "VREF",
+    "VDD",
+    "VSS"
+   ],
+   "source": {
+    "netlist_sha256": "651a925b6abea37128db05d95435a77841beb4844ca3e5b06386ad0f017d34f3",
+    "path": "bandgap_core.sch",
+    "sha256": "5b1816e798582a542cfbabd5d2afaf5b0b9b72596c2a283f33746837426a27bb"
+   },
+   "top": "bandgap_core"
+  },
+  "ota5t": {
+   "format": "sdl1",
+   "instances": {
+    "XM1": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.5,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "N1",
+      "G": "VINP",
+      "S": "TAIL"
+     }
+    },
+    "XM2": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.5,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "VOUT",
+      "G": "VINN",
+      "S": "TAIL"
+     }
+    },
+    "XM3": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 1.0,
+      "nf": 2,
+      "w": 1.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "N1",
+      "G": "N1",
+      "S": "VDD"
+     }
+    },
+    "XM4": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 1.0,
+      "nf": 2,
+      "w": 1.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "VOUT",
+      "G": "N1",
+      "S": "VDD"
+     }
+    },
+    "XM5": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 2.0,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "TAIL",
+      "G": "VBIAS",
+      "S": "VSS"
+     }
+    }
+   },
+   "pdk": "sky130A",
+   "ports": [
+    "VINP",
+    "VINN",
+    "VBIAS",
+    "VOUT",
+    "VDD",
+    "VSS"
+   ],
+   "source": {
+    "netlist_sha256": "9ce61e73ef8a48bcc5e632a63f043f524dddff7dc24a2cbb5a324e1f099c0504",
+    "path": "ota5t.sch",
+    "sha256": "4b0ec3494ca3927e56fa718156f680dbc024c9a177431c4c0b00aac3ea5dcfad"
+   },
+   "top": "ota5t"
+  }
+ },
+ "format": "sdl2"
+}

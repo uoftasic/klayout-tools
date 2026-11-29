@@ -27,6 +27,8 @@ gf180mcuD (`gf180mcu.drc`, decks=all,-density, variant D).
 The Layout sidebar's **Verify** tab shows when the deck is queued, running, or running in a fresh
 process. If the deck is unavailable, its process fails, or its report is missing or unreadable,
 Verify shows the reason alongside the available results.
+The last completed deck results remain available during a refresh. When refreshed results still
+contain the selected violation, the sidebar keeps it selected without changing the viewport.
 
 ![live DRC catching a 0.08 um met1 gap](img/live_drc.png)
 

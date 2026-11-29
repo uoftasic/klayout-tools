@@ -1,7 +1,7 @@
 # Reference designs
 
-The circuits every phase is checked on (roadmap §1i). Each design has a schematic, an LVS netlist and a
-testbench per PDK:
+The circuits every phase is checked on (roadmap §1i). The generated analog designs have a schematic, an LVS
+netlist and a testbench per PDK:
 
 ```
 designs/<design>/<pdk>/<design>.sch       xschem schematic (written by build.py)
@@ -9,8 +9,8 @@ designs/<design>/<pdk>/<design>.spice     LVS netlist, as xschem writes it (lvs_
 designs/<design>/<pdk>/tb_<design>.spice  ngspice testbench (paths assume PDK_ROOT=/foss/pdks)
 ```
 
-`python3 designs/build.py --netlist` rewrites the schematics and netlists from the device lists in `build.py`
-(every pin tied to its net by a label, no wires). Edit the list there, not the `.sch`.
+`python3 designs/build.py --netlist` rewrites the generated analog schematics and netlists from the device lists
+in `build.py` (every pin tied to its net by a label, no wires). Edit those lists to change the generated circuits.
 
 | Design | sky130A (tt, 1.8 V, 1 pF) | gf180mcuD (typical, 3.3 V, 1 pF) |
 |---|---|---|
@@ -87,5 +87,51 @@ the sky130A OTA also when wired click by click as a person would (`tests/route/t
 **From the `.sch`.** Each design's `.sch` imports directly (Tools > Schematic-driven layout > Import schematic...,
 xschem netlists it in batch) to the same devices and nets as its `.spice` (`tests/sdl/test_xschem.py`).
 
-Next: the two-stage Miller OTA (drawn hierarchically, as an input-stage and an output-stage block, and laid out
-with the Route tool), bandgap, 6-bit capacitor DAC and mixed-signal top.
+**RTL box (sky130A).** This example uses a registered 15-to-4 thermometer encoder to demonstrate importing an
+xschem RTL instance, placing its pins and hardening it in KLayout. Import the [schematic](rtl_box/sky130A/rtl_box.sch)
+or its [SDL netlist](rtl_box/sky130A/rtl_box.spice). Keep the [symbol](rtl_box/sky130A/thermometer.sym) and
+[Verilog source](rtl_box/sky130A/thermometer.v) beside the schematic. For the default room size, place
+`thermometer_in[14:0],clk` on the left edge starting 16.66 µm above the bottom at a pitch of 3 tracks.
+Place `code[3:0]` on the top edge starting 28.75 µm from the left at a pitch of 4 tracks. Harden with a
+20 ns clock and 2 ns input and output delays. To try batch repair, drag the top edge up by 2 µm and choose
+**Check RTL pins… → Move pins to resized top edge (4)**. [RTL box workflow](../docs/DIGITAL_BOX_PLAN.md#in-klayout-today)
+
+**Two-stage Miller OTA (sky130A).** Open the [top schematic](ota_miller/sky130A/ota_miller.sch) or the
+[routed layout](ota_miller/sky130A/ota_miller.gds). SDL keeps the input and common-source output stages as
+separate cells. Route connects both stages and the 30 × 30 µm MIM compensation capacitor. The top and both
+stages have clean SDL connectivity. The whole layout passes Magic and KLayout DRC and hierarchical LVS
+in netgen and KLayout. The [ngspice testbench](ota_miller/sky130A/tb_ota_miller.spice) measures 73.9 dB
+DC gain, 8.51 MHz unity-gain bandwidth, and 66.1° phase margin at TT, 1.8 V and a 1 pF load before extraction.
+
+**Bandgap reference (sky130A).** The [top schematic](bandgap/sky130A/bandgap.sch) keeps the 5T amplifier and
+the bandgap core as separate layout cells. The core uses vertical PNPs, a 2:1 PMOS output mirror and two
+common-centroid strings of identical precision poly resistors in a 6:2 ratio. A startup circuit pulls on the
+mirror gate until the output rises. A top-level MIM capacitor compensates the loop.
+
+The [routed layout](bandgap/sky130A/bandgap.gds) passes full-layout Magic and KLayout DRC and hierarchical LVS
+in netgen and KLayout. The resistor strings share a guard ring and implant fill.
+
+The [ngspice testbench](bandgap/sky130A/tb_bandgap.spice) gives 1.192 V at 25 °C, with a 5.9 mV peak-to-peak
+span from −40 to 125 °C at TT and 1.8 V. It reaches the same operating point after a 10 µs supply ramp into
+a 1 pF load. These are schematic simulations.
+
+**Mixed-signal integration example (sky130A).** The [schematic](rtl_box/sky130A/mixed_top.sch) feeds the
+encoder's least significant input from a two-transistor CMOS input stage. The [routed layout](rtl_box/sky130A/mixed_top.gds)
+uses separate analog and digital supplies and a common ground. The digital supply lands on a top-level
+met4 extension of a generated macro strap. The whole layout passes Magic and KLayout DRC, and both LVS
+engines match the top using the encoder's 22 named signal and supply pins. LibreLane signs off the encoder
+internals during hardening.
+
+From the repository root, regenerate and check these examples with the sky130A toolchain.
+
+```sh
+python3 designs/ota_miller/layout.py /tmp/ota_miller.gds
+python3 designs/bandgap/layout.py /tmp/bandgap.gds
+python3 designs/rtl_box/mixed_top.py /tmp/mixed_top.gds
+(cd designs/ota_miller/sky130A && ngspice -b tb_ota_miller.spice)
+(cd designs/bandgap/sky130A && ngspice -b tb_bandgap.spice)
+python3 -m unittest tests.designs.test_hierarchical_signoff
+```
+
+The signoff suite checks the bundled layouts. The next reference designs are the 6-bit capacitor DAC and the
+power stage with its digital controller.

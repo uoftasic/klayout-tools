@@ -1,0 +1,142 @@
+{
+ "format": "sdl1",
+ "instances": {
+  "XMN": {
+   "cell": "sky130_fd_pr__nfet_01v8",
+   "kind": "mos",
+   "library": "sky130_magic",
+   "model": "sky130_fd_pr__nfet_01v8",
+   "params": {
+    "l": 0.3,
+    "nf": 1,
+    "w": 1.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "BIT0",
+    "G": "AIN",
+    "S": "VSS"
+   }
+  },
+  "XMP": {
+   "cell": "sky130_fd_pr__pfet_01v8",
+   "kind": "mos",
+   "library": "sky130_magic",
+   "model": "sky130_fd_pr__pfet_01v8",
+   "params": {
+    "l": 0.3,
+    "nf": 1,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "AVDD",
+    "D": "BIT0",
+    "G": "AIN",
+    "S": "AVDD"
+   }
+  },
+  "x1": {
+   "cell": "thermometer$rtl",
+   "kind": "block",
+   "library": "",
+   "model": "thermometer",
+   "params": {},
+   "rtl": {
+    "directions": {
+     "clk": "INPUT",
+     "code[0]": "OUTPUT",
+     "code[1]": "OUTPUT",
+     "code[2]": "OUTPUT",
+     "code[3]": "OUTPUT",
+     "thermometer_in[0]": "INPUT",
+     "thermometer_in[10]": "INPUT",
+     "thermometer_in[11]": "INPUT",
+     "thermometer_in[12]": "INPUT",
+     "thermometer_in[13]": "INPUT",
+     "thermometer_in[14]": "INPUT",
+     "thermometer_in[1]": "INPUT",
+     "thermometer_in[2]": "INPUT",
+     "thermometer_in[3]": "INPUT",
+     "thermometer_in[4]": "INPUT",
+     "thermometer_in[5]": "INPUT",
+     "thermometer_in[6]": "INPUT",
+     "thermometer_in[7]": "INPUT",
+     "thermometer_in[8]": "INPUT",
+     "thermometer_in[9]": "INPUT"
+    },
+    "settings": {
+     "clock": "clk",
+     "extra": {
+      "CLOCK_WIRE_RC_LAYERS": [
+       "met4"
+      ],
+      "RT_MAX_LAYER": "met4"
+     },
+     "input_delay": 2,
+     "output_delay": 2,
+     "period": 20
+    },
+    "source": "thermometer.v"
+   },
+   "terminals": {
+    "VGND": "VSS",
+    "VPWR": "DVDD",
+    "clk": "CLK",
+    "code[0]": "OUT[0]",
+    "code[1]": "OUT[1]",
+    "code[2]": "OUT[2]",
+    "code[3]": "OUT[3]",
+    "thermometer_in[0]": "BIT0",
+    "thermometer_in[10]": "IN[10]",
+    "thermometer_in[11]": "IN[11]",
+    "thermometer_in[12]": "IN[12]",
+    "thermometer_in[13]": "IN[13]",
+    "thermometer_in[14]": "IN[14]",
+    "thermometer_in[1]": "IN[1]",
+    "thermometer_in[2]": "IN[2]",
+    "thermometer_in[3]": "IN[3]",
+    "thermometer_in[4]": "IN[4]",
+    "thermometer_in[5]": "IN[5]",
+    "thermometer_in[6]": "IN[6]",
+    "thermometer_in[7]": "IN[7]",
+    "thermometer_in[8]": "IN[8]",
+    "thermometer_in[9]": "IN[9]"
+   }
+  }
+ },
+ "pdk": "sky130A",
+ "ports": [
+  "AIN",
+  "CLK",
+  "IN[14]",
+  "IN[13]",
+  "IN[12]",
+  "IN[11]",
+  "IN[10]",
+  "IN[9]",
+  "IN[8]",
+  "IN[7]",
+  "IN[6]",
+  "IN[5]",
+  "IN[4]",
+  "IN[3]",
+  "IN[2]",
+  "IN[1]",
+  "OUT[3]",
+  "OUT[2]",
+  "OUT[1]",
+  "OUT[0]",
+  "AVDD",
+  "DVDD",
+  "VSS"
+ ],
+ "rooms": [
+  "x1"
+ ],
+ "source": {
+  "netlist_sha256": "ed92133e898d6303b6cf0ed162fcc228b8af1508fb07871c2a7be1bf0499fee2",
+  "path": "mixed_top.sch",
+  "sha256": "56eb9fd35c34425ab45130ac28a6dcb18e5742201a259df05c5099185894e8b3"
+ },
+ "top": "mixed_top"
+}

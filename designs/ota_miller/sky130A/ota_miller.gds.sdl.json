@@ -1,0 +1,231 @@
+{
+ "cells": {
+  "miller_input": {
+   "format": "sdl1",
+   "instances": {
+    "XM1": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.5,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "N1",
+      "G": "VINN",
+      "S": "TAIL"
+     }
+    },
+    "XM2": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.5,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "VX",
+      "G": "VINP",
+      "S": "TAIL"
+     }
+    },
+    "XM3": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 1.0,
+      "nf": 2,
+      "w": 1.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "N1",
+      "G": "N1",
+      "S": "VDD"
+     }
+    },
+    "XM4": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 1.0,
+      "nf": 2,
+      "w": 1.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "VX",
+      "G": "N1",
+      "S": "VDD"
+     }
+    },
+    "XM5": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 2.0,
+      "nf": 2,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "TAIL",
+      "G": "VBIAS",
+      "S": "VSS"
+     }
+    }
+   },
+   "pdk": "sky130A",
+   "ports": [
+    "VINP",
+    "VINN",
+    "VBIAS",
+    "VX",
+    "VDD",
+    "VSS"
+   ],
+   "source": {
+    "netlist_sha256": "a2dbc67f7cb4e904ff16987d80137262bd44b7838e36ca519ccb5105cdb1ebe5",
+    "path": "miller_input.sch",
+    "sha256": "4e6122f47a11b82fb7529e5ae153e7b81b94a0ae356949f0013bd6ad26c710dd"
+   },
+   "top": "miller_input"
+  },
+  "miller_output": {
+   "format": "sdl1",
+   "instances": {
+    "XM6": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 0.5,
+      "nf": 4,
+      "w": 3.0
+     },
+     "terminals": {
+      "B": "VDD",
+      "D": "VOUT",
+      "G": "VX",
+      "S": "VDD"
+     }
+    },
+    "XM7": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 2.0,
+      "nf": 2,
+      "w": 6.0
+     },
+     "terminals": {
+      "B": "VSS",
+      "D": "VOUT",
+      "G": "VBIAS",
+      "S": "VSS"
+     }
+    }
+   },
+   "pdk": "sky130A",
+   "ports": [
+    "VX",
+    "VBIAS",
+    "VOUT",
+    "VDD",
+    "VSS"
+   ],
+   "source": {
+    "netlist_sha256": "d7fe27be64a19b03b64c3d0297e54306e925b790a416dd099f158b30ded0ee10",
+    "path": "miller_output.sch",
+    "sha256": "0193c27fa8da01ad7c69f0dc25f8908c5bb58d46e7a5d8ba07662d531e9be001"
+   },
+   "top": "miller_output"
+  },
+  "ota_miller": {
+   "format": "sdl1",
+   "hierarchy": {
+    "xinput": "miller_input",
+    "xoutput": "miller_output"
+   },
+   "instances": {
+    "XCC": {
+     "cell": "sky130_fd_pr__cap_mim_m3_1",
+     "kind": "cap",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__cap_mim_m3_1",
+     "params": {
+      "l": 30.0,
+      "w": 30.0
+     },
+     "terminals": {
+      "M": "VOUT",
+      "P": "VX"
+     }
+    },
+    "xinput": {
+     "cell": "miller_input",
+     "kind": "block",
+     "library": "",
+     "model": "miller_input",
+     "params": {},
+     "terminals": {
+      "VBIAS": "VBIAS",
+      "VDD": "VDD",
+      "VINN": "VINN",
+      "VINP": "VINP",
+      "VSS": "VSS",
+      "VX": "VX"
+     }
+    },
+    "xoutput": {
+     "cell": "miller_output",
+     "kind": "block",
+     "library": "",
+     "model": "miller_output",
+     "params": {},
+     "terminals": {
+      "VBIAS": "VBIAS",
+      "VDD": "VDD",
+      "VOUT": "VOUT",
+      "VSS": "VSS",
+      "VX": "VX"
+     }
+    }
+   },
+   "pdk": "sky130A",
+   "ports": [
+    "VINP",
+    "VINN",
+    "VBIAS",
+    "VOUT",
+    "VDD",
+    "VSS"
+   ],
+   "rooms": [],
+   "source": {
+    "netlist_sha256": "0956e478aadd51f83130c0c3f2bacf4f143ee8f9e827ebef0fbf4986af091e7a",
+    "path": "ota_miller.sch",
+    "sha256": "a4ea450b1be5bbd685836785e1127c30334bb6e7637b254708e9624656cab915"
+   },
+   "top": "ota_miller"
+  }
+ },
+ "format": "sdl2"
+}

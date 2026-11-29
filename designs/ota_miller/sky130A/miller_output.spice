@@ -1,0 +1,6 @@
+** sch_path: miller_output.sch
+.subckt miller_output VX VBIAS VOUT VDD VSS
+*.PININFO VX:I VBIAS:I VOUT:O VDD:B VSS:B
+XM6 VOUT VX VDD VDD sky130_fd_pr__pfet_01v8 L=0.5 W=12 nf=4
+XM7 VOUT VBIAS VSS VSS sky130_fd_pr__nfet_01v8 L=2 W=12 nf=2
+.ends

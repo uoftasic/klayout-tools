@@ -1,0 +1,9 @@
+** sch_path: ota5t.sch
+.subckt ota5t VINP VINN VBIAS VOUT VDD VSS
+*.PININFO VINP:I VINN:I VBIAS:I VOUT:O VDD:B VSS:B
+XM1 N1 VINP TAIL VSS sky130_fd_pr__nfet_01v8 L=0.5 W=4 nf=2
+XM2 VOUT VINN TAIL VSS sky130_fd_pr__nfet_01v8 L=0.5 W=4 nf=2
+XM3 N1 N1 VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=2 nf=2
+XM4 VOUT N1 VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=2 nf=2
+XM5 TAIL VBIAS VSS VSS sky130_fd_pr__nfet_01v8 L=2 W=4 nf=2
+.ends

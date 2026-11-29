@@ -151,6 +151,27 @@ class TestPlacement(unittest.TestCase):
         out = decl.coerce_parameters(db.Layout(), vals)
         self.assertEqual(out[names.index("grid")], "AB / BA")
         self.assertIn("centroid OK", out[names.index("info")])
+        vals[names.index("variation")] = "area=1 avt=3"
+        estimate = decl.coerce_parameters(db.Layout(), vals)
+        self.assertIn("ΔVth (mV) = 2.121", estimate[names.index("variation_info")])
+        self.assertEqual(estimate[names.index("grid")], out[names.index("grid")])
+        self.assertEqual(estimate[names.index("info")], out[names.index("info")])
+        vals[names.index("variation")] = "area=0 avt=3"
+        invalid = decl.coerce_parameters(db.Layout(), vals)
+        self.assertIn("positive", invalid[names.index("variation_info")])
+        self.assertEqual(invalid[names.index("grid")], out[names.index("grid")])
+        vals[names.index("unit_params")] = "area=1 avt=3"
+        wrong_field = decl.coerce_parameters(db.Layout(), vals)
+        self.assertIn("Enter area under Mismatch inputs", wrong_field[names.index("info")])
+
+    def test_placing_with_variation_inputs(self):
+        baseline = {"devices": "A:4,B:4", "dummies": "ring", "rows": 2, "cols": 4}
+        ly, _, original = make("T", baseline)
+        expected = [str(inst.dbbox()) for inst in original.each_inst()]
+        for variation in (None, "area=1 avt=3 abeta=1", "area=0 avt=3"):
+            with self.subTest(variation=variation):
+                ly, _, placed = make("T", dict(baseline, variation=variation))
+                self.assertEqual([str(inst.dbbox()) for inst in placed.each_inst()], expected)
 
 
 @needs_magic

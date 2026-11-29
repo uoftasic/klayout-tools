@@ -159,10 +159,12 @@ class Session:
         from . import rooms
         ln = self._need(layout, path, cell)
         sc, pdk = ln["sidecar"], ln["pdk"]
+        if "rtl" in sc["instances"].get(room, {}):
+            raise ValueError("Use Harden RTL Block for this room")
         block = rooms.read(layout, cell)[room]["block"]
         source = self.schematic(layout, path, cell)
         circuit, spice = importer._read(source, pdk, block, self.work_dir(ln.get("layout") or path))
-        want, unmapped = importer.plan(circuit, pdk)
+        want, unmapped = importer.plan(circuit, pdk, source=source)
         if unmapped:
             raise ValueError("block %s: devices not mapped: %s" % (block, ", ".join(unmapped)))
         block_sc = importer.sidecar(circuit, want, pdk, source, None, spice)
@@ -224,6 +226,10 @@ def report_text(rep):
             "%s: %s" % (c, ", ".join(p)) for c, p in sorted(rep["unlabelled"].items())))
     if rep.get("block_ports_changed"):
         lines.append("blocks whose ports changed: " + ", ".join(rep["block_ports_changed"]))
+    for path, (added, removed, redirected) in rep.get("rtl_ports_changed", {}).items():
+        lines.append("RTL ports changed for %s (added: %s, removed: %s, direction changed: %s)" %
+                     (path, ", ".join(added) or "none", ", ".join(removed) or "none",
+                      ", ".join(redirected) or "none"))
     if rep.get("unmapped"):
         lines.append("not placed (no device map entry): " + ", ".join(rep["unmapped"]))
     return "\n".join(lines) or "nothing changed"

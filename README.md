@@ -12,7 +12,8 @@ fork (history kept); that fork is deprecated.
 ## In KLayout
 
 **Tools > Layout sidebar** opens a dock with **Schematic**, **Route**, and **Verify** tabs. Use it to select rooms,
-jump to open connections or DRC markers, and toggle live checks while you work.
+placed blocks, and individual devices, jump to open connections or DRC markers, and toggle live checks.
+Select an RTL room in the **Schematic** tab to resize it, edit settings, place or check pins, harden it, or open run status.
 
 **Tools > Schematic-driven layout** ([sdl.md](docs/sdl.md), [route.md](docs/route.md))
 
@@ -24,6 +25,8 @@ jump to open connections or DRC markers, and toggle live checks while you work.
 | Update from schematic (ECO)... | The changed schematic re-imported onto the placed and routed layout: placement and routing stay, the report lists added, removed, changed and renamed devices and nets |
 | **Route** tool (toolbar) | Wire by hand, Altium-style: click on metal, the wire follows the cursor with one bend (around obstacles where it must), click for corners, `1` `2` `3` to change metal (vias added), click on the net's other metal to finish. Ctrl+click a flight line to have the router draw it, Shift+click for its whole net. Every wire is legal by construction against the rule table |
 | Select room, Copy room..., Make block from room | Rooms (one per block instance of a hierarchical schematic, after PCB tools' rooms): select a room with its devices and wires to move it as one; repeat one room's placement and wiring onto the other instances of its block, as is or mirrored; turn a laid-out room into a block cell placed for every instance. A block that has its own cell (imported from its own schematic) is placed as that cell at import, and LVS compares block by block |
+| RTL blocks → Resize RTL room..., RTL block settings..., Estimate RTL fit and preview PDN... | On sky130A, drag the room to size, choose a standard-cell library and timing, and preview core utilization and power geometry before placing pins. [RTL workflow](docs/DIGITAL_BOX_PLAN.md#in-klayout-today) |
+| RTL blocks → Place RTL pins..., Check RTL pins..., Harden RTL block... | Place ports or ordered groups on tracks. Use the pin check to move the pins on a resized edge together. **RTL hardening status** shows the background run. Verified GDS replaces the block at the room origin. [RTL workflow](docs/DIGITAL_BOX_PLAN.md#in-klayout-today) |
 | Route all flight lines (Ctrl+Alt+R), Label ports, Grow small metal | Everything the router can do at once; port labels and pins for LVS; pads no wire landed on grown to the minimum area |
 
 **Tools > Live verify** ([live_verify.md](docs/live_verify.md)): width and space in-process as you draw, then the
@@ -54,8 +57,9 @@ or [gf180mcuD](designs/hier_inv/gf180mcuD/top.sch). Each top schematic uses the 
 
 Reference designs built this way, each DRC-clean and LVS-matched in both engines ([designs/](designs/README.md)):
 the 5T OTA (sky130A, gf180mcuD), an LDO with a PWR_FINGER pass device and a poly divider (sky130A), and a buck
-power stage with PWR_FINGER switches and tapered drivers (sky130A). All of them also route from their placements
-by the router alone (`tests/route`).
+power stage with PWR_FINGER switches and tapered drivers (sky130A). The sky130A Miller OTA and bandgap
+demonstrate hierarchical analog signoff. The sky130A CMOS input stage and RTL encoder demonstrate top-level mixed-signal
+signoff.
 
 ## What is here
 
@@ -108,9 +112,11 @@ klayout-magic-pcells and loads the few test helpers borrowed from it.
 | Document | Contents |
 |---|---|
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Status, feature list (with Virtuoso analogues), survey of existing KLayout projects, remaining phases |
+| [docs/MENU_REORGANIZATION_PLAN.md](docs/MENU_REORGANIZATION_PLAN.md) | Current menu inventory, workflow groups, and the first RTL submenu change |
 | [docs/SDL_HIERARCHY_PLAN.md](docs/SDL_HIERARCHY_PLAN.md) | xschem `.sch` import, hierarchy, rooms and repeated layout, laid-out blocks kept as cells (all done) |
 | [docs/PLACEMENT_PLAN.md](docs/PLACEMENT_PLAN.md) | Initial placement on import: parking (today), from the schematic, or by connectivity (springs and annealing); plan only |
-| [docs/DIGITAL_BOX_PLAN.md](docs/DIGITAL_BOX_PLAN.md) | Digital boxes: draw a box and its pins in the analog layout, LibreLane fills it from Verilog; plan only |
+| [docs/DIGITAL_BOX_PLAN.md](docs/DIGITAL_BOX_PLAN.md) | Digital boxes: the sky130A workflow in KLayout, a headless LibreLane experiment, and the mixed-signal integration plan |
+| [docs/RTL_BOX_UI_PLAN.md](docs/RTL_BOX_UI_PLAN.md) | RTL room editing, pin repair, sizing and PDN previews, with verification status and follow-up work |
 | [docs/HW_FET_SPEC.md](docs/HW_FET_SPEC.md) | The hybrid-waffle FET spec, plus next steps |
 | [docs/COMMON_CENTROID_PREP.md](docs/COMMON_CENTROID_PREP.md) | Common-centroid design notes and literature review, plus next steps |
 | [designs/](designs/README.md) | Reference designs: 5T OTA, LDO, buck stage; xschem schematics, netlists, testbenches, routed layouts |

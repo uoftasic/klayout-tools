@@ -96,11 +96,11 @@ class LiveDRC:
     def _key(view, cv):
         return (id(view), cv.index(), cv.cell.cell_index())
 
-    def _check_fast(self, view, cv, window, changed=False, scope=None):
+    def _check_fast(self, view, cv, window, scope=None):
         job = engine.prepare(cv.layout(), cv.cell, window, pdk.current(cv.technology), tiers=(0,))
         res = engine.finish(job)
-        if changed and 1 in self.known.get(self._key(view, cv), {}):
-            res[1] = []
+        # Replace only the quick-check tier. The last deck report remains
+        # available until a successful replacement covers the same area.
         self._publish(view, cv, window, res, scope=scope)
 
     def run(self, view, cv, window, show_browser=False, scope=None):
@@ -402,7 +402,7 @@ class LiveDRC:
             if self.job and self.job["key"] == cell_key and self.job["cbox"].touches(ch):
                 self.job["stale"] = True
                 self._queue_dirty(self.job["window"], self.job["scope"])
-            self._check_fast(v, cv, window, changed=True, scope=scope)
+            self._check_fast(v, cv, window, scope=scope)
             return
         if self.dirty is not None:
             window, scope = self.dirty, self.dirty_scope

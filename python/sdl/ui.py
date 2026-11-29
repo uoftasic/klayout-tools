@@ -34,6 +34,7 @@ from . import check as chk, rooms
 from . import session as sess
 
 MENU = "tools_menu.sdl"
+RTL_MENU = MENU + ".rtl_blocks"
 RDB_NAME = "SDL connectivity"
 TICK_MS = 150
 MAX_LIVE_UM = 2000.0          # larger cells also get a hierarchy size check
@@ -85,6 +86,9 @@ class SdlUI:
 
     # -- menu -------------------------------------------------------------------------------------------
     def install(self):
+        from .rtl_ui import RtlUI
+
+        self.rtl = RtlUI(self)
         menu = self.mw.menu()
         if not menu.is_valid(MENU):
             menu.insert_menu("tools_menu.end", "sdl", "Schematic-driven layout")
@@ -98,6 +102,19 @@ class SdlUI:
                  ("sdl_room_select", "Select room", None, lambda: self.select_room()),
                  ("sdl_room_copy", "Copy room...", None, lambda: self.copy_room()),
                  ("sdl_room_block", "Make block from room", None, lambda: self.make_block())]
+        rtl_items = [("sdl_rtl_resize", "Resize RTL room...", self.rtl.resize_room),
+                     ("sdl_rtl_settings", "RTL block settings...", self.rtl.configure),
+                     ("sdl_rtl_estimate", "Estimate RTL fit and preview PDN...", self.rtl.estimate),
+                     ("sdl_rtl_preview_pdn", "Preview generated RTL PDN...", self.rtl.generated_pdn),
+                     ("sdl_rtl_suggest", "Suggest RTL size...", self.rtl.suggest),
+                     ("sdl_rtl_search", "Find verified RTL size...", self.rtl.search_size),
+                     ("sdl_rtl_apply_size", "Apply RTL size suggestion...", self.rtl.apply_suggestion),
+                     ("sdl_rtl_pins", "Place RTL pins...", self.rtl.place),
+                     ("sdl_rtl_preflight", "Check RTL pins...", self.rtl.pin_preflight),
+                     ("sdl_rtl_harden", "Harden RTL block...", self.rtl.harden),
+                     ("sdl_rtl_status", "RTL hardening status", lambda path=None: self.rtl.status())]
+        self.rtl_commands = {name: cb for name, _, cb in rtl_items}
+        items.extend((name, title, None, cb) for name, title, cb in rtl_items)
         for name, title, shortcut, cb in items:
             a = pya.Action()
             a.title = title
@@ -110,7 +127,10 @@ class SdlUI:
                 a.checkable = True
                 self.a_rooms = a
             a.on_triggered = cb
-            menu.insert_item(MENU + ".end", name, a)
+            parent = RTL_MENU if name in self.rtl_commands else MENU
+            if parent == RTL_MENU and not menu.is_valid(RTL_MENU):
+                menu.insert_menu(MENU + ".end", "rtl_blocks", "RTL blocks")
+            menu.insert_item(parent + ".end", name, a)
             self._actions.append(a)
 
     # -- helpers ----------------------------------------------------------------------------------------
@@ -214,7 +234,7 @@ class SdlUI:
             if sel.is_cell_inst():
                 name = importer.instance_name(sel.inst())
                 for path in have:
-                    if name and name.startswith(path + "/"):
+                    if name and (name == path or name.startswith(path + "/")):
                         return path
             elif sel.shape and sel.shape.is_valid():
                 for path, r in have.items():
@@ -254,7 +274,10 @@ class SdlUI:
         annotation_layer = ly.find_layer(*rooms.ROOM_LAYER)
         sel.extend(shape_path(annotation_layer, room[key]) for key in ("shape", "text"))
         insts = importer.instances_by_name(cell)
-        for n in rooms.members(sc, path):
+        members = rooms.members(sc, path)
+        if "rtl" in sc["instances"].get(path, {}):
+            members.append(path)
+        for n in members:
             if n in insts:
                 p = pya.ObjectInstPath()
                 p.cv_index, p.top = cv.index(), cell.cell_index()
@@ -283,7 +306,12 @@ class SdlUI:
         src = src or self._room_of_selection(v, cv) or self._ask_room(have, "Copy room: from")
         if not src or src not in have:
             return None
-        same = sorted(p for p, r in have.items() if r["block"] == have[src]["block"] and p != src)
+        if "rtl" in ln["sidecar"]["instances"].get(src, {}):
+            self.mw.message("Use Place RTL pins to edit this room's edge pins.", 5000)
+            return None
+        specs = ln["sidecar"]["instances"]
+        same = sorted(p for p, r in have.items()
+                      if r["block"] == have[src]["block"] and p != src and "rtl" not in specs.get(p, {}))
         if not same:
             self.mw.message("SDL: no other room of block %s" % have[src]["block"], 5000)
             return None

@@ -130,7 +130,7 @@ Every generated array must pass the centroid check in pure Python before any geo
 - [ ] Golden patterns: compare against textbook ABBA/BAAB and the AB/BA quad
 - [ ] KLayout DRC (sky130 deck) on the placed array, with and without the dummy ring
 - [ ] Magic extraction + Netgen LVS on a routed 2-device diff pair
-- [ ] Gradient sanity check: apply a synthetic linear + quadratic Vth gradient across the grid and compute the mismatch for each pattern
+- [x] Gradient sanity check: apply synthetic linear and quadratic gradients across the grid and compare device means
 
 ## Milestones and open questions
 
@@ -186,8 +186,8 @@ Option 2 keeps Magic's geometry guarantee; try it first. Flag patterns where two
 
 ### Better reports
 
-- **Mismatch estimate:** from the PDK's Pelgrom coefficients (where published), report σ(ΔVth) and σ(Δβ/β) for each
-  device pair, and the resistor/capacitor ratio σ for passive arrays.
+- **Mismatch estimate:** the CC_ARRAY form and CLI accept effective unit area and device-specific pair
+  coefficients. They report σ(ΔVth), σ(Δβ/β), or passive ratio σ per pair. [Inputs and model](centroid.md#local-process-mismatch)
 - **Gradient residuals:** the synthetic linear + quadratic gradient test, reported per pattern, so the user sees what
   the common centroid does *not* cancel.
 - **Routing balance:** via count and wire length per device after routing (from the router), next to dispersion.

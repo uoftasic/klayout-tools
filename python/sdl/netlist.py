@@ -156,7 +156,7 @@ def flatten(circuits, top, globals_=(), keep=None):
             return n if n.lower() in glob or not prefix else prefix + n
 
         for d in c.devices:
-            block = by.get(d.model.lower()) if d.name[:1].upper() == "X" else None
+            block = by.get(d.model.lower()) if d.name[:1].upper() == "X" and "verilog" not in d.params else None
             if block is None:
                 params = {k: subst(v, scope) for k, v in d.params.items()}
                 out.devices.append(Device(prefix + d.name, d.model, [net(n) for n in d.nodes], params))
@@ -271,7 +271,8 @@ def read(text, top=None, flat=True, keep=None):
 
 def roots(circuits):
     """The subcircuits no other one instantiates, in file order; all of them if every one is instantiated."""
-    used = {d.model.lower() for c in circuits for d in c.devices if d.name[:1].upper() == "X"}
+    used = {d.model.lower() for c in circuits for d in c.devices
+            if d.name[:1].upper() == "X" and "verilog" not in d.params}
     return [c for c in circuits if c.name.lower() not in used] or list(circuits)
 
 

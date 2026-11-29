@@ -1,0 +1,25 @@
+** sch_path: bandgap_core.sch
+.subckt bandgap_core V2 V1 BIAS CTRL VREF VDD VSS
+*.PININFO V2:O V1:O BIAS:O CTRL:I VREF:O VDD:B VSS:B
+XMP1 V1 CTRL VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=4 nf=2
+XMP2 V2 CTRL VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=4 nf=2
+XMPR1 VREF CTRL VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=4 nf=2
+XMPR2 VREF CTRL VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=4 nf=2
+XRBI1 RBI_MID VDD VSS sky130_fd_pr__res_xhigh_po_0p35 L=11.84 mult=1
+XRBI2 BIAS RBI_MID VSS sky130_fd_pr__res_xhigh_po_0p35 L=11.84 mult=1
+XMB BIAS BIAS VSS VSS sky130_fd_pr__nfet_01v8 L=2 W=4 nf=2
+XMSP START VREF VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=1 nf=1
+XMSN START VREF VSS VSS sky130_fd_pr__nfet_01v8 L=0.5 W=4 nf=2
+XMS CTRL START VSS VSS sky130_fd_pr__nfet_01v8 L=3 W=0.42 nf=1
+XRA1 PA V2 VSS sky130_fd_pr__res_xhigh_po_0p35 L=1.6 mult=1
+XRA2 E2 PA VSS sky130_fd_pr__res_xhigh_po_0p35 L=1.6 mult=1
+XRB1 PB1 VREF VSS sky130_fd_pr__res_xhigh_po_0p35 L=1.6 mult=1
+XRB2 PB2 PB1 VSS sky130_fd_pr__res_xhigh_po_0p35 L=1.6 mult=1
+XRB3 PB3 PB2 VSS sky130_fd_pr__res_xhigh_po_0p35 L=1.6 mult=1
+XRB4 PB4 PB3 VSS sky130_fd_pr__res_xhigh_po_0p35 L=1.6 mult=1
+XRB5 PB5 PB4 VSS sky130_fd_pr__res_xhigh_po_0p35 L=1.6 mult=1
+XRB6 ER PB5 VSS sky130_fd_pr__res_xhigh_po_0p35 L=1.6 mult=1
+XQ1 VSS VSS V1 sky130_fd_pr__pnp_05v5_W0p68L0p68
+XQ2 VSS VSS E2 sky130_fd_pr__pnp_05v5_W3p40L3p40
+XQR VSS VSS ER sky130_fd_pr__pnp_05v5_W0p68L0p68
+.ends
