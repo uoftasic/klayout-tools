@@ -15,9 +15,10 @@ for the S and the D network. The licon contacts add sum_sq I_sq^2 R_c / n_sq.
 Rds_on(metal) = R_S + R_D (+ contacts).
 
 Sheet and contact resistances are Magic's extraction values from the
-PDK's tech file (sky130A.tech, "extract" style ngspice): li 12.8 ohm/sq,
-met1/met2 0.125, met3/met4 0.047, met5 0.029; mcon 9.3 ohm, via 4.5,
-via2/via3 3.41, via4 0.38; licon 185 (n) / 585 (p) ohm per cut.
+PDK's tech file, kept in the rule table (``EXTRACT`` in ``pdk/<pdk>.py``):
+on sky130A li 12.8 ohm/sq, met1/met2 0.125, met3/met4 0.047, met5 0.029;
+mcon 9.3 ohm, via 4.5, via2/via3 3.41, via4 0.38; licon 185 (n) / 585 (p)
+ohm per cut. ``tech(pdk)`` gives the table; ``SKY130A`` is sky130A's.
 
 Needs numpy and scipy (both in the iic-osic-tools image); matplotlib for
 the heatmap.
@@ -27,15 +28,21 @@ import math
 
 import klayout.db as db
 
-SKY130A = {
-    "metals": [("li", 12.8), ("met1", 0.125), ("met2", 0.125), ("met3", 0.047), ("met4", 0.047),
-               ("met5", 0.029)],
-    # cut layer, metal below, metal above, R per cut (ohm), cut size (um)
-    "cuts": [("mcon", "li", "met1", 9.3, 0.17), ("via", "met1", "met2", 4.5, 0.15),
-             ("via2", "met2", "met3", 3.41, 0.20), ("via3", "met3", "met4", 3.41, 0.20),
-             ("via4", "met4", "met5", 0.38, 0.80)],
-    "licon": {"n": 185.0, "p": 585.0, "size": 0.17},
-}
+
+def tech(pdk):
+    """The network solve's table for ``pdk`` (``EXTRACT`` in the rule table): {"metals": [(layer, ohm/sq)],
+    "cuts": [(cut, metal below, metal above, ohm per cut, cut size um)], "sd_contact": {"layer", "inject", "n",
+    "p", "size"}}, with "licon" (the S/D contact's n, p and size) as the older code reads it."""
+    from klayout_tools import pdk as pdk_rules
+    ex = pdk_rules.get(pdk).extract
+    if not ex:
+        raise ValueError("no extraction values (EXTRACT) for %s" % pdk)
+    sd = ex["sd_contact"]
+    return {"metals": list(ex["metals"]), "cuts": list(ex["cuts"]), "sd_contact": dict(sd),
+            "licon": {"n": sd["n"], "p": sd["p"], "size": sd["size"]}}
+
+
+SKY130A = tech("sky130A")
 
 
 class RonError(RuntimeError):

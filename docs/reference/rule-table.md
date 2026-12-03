@@ -8,8 +8,8 @@ They now all read one table per PDK:
 
 | File | Content |
 |---|---|
-| `python/klayout_tools/pdk/sky130A.py` | layers, pin/label layers, metal stack, 107 rules, HW_FET's device list, deck settings |
-| `python/klayout_tools/pdk/gf180mcuD.py` | layers, pin/label layers, metal stack, 40 rules (3.3 V devices) |
+| `python/klayout_tools/pdk/sky130A.py` | layers, pin/label layers, metal stack, 109 rules, HW_FET's device list, deck settings |
+| `python/klayout_tools/pdk/gf180mcuD.py` | layers, pin/label layers, metal stack, 50 rules, PWR_FINGER's device list (3.3 V and 5 V), poly resistor sheet resistance |
 | `python/klayout_tools/pdk/mapped.py` | export to gLayout's `MappedPDK` schema |
 | `python/klayout_tools/pdk/probe.py` | rule probes against the PDK's KLayout DRC deck |
 
@@ -57,6 +57,11 @@ Result, Nov 25, 2026 (open_pdks 1689ac3; gf180mcu.drc variant D):
 | sky130A | 63 of 107 rules | 63 |
 | gf180mcuD | 32 of 40 rules | 32 |
 
+Dec 3, 2026: gf180mcuD probes 35 of 60 rules and confirms all 35, the via array
+spacings V1.2b–V3.2b (0.36 um) included. The deck checks Vn.2b only inside an array of
+16 or more cuts at least 4 on a side, so their probe is a 4 x 4 array of cuts inside the
+metals above and below it (`wide`: cuts on a side), not two lone cuts.
+
 The first run confirmed 57 of 63 sky130A rules. The other six had the right value
 under a name the deck doesn't use, and their ids were fixed: dnwell width and
 spacing are `dnwell.1`/`dnwell.2` in the deck (the old tables cited `dnwell.1` and
@@ -79,7 +84,7 @@ Result, Nov 26, 2026 (pinned in `tests/pdk/test_probes.py`):
 | PDK | Probed | Caught by the same Magic rule | Masked | Silent |
 |---|---|---|---|---|
 | sky130A | 63 | 42 | 3 | 18 |
-| gf180mcuD | 32 | 20 | 3 | 9 |
+| gf180mcuD | 35 | 20 | 3 | 12 |
 
 Every caught rule is caught by Magic's rule of the same meaning; no value differs
 from the table except one (below).
@@ -94,7 +99,9 @@ from the table except one (below).
   implant or marker shape (hvi, hvntm, hvtp, lvtn, npc, nsdm, psdm, rpm, urpm, capm,
   cap2m, dualgate, nplus, pplus), a bare licon or contact cut, or tap/COMP without an
   implant become no type, or another one, so Magic checks them only inside real
-  devices. Those rules are covered by the generators' DRC tests.
+  devices. Those rules are covered by the generators' DRC tests. gf180 V1.2b–V3.2b
+  (via array spacing) are silent because `gf180mcuD.tech` has no such rule: Magic reads
+  the array as one contact region and generates its own cuts (`squares-grid` 0.26/0.36).
 - **gf180 M4.3 is silent for a real reason:** `gf180mcuD.tech` has
   `area allm4,obsm4 144000`, i.e. 0.144 um², where M1.3–M3.3, the KLayout deck and
   the design manual use 0.1444 um². Magic therefore passes a metal4 shape 0.0004 um²
@@ -132,7 +139,7 @@ agree with gLayout's own sky130 table where both have a rule (li 0.17/0.17, mcon
 ## Adding a PDK
 
 Write `python/klayout_tools/pdk/<pdk>.py` with the same module variables (`NAME`, `GRID`,
-`LAYERS`, `PIN`, `LABEL`, `STACK`, `RULES`, `DEVICES`, `MODEL_PREFIX`,
+`LAYERS`, `PIN`, `LABEL`, `STACK`, `RULES`, `DEVICES`, `RESISTORS` (optional), `MODEL_PREFIX`,
 `ALLOWS_45_FET`, `ALLOWS_45_METAL`, `DRC_DECK`, `EM_MA_PER_CUT`), add it to `NAMES`,
 give each rule a probe kind where one applies, and run `python3 -m klayout_tools.pdk.probe`
 until every rule is confirmed. Then add the PDK to the adapters that should support it.

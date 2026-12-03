@@ -10,6 +10,7 @@ VR VREF 0 1.6
 VB VBIAS 0 0.9
 X1 VREF VBIAS VOUT VIN VSS ldo
 CL VOUT 0 1u
+.nodeset v(vout)=2.4
 IL VOUT 0 PULSE(1m 10m 20u 100n 100n 40u 100u)
 .control
 op

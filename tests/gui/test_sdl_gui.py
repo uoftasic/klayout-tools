@@ -52,9 +52,9 @@ class TestSdlGui(unittest.TestCase):
                                "Device setup…", "Show device names"]],
                 ["Matched arrays", ["Make matched array from selection", "Make matched arrays from constraints",
                                     "Split matched array"]],
-                ["Rooms", ["Select room", "Show room outlines", "Copy room...", "Make block from room",
+                ["Rooms", ["Select room", "Reconnect room after a move", "Show room outlines", "Copy room...", "Make block from room",
                            "Generate shared well and taps…", "Place again…",
-                           "Fit room to devices"]],
+                           "Fit room to devices", "Abut selected transistors", "Chain selected transistors in a row"]],
                 ["RTL block", ["Resize RTL room...", "RTL block settings...", "Set up RTL power grid...", "Estimate RTL fit and preview PDN...",
                                "Compare RTL library fit...", "Preview generated RTL PDN...", "Suggest RTL size...",
                                "Find verified RTL size...", "Shrink hardened RTL room...",
@@ -82,8 +82,8 @@ class TestSdlGui(unittest.TestCase):
             # every menu action is registered by ID (core.actions); the sidebar and this test use the IDs
             self.assertEqual(notes["actions"], sorted([
                 "schematic.import", "schematic.check", "schematic.locate_short", "schematic.locate_open", "schematic.live", "schematic.eco",
-                "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup", "schematic.names", "schematic.show", "rooms.outlines", "rooms.select", "rooms.copy", "rooms.make_block",
-                "rooms.well_group", "rooms.place_again", "rooms.fit",
+                "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup", "schematic.names", "schematic.show", "rooms.outlines", "rooms.select", "rooms.reconnect", "rooms.copy", "rooms.make_block",
+                "rooms.well_group", "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain",
                 "matching.make_array", "matching.from_constraints", "matching.split_array",
                 "rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",
                 "rtl.preview_pdn", "rtl.suggest", "rtl.search_size", "rtl.shrink",

@@ -1,0 +1,46 @@
+* Gate-level netlist of thermometer (yosys, sky130_fd_sc_hd), for simulation (roadmap SIM-2).
+* tools/sim/verilog_gates.py thermometer.v thermometer; include sky130_fd_sc_hd.spice
+.subckt thermometer_gl clk thermometer_in[14] thermometer_in[13] thermometer_in[12] thermometer_in[11] thermometer_in[10] thermometer_in[9] thermometer_in[8] thermometer_in[7] thermometer_in[6] thermometer_in[5] thermometer_in[4] thermometer_in[3] thermometer_in[2] thermometer_in[1] thermometer_in[0] code[3] code[2] code[1] code[0] VPWR VGND
+X_23_ samples[10] VGND VGND VPWR VPWR _04_ sky130_fd_sc_hd__clkinv_1
+X_24_ samples[2] VGND VGND VPWR VPWR _05_ sky130_fd_sc_hd__clkinv_1
+X_25_ _07_ _13_ VGND VGND VPWR VPWR _03_ sky130_fd_sc_hd__nand2_1
+X_26_ samples[1] samples[0] VGND VGND VPWR VPWR _14_ sky130_fd_sc_hd__nand2b_1
+X_27_ _05_ _14_ samples[3] VGND VGND VPWR VPWR _15_ sky130_fd_sc_hd__a21oi_1
+X_28_ samples[4] _15_ samples[5] VGND VGND VPWR VPWR _16_ sky130_fd_sc_hd__o21bai_1
+X_29_ _06_ _16_ samples[7] VGND VGND VPWR VPWR _17_ sky130_fd_sc_hd__a21oi_1
+X_30_ samples[8] _17_ samples[9] VGND VGND VPWR VPWR _18_ sky130_fd_sc_hd__o21bai_1
+X_31_ _04_ _18_ samples[11] VGND VGND VPWR VPWR _19_ sky130_fd_sc_hd__a21oi_1
+X_32_ samples[12] _19_ VGND VGND VPWR VPWR _20_ sky130_fd_sc_hd__nor2_1
+X_33_ samples[13] _20_ samples[14] VGND VGND VPWR VPWR _02_ sky130_fd_sc_hd__o21bai_1
+X_34_ samples[10] samples[9] samples[8] samples[7] VGND VGND VPWR VPWR _21_ sky130_fd_sc_hd__nor4_1
+X_35_ samples[6] VGND VGND VPWR VPWR _06_ sky130_fd_sc_hd__clkinv_1
+X_36_ _12_ _21_ VGND VGND VPWR VPWR _01_ sky130_fd_sc_hd__nand2_1
+X_37_ samples[5] samples[6] samples[3] samples[4] VGND VGND VPWR VPWR _22_ sky130_fd_sc_hd__nor4_1
+X_38_ _01_ _22_ _12_ VGND VGND VPWR VPWR _00_ sky130_fd_sc_hd__o21ai_0
+X_39_ samples[14] samples[13] VGND VGND VPWR VPWR _07_ sky130_fd_sc_hd__nor2_1
+X_40_ samples[1] samples[2] VGND VGND VPWR VPWR _08_ sky130_fd_sc_hd__nor2_1
+X_41_ samples[3] samples[4] _08_ VGND VGND VPWR VPWR _09_ sky130_fd_sc_hd__nor3_1
+X_42_ samples[5] samples[6] _09_ VGND VGND VPWR VPWR _10_ sky130_fd_sc_hd__nor3_1
+X_43_ samples[8] samples[7] _10_ VGND VGND VPWR VPWR _11_ sky130_fd_sc_hd__nor3_1
+X_44_ samples[12] samples[14] samples[13] samples[11] VGND VGND VPWR VPWR _12_ sky130_fd_sc_hd__nor4_1
+X_45_ samples[10] samples[9] _11_ _12_ VGND VGND VPWR VPWR _13_ sky130_fd_sc_hd__o31ai_1
+X_46_ clk thermometer_in[0] VGND VGND VPWR VPWR samples[0] sky130_fd_sc_hd__dfxtp_1
+X_47_ clk thermometer_in[1] VGND VGND VPWR VPWR samples[1] sky130_fd_sc_hd__dfxtp_1
+X_48_ clk thermometer_in[2] VGND VGND VPWR VPWR samples[2] sky130_fd_sc_hd__dfxtp_1
+X_49_ clk thermometer_in[3] VGND VGND VPWR VPWR samples[3] sky130_fd_sc_hd__dfxtp_1
+X_50_ clk thermometer_in[4] VGND VGND VPWR VPWR samples[4] sky130_fd_sc_hd__dfxtp_1
+X_51_ clk thermometer_in[5] VGND VGND VPWR VPWR samples[5] sky130_fd_sc_hd__dfxtp_1
+X_52_ clk thermometer_in[6] VGND VGND VPWR VPWR samples[6] sky130_fd_sc_hd__dfxtp_1
+X_53_ clk thermometer_in[7] VGND VGND VPWR VPWR samples[7] sky130_fd_sc_hd__dfxtp_1
+X_54_ clk thermometer_in[8] VGND VGND VPWR VPWR samples[8] sky130_fd_sc_hd__dfxtp_1
+X_55_ clk thermometer_in[9] VGND VGND VPWR VPWR samples[9] sky130_fd_sc_hd__dfxtp_1
+X_56_ clk thermometer_in[10] VGND VGND VPWR VPWR samples[10] sky130_fd_sc_hd__dfxtp_1
+X_57_ clk thermometer_in[11] VGND VGND VPWR VPWR samples[11] sky130_fd_sc_hd__dfxtp_1
+X_58_ clk thermometer_in[12] VGND VGND VPWR VPWR samples[12] sky130_fd_sc_hd__dfxtp_1
+X_59_ clk thermometer_in[13] VGND VGND VPWR VPWR samples[13] sky130_fd_sc_hd__dfxtp_1
+X_60_ clk thermometer_in[14] VGND VGND VPWR VPWR samples[14] sky130_fd_sc_hd__dfxtp_1
+X_61_ clk _01_ VGND VGND VPWR VPWR code[3] sky130_fd_sc_hd__dfxtp_1
+X_62_ clk _00_ VGND VGND VPWR VPWR code[2] sky130_fd_sc_hd__dfxtp_1
+X_63_ clk _03_ VGND VGND VPWR VPWR code[1] sky130_fd_sc_hd__dfxtp_1
+X_64_ clk _02_ VGND VGND VPWR VPWR code[0] sky130_fd_sc_hd__dfxtp_1
+.ends

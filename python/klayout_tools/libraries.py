@@ -1,7 +1,7 @@
 """One KLayout library per PDK with every cell klayout-tools draws (roadmap PLT-2).
 
     sky130_tools     GUARD_RING, VIA_STACK, CC_ARRAY, METAL_MESH, VIA_WALL, HW_FET, PWR_FINGER
-    gf180mcu_tools   GUARD_RING, VIA_STACK, CC_ARRAY, METAL_MESH, VIA_WALL
+    gf180mcu_tools   GUARD_RING, VIA_STACK, CC_ARRAY, METAL_MESH, VIA_WALL, PWR_FINGER
 
 The names follow the device libraries' (``sky130_magic``, ``gf180mcu_magic``). CC_ARRAY offers the unit cells of
 its own PDK's ``*_magic`` library only. ``register()`` is idempotent: a library is made again only when its
@@ -43,6 +43,12 @@ def cells(pdk):
             out += power_pcell.declarations()
         except Exception as e:      # noqa: BLE001 - the other cells still register
             log.error("klayout_tools: HW_FET and PWR_FINGER not registered: %s", e)
+    elif pdk == "gf180mcuD":
+        try:
+            from .power.finger_pcell import PCELL_NAME, FingerPCell
+            out.append((PCELL_NAME, FingerPCell(pdk)))
+        except Exception as e:      # noqa: BLE001 - the other cells still register
+            log.error("klayout_tools: PWR_FINGER not registered: %s", e)
     return out
 
 

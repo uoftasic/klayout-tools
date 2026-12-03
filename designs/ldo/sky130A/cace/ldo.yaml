@@ -1,0 +1,210 @@
+#--------------------------------------------------------------
+# CACE datasheet of the LDO reference design (roadmap SIM-2)
+#   cd designs/ldo/sky130A && cace cace/ldo.yaml --source schematic
+# Conditions come from the PDK's PVT table (klayout_tools.pdk, sim.pvt, roadmap SIM-7);
+# tests/sim/test_datasheets.py checks that they still do.
+#--------------------------------------------------------------
+
+name:           ldo
+description:    Low-dropout regulator, 5T OTA error amplifier and pMOS pass device, VOUT = 1.5 VREF
+PDK:            sky130A
+
+cace_format:    5.2
+
+authorship:
+  designer:         klayout-tools
+  license:          Apache 2.0
+
+paths:
+  root:             ..
+  schematic:        .
+  layout:           .
+  netlist:          cace_netlist
+  documentation:    cace_docs
+
+pins:
+  VREF:
+    description: Reference input (0.9 V)
+    type: signal
+    direction: input
+  VBIAS:
+    description: Tail current bias (gate voltage)
+    type: signal
+    direction: input
+  VOUT:
+    description: Regulated output
+    type: signal
+    direction: output
+  VIN:
+    description: Supply
+    type: power
+    direction: inout
+    Vmin: 1.62
+    Vmax: 1.98
+  VSS:
+    description: Ground
+    type: ground
+    direction: inout
+
+default_conditions:
+  vdd:
+    description: Supply voltage
+    display: Vin
+    unit: V
+    typical: 1.8
+  vref:
+    description: Reference voltage
+    display: Vref
+    unit: V
+    typical: 0.9
+  vbias:
+    description: Tail bias gate voltage
+    display: Vbias
+    unit: V
+    typical: 0.8
+  cl:
+    description: Output capacitor
+    display: CLoad
+    unit: µF
+    typical: 1
+  corner:
+    description: Process corner
+    display: Corner
+    typical: tt
+  temperature:
+    description: Ambient temperature
+    display: Temp
+    unit: °C
+    typical: 27
+
+parameters:
+  dc_params:
+    display: Regulation
+    description: Output at 10 mA, the drop in VOUT from 1 to 10 mA, the rise in VOUT as the supply goes from 1.62 to 1.98 V at 10 mA, supply current with no load (one 1.6 ms transient)
+    spec:
+      vout:
+        display: VOUT at 10 mA
+        unit: V
+        minimum:
+          value: 1.3
+        typical:
+          value: any
+        maximum:
+          value: 1.4
+      load_reg:
+        display: VOUT drop, 1 to 10 mA
+        unit: mV
+        maximum:
+          value: 25
+      line_reg:
+        display: VOUT change over 1.62 to 1.98 V
+        unit: mV
+        maximum:
+          value: 15
+      iq:
+        display: Supply current, no load
+        unit: µA
+        maximum:
+          value: 60
+    tool:
+      ngspice:
+        template: reg.sch
+        format: ascii
+        suffix: .data
+        variables: [vout, load_reg, line_reg, iq]
+    plot:
+      vout_vs_temp:
+        type: xyplot
+        xaxis: temperature
+        yaxis: vout
+      load_reg_vs_corner:
+        type: xyplot
+        xaxis: corner
+        yaxis: load_reg
+    conditions:
+      corner:
+        enumerate: [ss, tt, ff]
+      temperature:
+        minimum: -40
+        typical: 27
+        maximum: 125
+
+  load_step:
+    display: Load step
+    description: 1 mA to 10 mA in 100 ns, with 1 µF at the output; VOUT before the step, the dip below it, and the change left 39 µs after
+    spec:
+      vout_pre:
+        display: VOUT before the step
+        unit: V
+        minimum:
+          value: 1.3
+        typical:
+          value: any
+        maximum:
+          value: 1.4
+      dip:
+        display: Dip
+        unit: mV
+        maximum:
+          value: 30
+      settled:
+        display: Change after 39 µs
+        unit: mV
+        maximum:
+          value: 30
+    tool:
+      ngspice:
+        template: step.sch
+        format: ascii
+        suffix: .data
+        variables: [vout_pre, dip, settled]
+    plot:
+      dip_vs_corner:
+        type: xyplot
+        xaxis: corner
+        yaxis: dip
+    conditions:
+      corner:
+        enumerate: [ss, tt, ff]
+      vdd:
+        minimum: 1.62
+        typical: 1.8
+        maximum: 1.98
+      temperature:
+        minimum: -40
+        typical: 27
+        maximum: 125
+
+  vout_mc:
+    description: VOUT at 10 mA, Monte Carlo (mismatch and process)
+    display: VOUT MC
+    unit: V
+    spec:
+      vout:
+        minimum:
+          value: 1.25
+        typical:
+          value: any
+        maximum:
+          value: 1.45
+    tool:
+      ngspice:
+        template: reg_mc.sch
+        collate: iterations
+        format: ascii
+        suffix: .data
+        variables: [vout]
+    plot:
+      vout_mc:
+        type: histogram
+        xaxis: vout
+    conditions:
+      iterations:
+        description: Monte Carlo iterations
+        display: Iterations
+        minimum: 1
+        maximum: 20
+        step: linear
+        stepsize: 1
+      corner:
+        typical: mc

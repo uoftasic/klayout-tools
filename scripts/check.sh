@@ -16,6 +16,13 @@ export PDK=sky130A KMP_PDKS=sky130A KMP_PDK=sky130A
 export KMP_REPO="${KMP_REPO:-$(cd .. && pwd)/klayout-magic-pcells}"
 [ -d "$KMP_REPO/python/klayout_magic_pcells" ] ||
   echo "warning: no klayout-magic-pcells at $KMP_REPO (set KMP_REPO); tests that need it will skip" >&2
+# tests/gui runs KLayout with the Salt packages installed; link both checkouts there unless a package of that name
+# is already installed (as in the pinned image, which has neither).
+SALT="$HOME/.klayout/salt"
+if mkdir -p "$SALT" 2>/dev/null; then
+  [ -e "$SALT/klayout-tools" ] || ln -s "$(pwd)" "$SALT/klayout-tools"
+  [ -e "$SALT/klayout-magic-pcells" ] || [ ! -d "$KMP_REPO" ] || ln -s "$KMP_REPO" "$SALT/klayout-magic-pcells"
+fi
 
 SUITES="docs core pdk schematic rtl route designs gui power matching gen lvs pex sim"
 

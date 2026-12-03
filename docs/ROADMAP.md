@@ -48,7 +48,7 @@ the pinned iic-osic-tools 2026.11 image.
 | Area | What exists | PDKs | Guide |
 |---|---|---|---|
 | Device libraries (dependency) | Magic-backed PCells for every device; Magic DRC, extraction and netgen LVS from a Magic menu | sky130A, gf180mcuD, IHP | [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells) 0.6.3 |
-| Shared rule table | `klayout_tools.pdk`: layers, rules, conductor stack, device bodies, gLayout export, probes against the KLayout decks (63/63, 32/32) and Magic | sky130A, gf180mcuD | [rule-table.md](reference/rule-table.md) |
+| Shared rule table | `klayout_tools.pdk`: layers, rules, conductor stack, device bodies, gLayout export, probes against the KLayout decks (63/63, 35/35) and Magic | sky130A, gf180mcuD | [rule-table.md](reference/rule-table.md) |
 | Schematic-driven layout | `.sch` or netlist import, hierarchy flattened, rooms and repeated layout, laid-out blocks kept as cells, GDS-safe link, terminals from geometry, opens/shorts/flight lines (live), ECO; MOS, poly resistors, MIM/MOM caps, diodes, BJTs | sky130A, gf180mcuD | [schematic.md](guide/schematic.md) |
 | Routing | Hand wiring that follows the cursor, maze routing by flight line or to a locked destination, Route all, Label ports, Unroute branch, Move Routed | sky130A, gf180mcuD | [routing.md](guide/routing.md) |
 | Live DRC | Tier-0 width and spacing in-process (155 ms p95 on the OTA), persistent KLayout deck worker on edited areas | sky130A, gf180mcuD | [live-drc.md](guide/live-drc.md) |
@@ -56,7 +56,7 @@ the pinned iic-osic-tools 2026.11 image.
 | Parasitic extraction | kpex 2.5D (RC, C, CC) from the menu or Python, port-to-device resistance and per-net capacitance, matched-net comparison; checked against `ron` on PWR_FINGER and HW_FET | sky130A (kpex also has gf180mcuD, IHP) | [extraction.md](guide/extraction.md) |
 | Menus and sidebar | Toolbar: the Route tool only. Top menu: the everyday steps, then More tools in folders. Layout sidebar: the same folders as a tree, live-check switches, Rooms / Opens / Issues tabs with click-to-zoom; Check installation (`python3 -m klayout_tools doctor`) | — | [tutorial-ota5t.md](guide/tutorial-ota5t.md) |
 | RTL blocks | xschem RTL symbol imported as a room; resize, settings, fit and PDN previews, size suggestion and verified-size search, track-snapped pins and groups, pin preflight and edge repair, background LibreLane hardening, verified GDS placed back; top-level black-box LVS in both engines | sky130A | [rtl-blocks.md](guide/rtl-blocks.md) |
-| PWR_FINGER | Metallised multi-finger power FET, buses, gate pad, body tie, tiles sharing tap runners; DRC/LVS-clean in both engines | sky130A | [pwr-finger.md](guide/pwr-finger.md) |
+| PWR_FINGER | Metallised multi-finger power FET, buses, gate pad, body tie, tiles sharing tap runners (tiles on sky130A only); DRC/LVS-clean in both engines | sky130A, gf180mcuD | [pwr-finger.md](guide/pwr-finger.md) |
 | HW_FET | Hybrid-waffle power FET: 1.8 V, 5 V, 16 V LDMOS, three runner styles | sky130A | [hw-fet.md](guide/hw-fet.md) |
 | Power analysis | `ron` (metal network, current density), `gate` (gate RC → SPICE), `sweep`; HW_FET vs PWR_FINGER comparison (provisional, see PWR-1) | sky130A | [power-analysis.md](guide/power-analysis.md) |
 | CC_ARRAY | Common-centroid arrays of any Magic device, dummies, report with mismatch estimate, balanced MOS router | sky130A; gf180mcuD spacing | [centroid.md](guide/centroid.md) |
@@ -116,6 +116,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
   items RTE-3 and VER-3 are done; left: the buck stage laid out by click-and-route as its check, now that wire
   widths per route, RTE-11, which its power nets need, are built). RTL on
   gf180mcuD (RTL-9).
+- **Layer options:** sky130A's (PDK-3) before gf180mcuD's metal stacks (PDK-4).
 - **ASIC Zoo (TPO):** in the order its plan sets: TPO-1, TPO-7 and TPO-8 first (small, and enough for a member
   to start safely), then TPO-2 and TPO-3 with the ASIC Zoo cell template as their first real template, TPO-4,
   then TPO-5 and TPO-6.
@@ -131,7 +132,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SCH-2 | Per-instance power device choice: map each schematic FET to PWR_FINGER or HW_FET from the Schematic tab; exit on the buck with one switch of each kind (done: Schematic > Device setup… > Device types, replaced in place and restored when changed back, Ron per choice, a warning when a waffle's W differs from the schematic's; left: Ron in the dialog, undo of the stored choice) | Partial | Should | 1–1.5 | PLT-2 | [power-device-choice.md](design/power-device-choice.md) |
 | SCH-3 | Importer gaps: `.param`, `.include`, more sky130 devices (varactors, generic resistors, photodiodes); done except the photodiode (varactors and li/metal resistors match in the KLayout deck, not in netgen) | Partial | Should | 0.25 | — | [schematic-import.md](design/schematic-import.md) |
 | SCH-4 | Standard cells in schematic-driven layout | Planned | Should | 2 | — | [layout-xl.md §9](design/layout-xl.md#9-standard-cells-in-schematic-driven-layout) |
-| SCH-5 | Room follow-ups: native Move and Undo on hierarchical layouts, wires crossing the boundary, Route branch tags kept by Copy room and Make block from room | Partial | Should | 0.5 | — | [schematic-import.md](design/schematic-import.md) |
+| SCH-5 | Room follow-ups: native Move and Undo of a room selection (also with the room layer hidden), Reconnect room for the wires crossing its edge, Route branch tags kept by Copy room and Make block from room | Done | Should | — | — | [schematic.md](guide/schematic.md#rooms) |
 | SCH-6 | CDL import | Done | Could | — | — | [schematic.md](guide/schematic.md#pieces) |
 | SCH-7 | Flight lines labelled with their net name (in the view, readable at any zoom) | Done | Should | — | — | [schematic.md](guide/schematic.md#in-klayout-the-klayout-tools-menu) |
 | SCH-8 | Update schematic from layout: the devices whose W, L, nf or copies (m) differ from the link, as a checklist; the accepted values written into the open schematic through xschem's Tcl server (undoable there), never over an expression, copies of an m > 1 device as one change | Planned | Should | 2 | SCH-1 | [layout-xl.md §8](design/layout-xl.md#update-schematic-from-layout-sch-8) |
@@ -142,7 +143,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 |---|---|---|---|---|---|---|
 | PLC-1 | Initial placement on import, and Place again for a selection or room: `park`, `schematic` (flat and hierarchical xschem sheets) and `connectivity` (springs, annealing, a constraint-graph legaliser), on sky130A and gf180mcuD. Connectivity gives the shortest wiring on all seven reference designs. Matched groups and pairs (constraint file, or detected) placed as one row; edited in Schematic > Device setup…; Rooms > Fit room to devices after an overflow. Left: connectivity for an ECO's new devices | Partial | Should | 1 | — | [placement.md](design/placement.md#whats-left) |
 | PLC-2 | Shared wells, implant fill and a contacted tap ring for linked core MOS groups. Supports a selection, a room or opt-in import on sky130A and gf180mcuD. Member changes are flagged for regeneration | Done | Should | — | — | [layout-xl.md §2](design/layout-xl.md#2-wells-implants-and-taps-for-a-group) |
-| PLC-3 | Abutment of Magic's MOS cells (stage A) | Planned | Should | 2 | — | [layout-xl.md §1](design/layout-xl.md#1-abutment-chaining-and-folding) |
+| PLC-3 | Abutment of Magic's MOS cells (stage A): Abut and Chain for linked transistors on sky130A and gf180mcuD, with broken abutments in the check ([guide](guide/schematic.md#abutment-plc-3)). Left: Fold (choose `nf` for a row height), snap when dragged next to another device, offer to move a chain with one of its devices | Partial | Should | 0.5 | — | [layout-xl.md §1](design/layout-xl.md#1-abutment-chaining-and-folding) |
 | PLC-4 | Symmetric editing: edits on one side mirrored about an axis (from the constraint file) | Planned | Should | 1 | MAT-1 | — |
 | PLC-5 | Floorplanning aids: place by hierarchy or constraint group, rows, regions | Planned | Could | 1 | MAT-1 | — |
 
@@ -185,7 +186,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 |---|---|---|---|---|---|---|
 | MAT-1 | Constraint file (YAML next to the schematic): matching groups, symmetry axes, net classes, shielding; pre-filled by MAGICAL/ALIGN-style detection; compatible with Undine's intent format (left: the Undine converter) | Done | Must | — | — | [constraints.md](guide/constraints.md) |
 | MAT-2 | Constraint checker: centroid, symmetry, net-class width, via count; diffusion sharing and an array guard ring in CC_ARRAY (done: the checker, the array guard ring round the whole array or round the units with the trunks beside it, sources shared between neighbouring units) | Done | Must | — | — | [constraints.md](guide/constraints.md#the-checker-mat-2) |
-| MAT-3 | CC_ARRAY capacitor routing (MIM top-plate trunks, common bottom plate, dummies, parasitic report), then resistor arrays (done: sky130A cap_mim_m3_1 arrays, clean in both DRCs and netgen LVS; left: cap_mim_m3_2, gf180mcuD's MIM, resistor arrays) | Partial | Should | 0.5–1 | — | [centroid.md](guide/centroid.md#routing-mim-capacitor-arrays-mat-3) |
+| MAT-3 | CC_ARRAY capacitor routing (MIM top-plate trunks, common bottom plate, dummies, parasitic report), then resistor arrays (done: sky130A cap_mim_m3_1 arrays with a common bottom plate or, for a capacitor DAC, a common top plate with equal coupling per unit; cap_mim_m3_2 and gf180mcuD's cap_mim_2p0fF with a common top plate; spiral and block-chessboard patterns; counts with no exact common centroid (a DAC's one-unit LSB and termination) placed as near as possible with a warning; clean in both DRCs and netgen LVS; the 6-bit DAC REF-3, its kpex extraction agreeing with Magic's; left: resistor arrays) | Partial | Should | 0.5–1 | — | [centroid.md](guide/centroid.md#routing-mim-capacitor-arrays-mat-3), [cap-routing-prior-art.md](design/cap-routing-prior-art.md) |
 | MAT-4 | Analog building blocks (diff pair, ratioed mirror, cascode, cross-coupled pair) with their own constraint entries; shielding and isolation structures | Planned | Should | 2 | MAT-2 | — |
 | MAT-5 | Mismatch estimates in the constraint checker, with variation statistics: tolerance factors, yield confidence intervals, RSS budgets, and a Pelgrom fit from a CACE Monte Carlo run where a PDK publishes no coefficients (S-11) | Partial | Should | 0.75 | MAT-2 | [centroid.md](guide/centroid.md#local-process-mismatch) |
 | MAT-6 | Bandgap BJT array: 1:N PNPs in common centroid with dummies and balanced routing | Planned | Should | 2 | — | [layout-xl.md](design/layout-xl.md#preliminary-to-check) |
@@ -205,14 +206,16 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| PWR-1 | Validate `ron` and `finger.ron_metal` against Magic `extresist` (small array) and Elmer (3×3); add the diffusion under the squares and current crowding if the error is large; rerun the HW_FET vs PWR_FINGER comparison (diffusion added, finger FETs to W 200 agree; kpex confirms metal and contacts within 4–14 % on both devices, so the HW_FET gap is in the diffusion inside the squares; Elmer not installed) | Partial | Must | 1–1.5 | — | [power-analysis.md](guide/power-analysis.md) |
+| PWR-1 | Validate `ron` and `finger.ron_metal` against Magic `extresist` (small array) and Elmer (3×3); add the diffusion under the squares and current crowding if the error is large; rerun the HW_FET vs PWR_FINGER comparison (done Dec 3, 2026: diffusion added, finger FETs to W 200 agree with `extresist` within -7 to +18 %, kpex confirms metal and contacts within 4–14 %, and the comparison is rerun with the diffusion on both devices, HW_FET still 2.5–3.7× worse on Ron·A. Left, blocked: Elmer is not in the 2026.11 image, so HW_FET's diffusion (27–49 % below `extresist` on the 4x4) has no independent check and its figures stay a lower bound) | Partial | Must | 1–1.5 | — | [power-analysis.md](guide/power-analysis.md) |
 | PWR-2 | Gate RC for PWR_FINGER, so Ron·Qg compares generator against generator | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#the-same-for-pwr_finger-gate---finger) |
 | PWR-3 | `ron` and `gate` for any net or device (pad to device), with the same heatmap | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#any-net-pad-to-devices-pwr-3) |
 | PWR-4 | EM/IR from simulated currents (CACE/ngspice branch currents mapped onto nets, `ron.Mesh` for density and IR); limits as inputs flagged unverified | Done | Must | — | — | [power-analysis.md](guide/power-analysis.md#em-and-ir-from-simulated-currents-pwr-4) |
 | PWR-5 | Power and general ERC: voltage-aware spacing, latch-up for any layout, SOA, ESD clamp path, floating gates and wells, missing taps (left: ESD clamp paths, SOA from waveforms, latch-up on gf180mcuD) | Partial | Should | 0.5 | — | [erc.md](guide/erc.md) |
 | PWR-6 | Average power and power density from a transient simulation, mapped onto the layout | Planned | Should | 1 | PWR-4 | — |
-| PWR-7 | PWR_FINGER on gf180mcuD, then IHP SG13G2 | Planned | Should | 1–2 | PDK-1 | — |
-| PWR-8 | HW_FET on gf180mcuD and IHP SG13G2 with full functionality, including the rotated 45° waffle | Planned | Should | 3–4 | PDK-1, PWR-7 | [hw-fet.md](guide/hw-fet.md#limits) |
+| PWR-7 | PWR_FINGER on gf180mcuD (`nfet_03v3`, `pfet_03v3`, `nfet_05v0`, `pfet_05v0`; metal2 or metal2+metal3 buses, body tied to the source or its own B pin; one tile): DRC-clean in KLayout and Magic, LVS-matched in KLayout and netgen; Ron, Ron·area and Ron·Qg from `finger.point` with gf180's resistances and models | Done | Should | — | — | [pwr-finger.md](guide/pwr-finger.md#on-gf180mcud) |
+| PWR-12 | PWR_FINGER on IHP SG13G2 (split from PWR-7 on Dec 3, 2026, so the gf180mcuD part did not wait on PDK-1) | Planned | Should | 0.5–1 | PDK-1 | — |
+| PWR-13 | Qg with the gate wiring: the gate net's capacitance from kpex added to the model's charge, in `finger.point` and `sweep.point` on both PDKs, and HW_FET compared with PWR_FINGER again | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#qg-with-the-gate-wiring-pwr-13) |
+| PWR-8 | HW_FET on gf180mcuD and IHP SG13G2 with full functionality, including the rotated 45° waffle | Planned | Should | 3–4 | PDK-1, PWR-12 | [hw-fet.md](guide/hw-fet.md#limits) |
 | PWR-9 | HV devices in both power generators (gf180mcuD 10 V LDMOS, IHP HV) | Planned | Could | 1 | S-12, PWR-8 | — |
 | PWR-10 | Redo the gate-resistance figures of `tools/power/gate_resistance.py` for the current HW_FET | Done | Could | — | — | [hw-fet.md](guide/hw-fet.md#limits) |
 | PWR-11 | Sense FET in PWR_FINGER: a unit string (`20A:3B:20A`) splits the drains into main and sense with an exact ratio, a separate sense drain bus re-joined on met3, Kelvin taps; DRC and LVS clean as two devices sharing G, S, B | Planned | Could | 1–1.5 | — | [sense-fet.md](design/sense-fet.md) |
@@ -242,7 +245,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
 | SIM-1 | Configs: a testbench switches each cell between schematic, kpex RC and C-only netlists (study OpenLayout's first) | Done | Must | — | — | [simulation.md](guide/simulation.md) |
-| SIM-2 | CACE for corners, Monte Carlo and datasheets (the 5T OTA done: corners, supply, temperature, MC, schematic and rcx; the other designs next) | Partial | Must | 1–1.5 | — | [designs/README.md](../designs/README.md#cace-datasheets-roadmap-sim-2) |
+| SIM-2 | CACE for corners, Monte Carlo and datasheets: datasheets for the 5T OTA, Miller OTA, bandgap, LDO, buck and mixed_top, schematic and Magic rcx views (done; `bandgap` has a Magic capacitance-only view, because Magic crashes on its resistance extraction, finding 38; kpex views are not used) | Done | Must | — | — | [designs/README.md](../designs/README.md#cace-datasheets-roadmap-sim-2) |
 | SIM-3 | Power-stage testbench templates: switching loss, efficiency vs load, dead time, gate-drive energy | Done | Should | — | — | [simulation.md](guide/simulation.md#power-stages) |
 | SIM-4 | Layout-in-the-loop sweeps: `sweep` over any PCell parameter set → extract → CACE → ranked table | Partial | Should | 1 | SIM-1 | — |
 | SIM-5 | A thin front end with results history | Planned | Could | 1 | SIM-2 | — |
@@ -255,6 +258,8 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 |---|---|---|---|---|---|---|
 | PDK-1 | IHP SG13G2 base: rule table and probes, SDL maps and terminals, GUARD_RING, VIA_STACK, CC_ARRAY, KLayout-LVS settings, live DRC (tier 0 and deck, latency measured) | Planned | Should | 3–4 | PLT-2 | — |
 | PDK-2 | Device-parameter translation layer: one neutral device description with an adapter per PDK; the SDL maps and the designs' `PROFILE`s move onto it | Planned | Should | 1–2 | — | [pdk-translation.md](design/pdk-translation.md) |
+| PDK-3 | sky130A layer options, chosen per project: the RDL (thick copper above met5, 74/20; rdl.1 and rdl.2 10 µm width and spacing, rdl.3 and rdl.6 around pads) in the rule table, VIA_STACK, METAL_MESH and the power tools; a common-bottom-plate cap_mim_m3_2 array with RDL top-plate trunks; Magic DRC and extraction with it. The KLayout MR deck forbids RDL on the shuttles (MR_rdl.CON.1), so the option says which shuttles allow it, and the deck rule is left on otherwise. Then sky130B (ReRAM between met1 and met2), once the image has that PDK | Planned | Could | 1–1.5 | — | — |
+| PDK-4 | gf180mcuD metal stacks: the deck's variants A to F (3 to 6 metal layers; top metal 6K, 9K, 11K or 30K; MIM option A, between metal2 and metal3, or B) chosen per project. Rule-table values that follow the variant (top-metal width and spacing, which metal is the top), the variant passed to DRC and LVS, and MIM routing for option A. Today everything assumes variant D (5 layers, 11K, MIM B) | Planned | Could | 1.5–2 | PDK-3 | — |
 
 ### PLT: Platform
 
@@ -273,11 +278,11 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| REF-1 | Buck stage: an HW_FET switch variant, then the switching testbench on the extracted layout (done with the C view; left: the RC view, which kpex 0.11.1 does not finish on the whole stage, upstream finding 37) | Partial | Must | 0.5 | — | [designs/README.md](../designs/README.md) |
-| REF-2 | LDO and buck on gf180mcuD | Planned | Must | 1 | PWR-7 | — |
-| REF-3 | 6-bit capacitor DAC | Planned | Should | 1 | MAT-3 | — |
+| REF-1 | Buck stage: an HW_FET switch variant, then the switching testbench on the extracted layout (done with the C view and with Magic's R-C view of the whole stage; left: kpex's RC view, which neither kpex 0.11.1 nor 0.13.0 finishes on the whole stage, upstream finding 37) | Partial | Must | 0.25 | — | [designs/README.md](../designs/README.md) |
+| REF-2 | LDO and buck on gf180mcuD: both with PWR_FINGER switches, signed off in both engines and simulated | Done | Must | — | — | [designs/README.md](../designs/README.md) |
+| REF-3 | 6-bit capacitor DAC: a MIM CC_ARRAY with a common top plate, signed off in both engines; DNL 0.025 LSB and INL 0.016 LSB on the extracted layout | Done | Should | — | MAT-3 | [designs/README.md](../designs/README.md#6-bit-capacitor-dac-cdac6) |
 | REF-4 | Miller OTA and bandgap on gf180mcuD | Planned | Should | 1 | MAT-6 | — |
-| REF-5 | The reference designs on IHP SG13G2 (milestone T) | Planned | Should | 2 | PDK-1, PWR-7 | — |
+| REF-5 | The reference designs on IHP SG13G2 (milestone T) | Planned | Should | 2 | PDK-1, PWR-12 | — |
 | REF-6 | Bandgap: general CC_ARRAY resistor routing and mismatch analysis | Partial | Should | 0.5 | MAT-7 | — |
 | REF-7 | 5T OTA with matched arrays (`ota5t_cc`, sky130A): the input pair and the mirror as common-centroid CC_ARRAYs, routed, DRC (KLayout, Magic) and LVS clean | Done | Should | — | MAT-9 | [designs/README.md](../designs/README.md) |
 
@@ -365,21 +370,21 @@ Summed from the item rows above (backlog and investigations not included):
 
 | Workstream | Remaining (weeks) | Must items |
 |---|---|---|
-| SCH | 5.75–6.25 | — |
-| PLC | 5 | — |
+| SCH | 5.25–5.75 | — |
+| PLC | 3.5 | — |
 | RTE | 12.5–16.75 | — |
 | VER | 2.5–4 | — |
 | MAT | 7.25–7.75 | — |
 | GEN | 4.5 | — |
-| PWR | 8.5–11.5 | PWR-1 |
+| PWR | 8–10.5 | PWR-1 |
 | RTL | 7–9 | — |
-| SIM | 3–3.5 | SIM-2 |
-| PDK | 4–6 | — |
+| SIM | 2 | — |
+| PDK | 6.5–9.5 | — |
 | PLT | 1 | — |
-| REF | 6 | REF-1, REF-2 |
+| REF | 3.75 | REF-1 |
 | TPO | 3.6–5.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 72.6–88.35** | **3.5–4.5** |
+| **Total** | **about 69.35–85.1** | **1.25–1.75** |
 
 By hand that would be two to two and a half years at 8 h/week (recomputed Dec 3, 2026). **Measured pace:** the
 project started on Nov 24, 2026 and is built mostly by AI agents (Claude, Codex) with a person reviewing and
@@ -391,8 +396,7 @@ testing in KLayout ([TO_TEST.md](../TO_TEST.md)), a new user trying the tutorial
 (kpex on the buck, REF-1; Elmer, PWR-1). The checks a person has to do may set the pace, not the coding. The
 earlier plan came to 36–50 weeks; the difference is the decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL workstream,
 the triaged Virtuoso gaps, the new generators and the TPO workstream) plus items that were previously unestimated.
-The open Must items alone are 3.5–4.5 weeks; REF-2 also needs PWR-7's gf180mcuD step (part of its 1–2 weeks).
-PWR-7 lists PDK-1 as a need, but only its IHP step waits on it.
+The open Must items alone are 1.25–1.75 weeks.
 
 ## If time runs short, cut in this order
 

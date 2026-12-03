@@ -26,6 +26,14 @@ The styles differ only in how the pairs are ordered and assigned:
 ``optimized``       ``symmetric``, then simulated annealing over swaps of
                     symmetric pairs, lowering the correlated-mismatch score
                     (see metrics.py). Every swap keeps the common centroid.
+``spiral``          half-cells ring by ring outward (square rings), round
+                    each ring by angle; each device's pairs in one run,
+                    smallest device innermost (Karmokar et al., DATE 2022):
+                    a device's units share rows and columns, so a capacitor
+                    DAC needs few bottom-plate trunks per column
+``block``           block chessboard: the same order, the smaller devices
+                    (the LSBs, under half the pairs together) spread over
+                    the core, the larger ones (the MSBs) in runs outside
 
 ``override`` takes a hand-written grid ("ABBA/BAAB") and only checks it.
 """
@@ -35,7 +43,7 @@ import random
 from fractions import Fraction
 
 DUMMY = "."
-STYLES = ("interdigitated", "checkerboard", "symmetric", "optimized")
+STYLES = ("interdigitated", "checkerboard", "symmetric", "optimized", "spiral", "block")
 
 
 class PatternError(ValueError):
@@ -184,9 +192,58 @@ def _find_triad_pairs(g, n_pairs, taken):
     return out
 
 
-def _skeleton(g, counts):
+CENTROIDS = ("near", "exact")
+
+
+def _skeleton(g, counts, near=False):
     """Cells fixed before pairing: {cell: label} for the centre and the
-    triads, or raises PatternError. ``counts`` includes the dummies."""
+    triads, or raises PatternError. ``counts`` includes the dummies. With
+    ``near``, counts that can't be placed exactly (``_near_skeleton``) are
+    placed as close as they can be instead of refused."""
+    try:
+        return _exact_skeleton(g, counts)
+    except PatternError:
+        if not near:
+            raise
+        return _near_skeleton(g, counts)
+
+
+def _near_skeleton(g, counts):
+    """The odd counts that have no exact place: one unit each left over (a
+    second one-unit device, an odd count on a grid with no centre cell, or
+    odd counts with no room for triads). The leftovers go in mirrored pairs
+    on the free cells nearest the centre, the smallest devices nearest, so
+    each pair's offsets cancel and every centroid stays within a cell of the
+    centre; the rest of each device is paired as usual."""
+    odd = sorted((k for k, n in counts.items() if n % 2), key=lambda k: (k == DUMMY, counts[k], k))
+    sk = {}
+    if g.center() is not None and odd:
+        centre = odd[0]
+        sk[g.center()] = centre
+        odd.remove(centre)
+    multi = [k for k in odd if counts[k] >= 3]
+    pairs = _find_triad_pairs(g, len(multi) // 2, sk) if len(multi) >= 2 else []
+    loose = list(odd)
+    if pairs:
+        for (tri, mir), (ka, kb) in zip(pairs, zip(multi[0::2], multi[1::2])):
+            for u in tri:
+                sk[u] = ka
+            for u in mir:
+                sk[u] = kb
+            loose.remove(ka)
+            loose.remove(kb)
+    if len(loose) % 2:
+        raise PatternError("internal: an odd number of leftover units")
+    free = sorted((u for u in g.cells() if u not in sk and u != g.mirror(u)),
+                  key=lambda u: (g.radius2(u), g.angle(u)))
+    for ka, kb in zip(loose[0::2], loose[1::2]):
+        u = next(u for u in free if u not in sk and g.mirror(u) not in sk)
+        sk[u], sk[g.mirror(u)] = ka, kb
+    return sk
+
+
+def _exact_skeleton(g, counts):
+    """``_skeleton`` for an exact common centroid."""
     odd = [k for k, n in counts.items() if n % 2]
     if not odd:
         if g.center() is not None and sum(counts.values()) % 2:
@@ -221,12 +278,12 @@ def _skeleton(g, counts):
     return sk
 
 
-def feasible(devices, rows, cols):
+def feasible(devices, rows, cols, near=False):
     """(True, "") or (False, reason) for these devices on rows x cols."""
     try:
         _layout_counts(devices, rows, cols)
         g = Grid(rows, cols)
-        _skeleton(g, _layout_counts(devices, rows, cols))
+        _skeleton(g, _layout_counts(devices, rows, cols), near)
         return True, ""
     except PatternError as e:
         return False, str(e)
@@ -244,13 +301,19 @@ def _layout_counts(devices, rows, cols):
     return counts
 
 
-def auto_shape(devices, rows=0, cols=0, aspect=1.0, max_extra=None):
+def auto_shape(devices, rows=0, cols=0, aspect=1.0, max_extra=None, near=False):
     """(rows, cols) trading dummies against squareness in um (``aspect`` =
     unit pitch x / pitch y): cost 8 * dummies / units + |ln(width/height)|.
-    A given rows or cols is kept."""
+    A given rows or cols is kept. With ``near``, a shape that is exactly
+    common-centroid is preferred; failing one, the best near one."""
+    if near:
+        try:
+            return auto_shape(devices, rows, cols, aspect, max_extra)
+        except PatternError:
+            pass
     n = sum(c for _, c in devices)
     ones = [k for k, c in devices if c == 1]
-    if len(ones) > 1:
+    if len(ones) > 1 and not near:
         raise PatternError("%s each have one unit, and only one unit can sit on the centre cell; "
                            "double all counts" % " and ".join(ones), "devices")
     if max_extra is None:
@@ -262,7 +325,7 @@ def auto_shape(devices, rows=0, cols=0, aspect=1.0, max_extra=None):
         for c in cc:
             if r * c < n or r * c - n > max_extra and not (rows and cols):
                 continue
-            ok, why = feasible(devices, r, c)
+            ok, why = feasible(devices, r, c, near)
             if not ok:
                 if first_why is None or r * c < first_why[0]:
                     first_why = (r * c, "%d x %d: %s" % (r, c, why))
@@ -274,7 +337,7 @@ def auto_shape(devices, rows=0, cols=0, aspect=1.0, max_extra=None):
                 best = (key, (r, c))
     if best is None:
         if rows and cols:
-            ok, why = feasible(devices, rows, cols)
+            ok, why = feasible(devices, rows, cols, near)
             raise PatternError(why, "rows")
         raise PatternError("no array shape with up to %d dummies gives these counts a common centroid "
                            "(smallest tried: %s)" % (max_extra, first_why[1] if first_why else "-"), "devices")
@@ -298,13 +361,34 @@ def _order(g, half, style):
         return sorted(half, key=g.idx)
     if style == "checkerboard":
         return sorted(half, key=lambda u: ((u[0] + u[1]) % 2, g.idx(u)))
+    if style in ("spiral", "block"):
+        return sorted(half, key=lambda u: (max(abs(c) for c in g.offset2(u)), g.angle(u), g.idx(u)))
     return sorted(half, key=lambda u: (g.radius2(u), g.angle(u), g.idx(u)))
 
 
-def _construct(devices, rows, cols, style):
+def _sequence(dev_pairs, style):
+    """The device of each ordered half-cell."""
+    if style == "checkerboard":
+        return [k for k, p in dev_pairs.items() for _ in range(p)]
+    by_size = sorted((kv for kv in dev_pairs.items() if kv[1]), key=lambda kv: (kv[1], kv[0]))
+    if style == "spiral":
+        return [k for k, p in by_size for _ in range(p)]
+    if style == "block":
+        # the largest devices, from the top, until they hold half the pairs: runs outside; the rest spread inside
+        total, msb = sum(dev_pairs.values()), []
+        for k, p in reversed(by_size):
+            if sum(dev_pairs[m] for m in msb) * 2 >= total:
+                break
+            msb.append(k)
+        lsb = {k: p for k, p in dev_pairs.items() if k not in msb}
+        return spread(lsb) + [k for k in reversed(msb) for _ in range(dev_pairs[k])]
+    return spread(dev_pairs)
+
+
+def _construct(devices, rows, cols, style, near=False):
     g = Grid(rows, cols)
     counts = _layout_counts(devices, rows, cols)
-    lab = dict(_skeleton(g, counts))
+    lab = dict(_skeleton(g, counts, near))
     used = {k: 0 for k in counts}
     for k in lab.values():
         used[k] += 1
@@ -318,7 +402,7 @@ def _construct(devices, rows, cols, style):
         half = [u for u in half if u not in set(outer)]
     dev_pairs = {k: p for k, p in pairs.items() if k != DUMMY}
     half = _order(g, half, style)
-    seq = [k for k, p in dev_pairs.items() for _ in range(p)] if style == "checkerboard" else spread(dev_pairs)
+    seq = _sequence(dev_pairs, style)
     assert len(seq) == len(half), (len(seq), len(half))
     for u, k in zip(half, seq):
         lab[u] = lab[g.mirror(u)] = k
@@ -366,9 +450,11 @@ def centroid_offsets(grid):
     return {k: (s[0] / s[2], s[1] / s[2]) for k, s in sums.items()}
 
 
-def check_centroid(grid, devices=None):
+def check_centroid(grid, devices=None, near=False):
     """Raises PatternError unless every device's centroid is the centre and,
-    when ``devices`` is given, the unit counts match."""
+    when ``devices`` is given, the unit counts match. With ``near`` an
+    off-centre centroid is no error: returns the warning text for it (or
+    "")."""
     if devices is not None:
         have = {}
         for r in grid:
@@ -383,35 +469,45 @@ def check_centroid(grid, devices=None):
             raise PatternError("the grid has symbols that aren't devices: %s" % " ".join(extra), "override")
     off = centroid_offsets(grid)
     bad = ["%s (%s, %s)" % (k, v[0], v[1]) for k, v in sorted(off.items()) if k != DUMMY and v != (0, 0)]
-    if bad:
+    if bad and not near:
         raise PatternError("not common-centroid; centroid offsets in pitches: %s" % ", ".join(bad), "override")
+    if bad:
+        return "not exactly common-centroid; centroid offsets in pitches: %s" % ", ".join(bad)
+    return ""
 
 
 def build(devices, rows=0, cols=0, style="symmetric", aspect=1.0, seed=1, override=None, iterations=None,
-          rho=0.9):
+          rho=0.9, centroid="near"):
     """A Pattern for ``devices`` ([(name, count)] or "A:4,B:4"). rows/cols
-    0 = automatic. Raises PatternError."""
+    0 = automatic. ``centroid``: "exact" refuses counts (or an override) with
+    no exact common centroid; "near" places them as near as it can and says
+    so in ``notes``. Raises PatternError."""
     if isinstance(devices, str):
         devices = parse_devices(devices)
+    if centroid not in CENTROIDS:
+        raise PatternError("centroid %r: one of %s" % (centroid, ", ".join(CENTROIDS)), "centroid")
+    near = centroid == "near"
     if override:
         grid = parse_grid(override)
-        check_centroid(grid, devices)
-        return Pattern(grid, devices, "override")
+        warn = check_centroid(grid, devices, near)
+        return Pattern(grid, devices, "override", [warn] if warn else [])
     if style not in STYLES:
         raise PatternError("style %r: one of %s" % (style, ", ".join(STYLES)), "style")
-    r, c = auto_shape(devices, rows, cols, aspect)
+    r, c = auto_shape(devices, rows, cols, aspect, near=near)
     notes = []
     if style == "checkerboard" and (r + c) % 2:
         notes.append("rows + cols is odd, so the mirror flips the checkerboard colour: "
                      "the pattern is common-centroid but not a pure checkerboard")
     if style == "optimized":
         # start from the best constructive pattern, so annealing can only improve on it
-        starts = [_construct(devices, r, c, s) for s in ("checkerboard", "interdigitated", "symmetric")]
+        starts = [_construct(devices, r, c, s, near) for s in ("checkerboard", "interdigitated", "symmetric")]
         grid = min(starts, key=lambda gr: corr_score(gr, devices, rho))
-        grid = optimize(grid, devices, seed=seed, iterations=iterations, rho=rho)
+        grid = optimize(grid, devices, seed=seed, iterations=iterations, rho=rho, near=near)
     else:
-        grid = _construct(devices, r, c, style)
-    check_centroid(grid, devices)
+        grid = _construct(devices, r, c, style, near)
+    warn = check_centroid(grid, devices, near)
+    if warn:
+        notes.insert(0, warn + " (no exact arrangement of these counts on %d x %d)" % (r, c))
     return Pattern(grid, devices, style, notes)
 
 
@@ -486,7 +582,7 @@ def corr_score(grid, devices, rho=0.9):
     return corr.score([n for n, _ in devices], dict(devices))
 
 
-def optimize(grid, devices, seed=1, iterations=None, rho=0.9):
+def optimize(grid, devices, seed=1, iterations=None, rho=0.9, near=False):
     """Anneal swaps of symmetric pairs (a half-cell and its mirror trade
     labels with another such pair). Centre, triads and dummies stay put,
     so the common centroid survives every move."""
@@ -494,7 +590,7 @@ def optimize(grid, devices, seed=1, iterations=None, rho=0.9):
     g = Grid(R, C)
     lab = {(i, j): grid[i][j] for i in range(R) for j in range(C)}
     counts = _layout_counts(devices, R, C)
-    fixed = set(_skeleton(g, counts))
+    fixed = set(_skeleton(g, counts, near))
     half = [u for u in g.half_cells(fixed) if lab[u] != DUMMY]
     devs = [n for n, _ in devices]
     if len({lab[u] for u in half}) < 2:

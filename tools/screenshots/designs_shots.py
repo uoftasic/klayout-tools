@@ -36,6 +36,7 @@ SHOTS = {
     "ota_miller": ("ota_miller/sky130A/ota_miller.gds", "sky130A", 900, 800),
     "bandgap": ("bandgap/sky130A/bandgap.gds", "sky130A", 1000, 800),
     "mixed_top": ("rtl_box/sky130A/mixed_top.gds", "sky130A", 900, 800),
+    "cdac6": ("cdac6/sky130A/cdac6.gds", "sky130A", 700, 900),
 }
 
 

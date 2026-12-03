@@ -25,6 +25,7 @@ EXPECT = {
     ("ota5t", "gf180mcuD"): {"a0": (40, 46), "ugbw": (7e6, 14e6)},
     ("ota5t_cc", "sky130A"): {"a0": (35, 43), "ugbw": (10e6, 20e6)},
     ("ota_miller", "sky130A"): {"a0": (70, 78), "ugbw": (7e6, 10e6), "phase_margin": (60, 72)},
+    ("cdac6", "sky130A"): {"gain": (0.999, 1.001), "dnl": (0, 0.001), "inl": (0, 0.001)},
     ("bandgap", "sky130A"): {"vnom": (1.16, 1.22), "span": (0, 0.01),
                              "vsettled": (1.16, 1.22), "settled_span": (0, 0.001)},
     ("ldo", "sky130A"): {"vout_1m": (1.33, 1.37), "vout_10m": (1.33, 1.37), "load_reg_mv_per_ma": (0, 1.5),

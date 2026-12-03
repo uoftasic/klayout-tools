@@ -1,6 +1,6 @@
 # PWR_FINGER: the metallised multi-finger power FET
 
-`sky130_tools/PWR_FINGER` (sky130A) is Magic's own multi-finger transistor with the metal a power device needs:
+`sky130_tools/PWR_FINGER` (sky130A) and `gf180mcu_tools/PWR_FINGER` (gf180mcuD, below) are Magic's own multi-finger transistor with the metal a power device needs:
 
 - every source/drain strip gets a met1 widened for via1, a via1 row and a met2 finger over it;
 - source fingers run up to a source bus above the device, drain fingers down to a drain bus below, on met2 or
@@ -63,8 +63,55 @@ f = finger.build("nfet_01v8", W=3200, w_finger=40.0, l=0.15, tiles=0)
 f.tiles, f.nf, f.tap_um          # 2, 80, 10.09
 ```
 
+## On gf180mcuD
+
+`gf180mcu_tools/PWR_FINGER` draws the same device from `gf180mcu_magic`'s cell: `nfet_03v3`, `pfet_03v3`,
+`nfet_05v0` and `pfet_05v0`. The differences from sky130A:
+
+- Magic's gf180 cell has no li. Each gate has its own metal1 pad and its guard ring is metal1, so nothing can leave
+  the cell on metal1. The generator takes the cell without its ring, widens each strip's metal1 over a via1 row
+  (0.28 um wide: via1 is 0.26 um with 0.01 um at the sides, 0.06 um at the ends), puts a metal2 finger on each
+  row, joins the gate pads with a metal1 bar and takes the gate out on metal2 over the ring to a metal1 pad on the
+  left.
+- The ring is `GUARD_RING`'s: p-tap round an nfet, n-tap and one solid n-well round a pfet, drawn 0.5 um
+  outside the device (outside the dualgate of a 5 V device, DV.3). Its metal1 carries the B pin.
+- `bus_metals` is `metal2` or `metal2,metal3`. One tile only: with the ring's top and bottom sides every diffusion
+  is within a few um of a tap. `body_to_source` ties the ring's top side to the source bus with a via1 and a metal2 jumper
+  between two source fingers. `tiles` other than 0 or 1 is refused.
+- Magic's strips run 0.245 um past their last contact, which puts a strip's corner 0.21 um from the next gate pad
+  at L 0.28 um (M1.2a, 0.23 um). The generator trims each strip to its last contact plus 0.06 um. At some finger
+  widths Magic's last contact sits so near the end of the diffusion that even the trimmed strip is too close to a
+  pad; that contact is left out and the strip ends where it keeps M1.2a. Where a drain finger's metal2 would come
+  within M2.2a of the gate's metal2 jumper, the gate via moves further left.
+- Fingers are 0.72 um or wider (`finger_w_min` in the rule table): narrower strips are under the metal1 minimum
+  area (M1.3). 0.72 um and every 0.05 um step from 0.75 to 3 um are clean in both DRC decks for all four devices.
+
+```python
+f = finger.build("pfet_03v3", W=20, w_finger=5.0, l=0.28, pdk="gf180mcuD", bus_metals=("metal2",))
+```
+
+`finger.point(..., pdk="gf180mcuD")` gives Ron, Qg, Ron·area and Ron·Qg as on sky130A. The sheet and contact
+resistances come from the rule table's `EXTRACT` (metal1-4 0.09 ohm/sq, via1-3 4.5 ohm, contacts 6.3 ohm on n+ and
+5.2 on p+). gf180 has no li, so each strip's current enters at metal1 over its contacts. The channel runs at the
+device's own supply (3.3 V or 5 V) with the PDK's tt models; `ron_sd` (the diffusion outside the channel) is
+sky130A-only. At W 40 um, 5 um fingers, L 0.28 um, metal2+metal3 buses:
+
+| device | Ron (ohm): channel / metal / contacts | Qg (pC) | Ron·Qg (mΩ·nC) | area (um²) | Ron·A (mΩ·mm²) |
+|---|---|---|---|---|---|
+| nfet_03v3 | 41.4: 40.0 / 1.13 / 0.28 | 0.19 | 7.7 | 129 | 5.3 |
+| pfet_03v3 | 113.1: 111.9 / 0.95 / 0.23 | 0.18 | 20.5 | 145 | 16.4 |
+
+The model's gate charge per um (4.7 fC on the 3.3 V devices, 6.6-7.8 on the 5 V ones) is 10-20 % above the
+electrical spec's C_ox·L·Vgs, the overlap capacitance.
+
+LVS compares against one device of the full W (`netgen_lvs(..., pdk="gf180mcuD")`); the gf180 netgen setup takes a
+bare W or L in metres, so the reference writes them with a `u`.
+
 ## Checks
 
 `tests/power/test_finger.py`: DRC-clean in the KLayout deck and Magic, one device of W in KLayout LVS and netgen
 (1.8 V, 5 V, pfet with met3 buses, body tied to source), three tiles, automatic tiling of a tall-finger device,
 the PCell's errors, and the metal resistance (`finger.ron_metal`).
+On gf180mcuD (`TestFingerGf180`): `nfet_03v3`, `pfet_03v3`, `nfet_05v0`, `pfet_05v0` at W 20 um and `nfet_03v3` at
+W 40 um with metal2+metal3 buses, and both polarities with the body tied to the source, each DRC-clean in gf180mcu.drc and Magic and matching one device in KLayout LVS
+and netgen with no property errors; the PCell and what it refuses; Ron and Ron·Qg from `finger.point`.

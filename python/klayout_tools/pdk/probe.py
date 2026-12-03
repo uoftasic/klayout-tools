@@ -38,6 +38,23 @@ def _ceil(x, grid):
     return round(math.ceil(x / grid - 1e-9) * grid, 6)
 
 
+def _cut_array(t, cut, n, space):
+    """An n x n array of ``cut`` ``space`` apart, inside the metals below and above it
+    (``t.stack``) at their enclosure rules. Array-spacing rules (gf180mcu Vn.2b) apply
+    only to arrays of 4 x 4 cuts or more, so two lone cuts never reach them."""
+    s = t.um(cut)
+    pitch = round(s + space, 6)
+    out = [(cut, (round(i * pitch, 6), round(j * pitch, 6), round(i * pitch + s, 6), round(j * pitch + s, 6)))
+           for i in range(n) for j in range(n)]
+    side = round((n - 1) * pitch + s, 6)
+    names = [m for m, *_ in t.stack]
+    for i, (lo, c, e_lo, e_hi) in enumerate(t.stack):
+        if c == cut:
+            for metal, e in ((lo, t.um(e_lo)), (names[i + 1], t.um(e_hi))):
+                out.append((metal, (-e, -e, round(side + e, 6), round(side + e, 6))))
+    return out
+
+
 def shapes(t, r, value):
     """[(layer name, (x1, y1, x2, y2))] that probe rule ``r`` at ``value``, near the origin."""
     g = t.grid
@@ -50,6 +67,8 @@ def shapes(t, r, value):
         return [(layer, (0, 0, value, value))]
     if r.kind == "space":
         cut = layer in t.rules and t.rules[layer].kind == "exact"
+        if cut and r.wide:
+            return _cut_array(t, layer, int(r.wide), value)
         if cut:
             w = h = t.um(layer)
         elif r.wide:

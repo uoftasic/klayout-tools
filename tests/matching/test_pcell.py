@@ -104,7 +104,7 @@ class TestPlacement(unittest.TestCase):
             self.assertEqual(len(props(ly, c)), n, mode)
 
     def test_error_marker(self):
-        ly, top, c = make("T", {"devices": "A:1,B:1"})
+        ly, top, c = make("T", {"devices": "A:1,B:1", "centroid": "exact"})
         texts = [s.text_string for li in ly.layer_indexes() for s in c.shapes(li).each() if s.is_text()]
         self.assertTrue(any(t.startswith("CC_ERROR") for t in texts), texts)
         ly, top, c = make("T", {"unit": "no_such_cell"})

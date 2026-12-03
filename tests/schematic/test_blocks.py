@@ -184,16 +184,38 @@ class TestBlocks(unittest.TestCase):
                     rt.route(a, b, net, insert=True)
         for d in ("x2", "x3", "x4"):
             rooms.copy(self.ly, top, sc, self.T, "x1", d)
+        # SCH-5: the copied copper keeps the Route tool's tags, each room's as branches of its own
+        branches = self.branches_by_room(top, sc)
+        self.assertEqual(sorted(branches), ["x1", "x2", "x3", "x4"])
+        self.assertEqual({len(b) for b in branches.values()}, {len(branches["x1"])})
+        for d in ("x2", "x3", "x4"):
+            self.assertFalse(branches[d] & branches["x1"], d)
         rep = self.s.make_block(self.ly, top, "x1", self.gds)
         self.assertEqual((rep["cell"], rep["replaced"], rep["kept"]), ("inv", ["x1", "x2", "x3", "x4"], {}))
         sc = self.s.link(self.ly, self.gds, top)["sidecar"]
         self.assertEqual(sorted((n, s["kind"]) for n, s in sc["instances"].items()),
                          [(p, "block") for p in ("x1", "x2", "x3", "x4")])
         self.assertEqual(rooms.read(self.ly, top), {})
+        self.assertTrue(self.tagged(self.ly.cell("inv")), "the block cell's copper lost its Route tags")
         self.assertTrue(self.s.check(self.ly, self.ly.cell("inv"), self.gds).clean)
         self.finish(top)
         self.assertTrue(self.s.check(self.ly, top, self.gds).clean)
         self.verify(spice)
+
+    def tagged(self, cell):
+        from klayout_tools.route.branches import ownership
+        return [(li, sh) for li in self.ly.layer_indexes() for sh in cell.shapes(li).each()
+                if ownership(sh) is not None]
+
+    def branches_by_room(self, top, sc):
+        """{room: {branch uid}} of the Route-tagged shapes inside each room."""
+        from klayout_tools.route.branches import ownership
+        from klayout_tools.schematic import rooms
+        out = {}
+        for path, r in rooms.read(self.ly, top).items():
+            box = r["box"].to_itype(self.ly.dbu)
+            out[path] = {ownership(sh)[0][1] for _, sh in self.tagged(top) if sh.bbox().inside(box)}
+        return out
 
     def test_make_block_refused(self):
         """A room whose devices differ from the block's own (x2: WN=3) can't be the block's cell."""

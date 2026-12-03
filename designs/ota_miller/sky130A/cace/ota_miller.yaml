@@ -41,8 +41,8 @@ pins:
     description: Positive supply
     type: power
     direction: inout
-    Vmin: 1.7
-    Vmax: 1.9
+    Vmin: 1.62
+    Vmax: 1.98
   VSS:
     description: Ground
     type: ground
@@ -126,13 +126,13 @@ parameters:
       corner:
         enumerate: [ss, tt, ff]
       vdd:
-        minimum: 1.7
+        minimum: 1.62
         typical: 1.8
-        maximum: 1.9
+        maximum: 1.98
       temperature:
         minimum: -40
         typical: 27
-        maximum: 130
+        maximum: 125
 
   gain_mc:
     description: DC gain, Monte Carlo (mismatch and process)

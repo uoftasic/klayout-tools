@@ -13,6 +13,7 @@ the layout is the room: move or resize it like any box. The sidecar's
 * ``fit``: rooms resized to their devices plus the margin (after Place again made one too small);
 * ``wires``: the top-level metal in a room that belongs to it (the nets of its
   devices), cut at the room's edge;
+* ``reconnect``: after a room was moved with its wires, the nets crossing its edge routed again;
 * ``copy``: one room's placement and wires repeated onto other rooms of the
   same block (devices matched by their path inside the block: ``x1/XM1`` is
   ``x2/XM1``), as is or mirrored; what no longer fits is reported.
@@ -229,6 +230,48 @@ def _routing_layers(table):
     return [n for n in names if n in table.layers]
 
 
+_TAG_KEYS = (props.ROUTE_BRANCH, props.ROUTE_WIDTH)
+
+
+def _tags(shape):
+    """The Route tool's properties on ``shape`` (its branch and wire width), so a copy or a cut piece of a routed
+    wire stays one that Unroute and Move Routed recognise."""
+    return {k: v for k in _TAG_KEYS if (v := shape.property(k)) is not None}
+
+
+def _insert(shapes, region, tags):
+    if not tags:
+        shapes.insert(region)
+        return
+    for poly in region.each():
+        shapes.insert(db.PolygonWithProperties(poly, tags))
+
+
+def _new_branches(layout, top):
+    """A function mapping a copied shape's tags to ones of a new branch: each source branch gets its own new
+    branch (the next creation order, a new UUID), with its member numbers and width kept, so the copy is a
+    route of its own and unrouting it leaves the source alone."""
+    from uuid import uuid4
+    from ..route.branches import PREFIX, ownership
+    order = [1 + max((t[0][0] for li in layout.layer_indexes() for sh in top.shapes(li).each()
+                      if (t := ownership(sh)) is not None), default=0)]
+    seen = {}
+
+    def retag(shape):
+        tags = _tags(shape)
+        own = ownership(shape)
+        if own is None:
+            tags.pop(props.ROUTE_BRANCH, None)
+            return tags
+        key, member = own
+        if key not in seen:
+            seen[key] = (order[0], uuid4().hex)
+            order[0] += 1
+        tags[props.ROUTE_BRANCH] = "%s%d:%s:%d" % (PREFIX, seen[key][0], seen[key][1], member)
+        return tags
+    return retag
+
+
 def wires(layout, top, sidecar, table, path):
     """[(layer name, Shape)] of the top cell's metal and cuts that belong to room ``path``: shapes touching its
     rectangle on a net of its devices (found by extraction)."""
@@ -287,7 +330,9 @@ def copy(layout, top, sidecar, table, src, dst, mirror=False):
     rep = {"placed": [], "missing": [], "wires": 0, "removed": 0, "overlaps": []}
     # both rooms' wires as they are now, before any device moves (moving changes what they touch)
     old_wires = wires(layout, top, sidecar, table, dst)
-    new_wires = [(name, db.Region(sh.polygon), sh.bbox()) for name, sh in wires(layout, top, sidecar, table, src)]
+    retag = _new_branches(layout, top)
+    new_wires = [(name, db.Region(sh.polygon), sh.bbox(), retag(sh))
+                 for name, sh in wires(layout, top, sidecar, table, src)]
     for name in members(sidecar, src):
         rel = name[len(src) + 1:]
         other = dst + "/" + rel
@@ -307,17 +352,17 @@ def copy(layout, top, sidecar, table, src, dst, mirror=False):
             continue
         outside = db.Region(sh.polygon) - drect
         if not outside.is_empty() and name not in cuts:
-            top.shapes(layout.layer(*table.layer(name))).insert(outside)
+            _insert(top.shapes(layout.layer(*table.layer(name))), outside, _tags(sh))
         sh.delete()
         rep["removed"] += 1
     rect = db.Region(sb.to_itype(layout.dbu))
     it = t.to_itrans(layout.dbu)
-    for name, poly, bbox in new_wires:
+    for name, poly, bbox, tags in new_wires:
         inner = sb.to_itype(layout.dbu)
         if name in cuts and not (inner.contains(bbox.p1) and inner.contains(bbox.p2)):
             continue
         piece = (poly & rect).transformed(it)
-        top.shapes(layout.layer(*table.layer(name))).insert(piece)
+        _insert(top.shapes(layout.layer(*table.layer(name))), piece, tags)
         rep["wires"] += 1
     _set_box(layout, top, read(layout, top)[dst], t * sb)
     # devices of the target that now overlap anything else
@@ -328,6 +373,70 @@ def copy(layout, top, sidecar, table, src, dst, mirror=False):
             if b != a and (b not in placed or b > a) and (insts[a].dbbox() & ib.dbbox()).area() > 1e-6:
                 rep["overlaps"].append((a, b))
     return rep
+
+
+def _in_room(path):
+    def ours(term):
+        return term.instance is not None and (term.instance == path or term.instance.startswith(path + "/"))
+    return ours
+
+
+def joined_across(layout, top, sidecar, table, path):
+    """The nets that connect room ``path`` to the rest of the cell now: a terminal inside and one outside, and no
+    flight line between the two sides. Select room records them, so Reconnect joins only these again."""
+    from .check import check
+    from ..route.maze import net_terminals
+    ours = _in_room(path)
+    res = check(layout, top, sidecar, table)
+    open_across = {net for net, pairs in res.pairs.items() for a, b in pairs if ours(a) != ours(b)}
+    both = {net for net, terms in net_terminals(layout, top, sidecar, table).items()
+            if any(ours(t) for t in terms) and not all(ours(t) for t in terms)}
+    return sorted(both - open_across)
+
+
+def reconnect(layout, top, sidecar, table, path, width=None, nets=None):
+    """After room ``path`` was moved with its wires (Select room, then KLayout's Move): the nets that cross its
+    edge joined again: each flight line between a terminal of the room and one outside it is routed, as Route all
+    does, then the router's wires left hanging near the room are removed (``stubs.remove``). Flight lines with both
+    ends inside or both outside are left alone. ``nets``: only these (``joined_across`` before the move), so a net
+    that never crossed the edge is not routed now.
+    Returns {"nets": [...], "routes": n, "failed": [(net, why)], "removed": n}."""
+    from .check import check
+    from ..route import maze, stubs
+    room = read(layout, top)[path]
+
+    ours = _in_room(path)
+
+    def crossing(res):
+        return sorted((p.distance(q), net, a, b, p, q) for net, pairs in res.pairs.items()
+                      if nets is None or net in nets
+                      for (a, b), (p, q) in zip(pairs, res.opens[net]) if ours(a) != ours(b))
+    todo = crossing(check(layout, top, sidecar, table))
+    out = {"nets": sorted({t[1] for t in todo}), "routes": 0, "failed": [], "removed": 0}
+    if not todo:
+        return out
+    # the flight lines between the room and the rest of the cell, shortest first, checking again after each
+    router = maze.Router(layout, top, table, width=width)
+    routes, tried = [], set()
+    while todo:
+        _, net, a, b, p, q = todo[0]
+        tried.add((net, str(a.at), str(b.at)))
+        try:
+            routes.append(router.route(a, b, net, insert=True, focus=(p, q)))
+        except maze.NoRoute as e:
+            out["failed"].append((net, str(e)))
+        todo = [t for t in crossing(check(layout, top, sidecar, table))
+                if (t[1], str(t[2].at), str(t[3].at)) not in tried]
+    out["routes"] = len(routes)
+    # the old wires' loose ends lie between the room's old place and the far terminals: within the room's size of
+    # the room or of a new route
+    window = db.DBox(room["box"])
+    for r in routes:
+        for region in r.shapes.values():
+            window += region.bbox().to_dtype(layout.dbu)
+    grow = max(room["box"].width(), room["box"].height())
+    out["removed"] = stubs.remove(layout, top, sidecar, table, window=window.enlarged(grow, grow))
+    return out
 
 
 # -- a room made into a block cell ---------------------------------------------------------------------------
@@ -382,9 +491,9 @@ def make_block(layout, top, sidecar, table, path, block_sidecar):
         li = layout.layer(*table.layer(name))
         poly = db.Region(sh.polygon)
         if name in cuts and (poly - rect).is_empty():
-            cell.shapes(li).insert(poly.transformed(it))
+            _insert(cell.shapes(li), poly.transformed(it), _tags(sh))
         elif name not in cuts:
-            cell.shapes(li).insert((poly & rect).transformed(it))
+            _insert(cell.shapes(li), (poly & rect).transformed(it), _tags(sh))
     out = {"cell": block, "replaced": [], "kept": {}}
     for p, r in sorted(rooms.items()):
         if r["block"] != block:
@@ -401,7 +510,7 @@ def make_block(layout, top, sidecar, table, path, block_sidecar):
             if sh.is_valid():
                 rest = db.Region(sh.polygon) - prect
                 if not rest.is_empty() and name not in cuts:
-                    top.shapes(layout.layer(*table.layer(name))).insert(rest)
+                    _insert(top.shapes(layout.layer(*table.layer(name))), rest, _tags(sh))
                 sh.delete()
         insts = instances_by_name(top)
         for n in members(sidecar, p):

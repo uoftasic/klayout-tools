@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "design": "buck",
+  "pdk": "gf180mcuD",
+  "top": "buck",
+  "blackboxes": [],
+  "date": "2026-12-03T07:22:41Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/buck/gf180mcuD/buck.gds",
+      "size": 1555244,
+      "sha256": "0bb196ceb71c07b95392497bb663e562c48e7ad2a79d5a1320f2baa5d26635f7"
+    },
+    "schematic": {
+      "path": "designs/buck/gf180mcuD/buck.spice",
+      "size": 756,
+      "sha256": "80d7f85395c47c21174121f847c45699bce94184674a5a48394fd969a14e2f94"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "buck": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "3a454166185461eb9a98ad7aa05af0a8e4009820-dirty",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

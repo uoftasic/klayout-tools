@@ -64,8 +64,12 @@ class TestLegacyTables(unittest.TestCase):
     def test_centroid(self):
         from klayout_tools.core import overlays
         from klayout_tools.matching import rules
-        # PLT-2 (A3): the unit labels left 81/79 for the 255/30 overlay, on every PDK; the rest is as before
-        tables = {pdk: {k: v for k, v in t.items() if k != "label_layer"} for pdk, t in rules.PDKS.items()}
+        # PLT-2 (A3): the unit labels left 81/79 for the 255/30 overlay, on every PDK; the rest is as before, except
+        # the "mim" and "mim_m4" tables that MAT-3 added after the legacy snapshot, and gf180mcuD's MIM bottom plate
+        tables = {pdk: {k: v for k, v in t.items() if k not in ("label_layer", "mim", "mim_m4")}
+                  for pdk, t in rules.PDKS.items()}
+        del tables["gf180mcuD"]["bottom_plates"]
+        self.assertEqual(self.legacy["centroid"]["gf180mcuD"].pop("bottom_plates", {}), {})
         legacy = {pdk: {k: v for k, v in t.items() if k != "label_layer"} for pdk, t in self.legacy["centroid"].items()}
         _close(self, _j(tables), legacy, "centroid")
         self.assertEqual({pdk: tuple(t["label_layer"]) for pdk, t in rules.PDKS.items()},
@@ -93,6 +97,25 @@ class TestTable(unittest.TestCase):
                     if r.kind not in ("area", None) and r.src != "use":
                         # on the grid
                         self.assertAlmostEqual(round(r.value / t.grid) * t.grid, r.value, places=9)
+
+    def test_extract_tables(self):
+        # power.analysis.ron's sheet and contact resistances (EXTRACT): every layer is the table's own
+        from klayout_tools.power.analysis import ron
+        for name in ("sky130A", "gf180mcuD"):
+            t = pdk_rules.get(name)
+            tc = ron.tech(name)
+            with self.subTest(pdk=name):
+                for m, rs in tc["metals"]:
+                    self.assertIn(m, t.layers)
+                    self.assertGreater(rs, 0)
+                for cut, lo, hi, r, size in tc["cuts"]:
+                    self.assertTrue({cut, lo, hi} <= set(t.layers), (cut, lo, hi))
+                    if cut in t.rules:                      # gf180mcuD's table stops at via3
+                        self.assertAlmostEqual(size, t.um(cut))
+                sd = tc["sd_contact"]
+                self.assertIn(sd["layer"], t.layers)
+                self.assertIn(sd["inject"], [m for m, _ in tc["metals"]])
+        self.assertEqual(ron.SKY130A["licon"], {"n": 185.0, "p": 585.0, "size": 0.17})
 
     def test_stack_keys_exist(self):
         for name, t in pdk_rules.tables().items():

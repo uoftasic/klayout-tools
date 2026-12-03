@@ -8,6 +8,7 @@ import os
 import random
 import sys
 import unittest
+from fractions import Fraction
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                                 "python"))
@@ -61,7 +62,7 @@ class TestCentroid(unittest.TestCase):
                     continue
                 for style in STYLES:
                     try:
-                        p = build(devs, R, C, style)
+                        p = build(devs, R, C, style, centroid="exact")
                     except PatternError:
                         continue    # infeasible shapes are refused, never drawn wrong
                     assert_cc(self, p)
@@ -76,17 +77,38 @@ class TestCentroid(unittest.TestCase):
 
     def test_infeasible(self):
         with self.assertRaises(PatternError):
-            build("A:1,B:1")
+            build("A:1,B:1", centroid="exact")
         with self.assertRaises(PatternError):
-            build("A:3,B:3", rows=2, cols=3)      # no centre cell, odd counts
+            build("A:3,B:3", rows=2, cols=3, centroid="exact")      # no centre cell, odd counts
         with self.assertRaises(PatternError):
-            build("A:4,B:4", rows=1, cols=4)      # too few cells
+            build("A:4,B:4", rows=1, cols=4)      # too few cells, either way
+
+    def test_near_centroid(self):
+        """Counts with no exact common centroid are placed as near as they can be, with a warning: the leftover
+        single units in mirrored pairs next to the centre, the rest paired as usual."""
+        # a binary DAC with a one-unit LSB and a one-unit termination: the two single units half a pitch off
+        # the centre on a diagonal, every other bit exact
+        for style in STYLES:
+            with self.subTest(style):
+                p = build("1:1:2:4:8:16:32", style=style)
+                off = centroid_offsets(p.grid)
+                self.assertEqual({k for k, v in off.items() if v != (0, 0) and k != "."}, {"A", "B"}, p.grid)
+                self.assertEqual(off["A"], tuple(-x for x in off["B"]))
+                self.assertLessEqual(max(abs(x) for x in off["A"]), 0.5)
+                self.assertIn("not exactly common-centroid", p.notes[0])
+        p = build("A:3,B:3", rows=2, cols=3)
+        self.assertEqual(sorted(centroid_offsets(p.grid)["A"]), sorted((0, Fraction(1, 6))), p.grid)
+        # an exact arrangement is still preferred when one exists
+        p = build("1:2:4:8")
+        self.assertEqual(p.notes, [])
+        assert_cc(self, p)
 
     def test_override(self):
         p = build("A:2,B:2", override="ABBA")
         self.assertEqual(p.grid, ("ABBA",))
         with self.assertRaises(PatternError):
-            build("A:2,B:2", override="AABB")     # A left of centre
+            build("A:2,B:2", override="AABB", centroid="exact")     # A left of centre
+        self.assertIn("A (-1, 0)", build("A:2,B:2", override="AABB").notes[0])
         with self.assertRaises(PatternError):
             build("A:2,B:2", override="ABBC")     # C is no device
         with self.assertRaises(PatternError):
@@ -199,6 +221,26 @@ class TestMetrics(unittest.TestCase):
         # a unit twice as wide as tall: fewer columns
         r, c = auto_shape(parse_devices("A:8,B:8"), aspect=2.0)
         self.assertLessEqual(c, r)
+
+
+
+class TestSpiralAndBlock(unittest.TestCase):
+    """MAT-3: spiral keeps each device in one run (least spread), block chessboard spreads the small devices in
+    the core and keeps the large ones in runs: between spiral and the evenly spread symmetric style."""
+
+    def test_dispersion_order(self):
+        from klayout_tools.matching import metrics
+        d = {s: metrics.evaluate(build("1:2:4:8:16:32", style=s))["dispersion"] for s in ("spiral", "block",
+                                                                                           "symmetric")}
+        self.assertLess(d["spiral"], d["block"])
+        self.assertLess(d["block"], d["symmetric"])
+
+    def test_block_columns(self):
+        """The 6-bit block chessboard has at most four devices in a column (the bottom-plate trunks that fit
+        beside a sky130A MIM unit with a common top plate); spiral has five."""
+        for style, most in (("block", 4), ("spiral", 5)):
+            p = build("1:2:4:8:16:32", style=style)
+            self.assertEqual(max(len({r[j] for r in p.grid} - {DUMMY}) for j in range(p.cols)), most, style)
 
 
 if __name__ == "__main__":

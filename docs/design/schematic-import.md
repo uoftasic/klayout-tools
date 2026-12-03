@@ -1,7 +1,7 @@
-# Schematic import: remaining gaps and room follow-ups
+# Schematic import: remaining gaps
 
-Roadmap: **SCH-3** (importer gaps, about ½ day plus device checks) and **SCH-5** (room follow-ups, after the
-rooms move to the sidecar in PLT-5). Status: SCH-3 parts 1 and 2 are done, part 3 is done for the poly and diffusion resistors (see below). The finished hierarchy work this builds on is in
+Roadmap: **SCH-3** (importer gaps, about ½ day plus device checks). The room follow-ups that were here (SCH-5) are
+done and described in [guide/schematic.md](../guide/schematic.md#rooms). Status: SCH-3 parts 1 and 2 are done, part 3 is done for the poly and diffusion resistors (see below). The finished hierarchy work this builds on is in
 [archive/sdl-hierarchy-plan.md](../archive/sdl-hierarchy-plan.md); the user docs are in
 [guide/schematic.md](../guide/schematic.md).
 Open decisions: none.
@@ -39,20 +39,3 @@ elements with gate area and perimeter); in netgen neither matches (it pairs the 
 `end_a|end_b` against the schematic's `1|2`), and routes onto the metal resistors can break Magic DRC with
 overlap and met1.7 hole errors. **Left:** the photodiode (no labels, three pieces for two pins: which is which
 needs Magic's extraction).
-
-## SCH-5: room follow-ups
-
-Show room outlines draws the edges of the current component bounds after each move; the translucent overlay is
-shelved because it did not reliably follow edits. The sidebar's room list calls Select room using the schematic
-instance path. It selects the saved outline and label, the linked devices, and the room wires contained within
-the boundary, so KLayout's native Move can move them as a group.
-
-Still to check, on hierarchical layouts and after the rooms move into the sidecar (PLT-5):
-
-- hidden annotations, native Move and Undo of a room selection;
-- reconnecting wires that cross the room boundary;
-- Route branch tags on copied copper: Copy room and Make block from room write clipped or transformed copper as
-  new shapes without tags, so Unroute and Move Routed (RTE-3) don't recognise them. Copy the tags with the
-  shapes.
-
-A dedicated room-pick mode is in the roadmap's backlog.

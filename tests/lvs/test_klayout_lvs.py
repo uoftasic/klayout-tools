@@ -82,6 +82,19 @@ class _Inverter(_Work):
         return verify.klayout_lvs(gds, "inv_pcell", sch, self.dir(self.PDK, name), pdk=self.PDK)
 
 
+class TestGf180ResistorLines(unittest.TestCase):
+    """xschem's gf180 poly resistors, rewritten as the deck extracts them (roadmap REF-2); no tools needed."""
+
+    def test_rewrite(self):
+        from klayout_tools.verify import signoff
+        text = ("XRT FB VOUT VSS ppolyf_u_1k r_width=1e-6 r_length=20e-6\n"
+                "M1 D G S B nfet_03v3 L=0.5u W=4u nf=2\n")
+        out = signoff._for_deck(text, "gf180mcuD")
+        self.assertIn("RRT FB VOUT VSS 20000 ppolyf_u_1k L=20u W=1u", out)
+        self.assertIn("M1 D G S B nfet_03v3 L=0.5u W=4u nf=2", out)
+        self.assertEqual(signoff._for_deck(text, "sky130A"), text)
+
+
 @unittest.skipUnless(HAVE_SKY, "needs klayout, Magic and sky130A")
 class TestSky130Inverter(_Inverter):
     PDK = "sky130A"

@@ -33,6 +33,7 @@ geometric ones.
 from dataclasses import dataclass
 
 import klayout.db as db
+from klayout_tools.core import props
 
 
 @dataclass
@@ -76,9 +77,11 @@ def mos_terminals(layout, inst, name, table):
     t = inst.dcplx_trans
     dbu = layout.dbu
     out = []
+    # strips alternate drain, source from the left; swapped (PLC-3: abutment on an even-finger device's source)
+    first, other = ("S", "D") if str(inst.property(props.MOS_SWAP)) == "1" else ("D", "S")
     for k, p in enumerate(strips):
         b = p.bbox().to_dtype(dbu)
-        out.append(Terminal(name, "D" if k % 2 == 0 else "S", "sd", t * inside_point(p, dbu), t * b))
+        out.append(Terminal(name, first if k % 2 == 0 else other, "sd", t * inside_point(p, dbu), t * b))
     for p in sorted(gates.each(), key=key):
         # the box is the whole poly shape (contact pad included), the probe point is on the channel
         shape = poly.interacting(db.Region(p))
@@ -123,7 +126,14 @@ def res_terminals(layout, inst, name, table):
            Terminal(name, "P", head_l, t * inside_point(ends[-1], dbu), t * ends[-1].bbox().to_dtype(dbu))]
     diff = _region(layout, cell, table.layer(diff_l)).merged()
     sd, gates = (diff - poly).merged(), (diff & poly).merged()
-    for p, layer in _body(layout, cell, table, sd, gates)[:1]:
+    bodies = _body(layout, cell, table, sd, gates)
+    if bodies and bodies[0][1] == "sd":
+        # no tap layer (gf180mcuD): bare diffusion round the resistor is a body only where a contact lands on it;
+        # otherwise the body is the substrate and has no terminal to connect
+        diff_cut = next((c for a, c, b in table.connect if a == diff_l), None)
+        contacts_d = _region(layout, cell, table.layer(diff_cut)) if diff_cut else db.Region()
+        bodies = [(p, layer) for p, layer in bodies if not (db.Region(p) & (contacts_d - poly)).is_empty()]
+    for p, layer in bodies[:1]:
         out.append(Terminal(name, "B", layer, t * inside_point(p, dbu), t * p.bbox().to_dtype(dbu)))
     return out
 

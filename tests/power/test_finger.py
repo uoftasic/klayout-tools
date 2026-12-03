@@ -213,3 +213,102 @@ class TestFinger(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
+HAVE_GF180 = HAVE_MAGIC and os.path.isdir(os.path.join(PDK_ROOT, "gf180mcuD", "libs.tech", "magic"))
+
+
+@unittest.skipUnless(HAVE_GF180, "needs klayout, Magic and gf180mcuD")
+class TestFingerGf180(unittest.TestCase):
+    """PWR_FINGER on gf180mcuD (roadmap PWR-7): DRC-clean in gf180mcu.drc and Magic, one device of W in both
+    LVS engines, for n and p devices at 3.3 V and 5 V and with metal2+metal3 buses."""
+
+    @classmethod
+    def setUpClass(cls):
+        import klayout_magic_pcells as kmp
+        kmp.register("gf180mcuD")
+        cls.work = tempfile.mkdtemp(prefix="finger_gf_")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.work, ignore_errors=True)
+
+    CASES = (("n33", {"device": "nfet_03v3", "W": 20, "l": 0.28}),
+             ("p33", {"device": "pfet_03v3", "W": 20, "l": 0.28}),
+             ("n50", {"device": "nfet_05v0", "W": 20, "l": 0.6}),
+             ("p50", {"device": "pfet_05v0", "W": 20, "l": 0.5}),
+             ("n33m3", {"device": "nfet_03v3", "W": 40, "l": 0.28, "bus_metals": ("metal2", "metal3")}),
+             ("p33t", {"device": "pfet_03v3", "W": 40, "l": 0.28, "bus_metals": ("metal2", "metal3"), "tie": True}),
+             ("n33t", {"device": "nfet_03v3", "W": 20, "l": 0.28, "tie": True}),
+             # the narrowest finger it draws (finger_w_min), and widths where Magic's last contact sits near the
+             # gate pads (0.85: a contact dropped) or a drain finger near the gate jumper (1.05: the gate via moved)
+             ("n33w72", {"device": "nfet_03v3", "W": 4.32, "l": 0.28, "wf": 0.72}),
+             ("p33w72", {"device": "pfet_03v3", "W": 4.32, "l": 0.28, "wf": 0.72}),
+             ("n50w72", {"device": "nfet_05v0", "W": 4.32, "l": 0.6, "wf": 0.72}),
+             ("n33w85", {"device": "nfet_03v3", "W": 5.1, "l": 0.28, "wf": 0.85}),
+             ("p33w105", {"device": "pfet_03v3", "W": 6.3, "l": 0.28, "wf": 1.05}))
+
+    def test_clean_and_matching(self):
+        from klayout_tools.power import finger
+        from klayout_tools.verify import signoff as verify
+        for name, kw in self.CASES:
+            with self.subTest(name):
+                tie = kw.get("tie", False)                   # body on the source: no B pin
+                wf = kw.get("wf", 5.0)
+                f = finger.build(kw["device"], W=kw["W"], w_finger=wf, l=kw["l"], pdk="gf180mcuD",
+                                 bus_metals=kw.get("bus_metals", ("metal2",)), body_to_source=tie)
+                self.assertEqual(f.nf, round(kw["W"] / wf))
+                gds = os.path.join(self.work, name + ".gds")
+                f.layout.write(gds)
+                w = os.path.join(self.work, name)
+                os.makedirs(w, exist_ok=True)
+                self.assertEqual(verify.klayout_drc(gds, "FINGER", w, pdk="gf180mcuD"), {})
+                self.assertEqual(verify.magic_drc(gds, "FINGER", w, pdk="gf180mcuD"), {})
+                spice, _ = verify.extract(gds, "FINGER", w, pdk="gf180mcuD")
+                ok, text = verify.netgen_lvs(spice, "FINGER", kw["device"], kw["W"], kw["l"], w, pdk="gf180mcuD",
+                                             body="S" if tie else "B")
+                self.assertTrue(ok, text[-1500:])
+                self.assertNotIn("property errors", text.lower())
+                ref = os.path.join(w, "ref.spice")
+                with open(ref, "w") as fh:
+                    fh.write(".subckt FINGER S D G%s\nM1 D G S %s %s L=%gu W=%gu\n.ends\n"
+                             % ("" if tie else " B", "S" if tie else "B", kw["device"], kw["l"], kw["W"]))
+                ok, info = verify.klayout_lvs(gds, "FINGER", ref, os.path.join(w, "kl"), pdk="gf180mcuD")
+                self.assertTrue(ok, info["circuits"])
+
+    def test_refuses_what_it_does_not_draw(self):
+        from klayout_tools.power import finger
+        with self.assertRaises(ValueError):
+            finger.build("nfet_03v3", W=20, w_finger=5.0, l=0.28, pdk="gf180mcuD", tiles=3)
+
+    @unittest.skipUnless(shutil.which("ngspice"), "needs ngspice")
+    def test_point(self):
+        # Ron and Ron x Qg on gf180mcuD: gf180's sheet and contact resistances (no li: the strips' current enters
+        # at metal1 over the contacts), the channel at 3.3 V
+        from klayout_tools.power import finger
+        p = finger.point("nfet_03v3", W=40.0, l=0.28, bus_metals=("metal2", "metal3"), pdk="gf180mcuD")
+        self.assertEqual((p["pdk"], p["vgs"]), ("gf180mcuD", 3.3))
+        self.assertAlmostEqual(p["Ron"], p["R_ch"] + p["R_metal"] + p["R_contacts"], places=9)
+        self.assertAlmostEqual(p["Ron_Qg_mohm_nC"], p["Ron"] * 1e3 * p["Qg_nC"], places=9)
+        self.assertTrue(0 < p["R_metal"] < 3.0, p["R_metal"])
+        # 16 strips of about 20 contacts at 6.3 ohm, each carrying 1/8 of its net's current: about 0.3 ohm
+        self.assertTrue(0.1 < p["R_contacts"] < 1.0, p["R_contacts"])
+        self.assertGreater(p["R_ch"], 10 * p["R_metal"])
+
+    def test_pcell(self):
+        import klayout.db as db
+        from klayout_tools import libraries
+        libraries.register(["gf180mcuD"])
+        ly = db.Layout()
+        ly.dbu = 0.001
+        name = libraries.NAMES["gf180mcuD"]
+        good = ly.create_cell("PWR_FINGER", name, {"device": "pfet_03v3", "W": 20.0, "w_finger": 5.0})
+        texts = lambda c: [s.text.string for s in c.shapes(ly.layer(255, 0)).each() if s.is_text()]  # noqa: E731
+        self.assertEqual(texts(good), [])
+        self.assertGreater(good.dbbox().width(), 4.0)
+        for bad in ({"device": "nfet_03v3", "tiles": 3}, {"device": "nfet_03v3", "L": 0.1},
+                    {"device": "nfet_03v3", "w_finger": 0.7}, {"device": "nfet_05v0", "w_finger": 0.3}):
+            with self.subTest(bad):
+                cell = ly.create_cell("PWR_FINGER", name, dict({"W": 20.0, "w_finger": 5.0}, **bad))
+                self.assertTrue(any(t.startswith("HW_ERROR PWR_FINGER") for t in texts(cell)))

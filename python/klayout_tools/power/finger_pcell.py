@@ -1,4 +1,4 @@
-"""``PWR_FINGER`` in the ``sky130_tools`` library: the metallised multi-finger
+"""``PWR_FINGER`` in the ``sky130_tools`` and ``gf180mcu_tools`` libraries: the metallised multi-finger
 power FET of ``finger.draw`` as a PCell (roadmap Phase 4.5).
 
 Magic's multi-finger device (sky130_magic, guard ring, gates joined on top),
@@ -9,11 +9,15 @@ left. Pins are labelled S, D (top bus metal), G (met1) and B (the ring, li),
 or, with ``body_to_source``, the ring is tied to the source fingers and there
 is no B pin.
 
+On gf180mcuD (roadmap PWR-7) it is the same device with metal2 (or metal2+metal3) buses over a metal1 ring: one
+tile, the four 3.3 V and 5 V devices Magic draws.
+
 Like HW_FET it never raises: values that can't be drawn give a 1 x 1 um box
 and an ``HW_ERROR PWR_FINGER: <reason>`` text on 255/0.
 """
 
 import klayout.db as db
+from klayout_tools import pdk as pdk_rules
 from klayout_tools.core import overlays
 
 from . import finger
@@ -21,29 +25,45 @@ from .rules import PDKS
 
 PCELL_NAME = "PWR_FINGER"
 PDK = "sky130A"
-BUS_CHOICES = ("met2", "met2,met3")
+BUS_CHOICES = {"sky130A": ("met2", "met2,met3"), "gf180mcuD": ("metal2", "metal2,metal3")}
 EDITABLE = ("device", "W", "w_finger", "L", "bus_w", "bus_metals", "body_to_source", "tiles")
 
 
-def devices():
+def devices(pdk=PDK):
     """The devices Magic draws as plain multi-finger cells (not the 16 V LDMOS)."""
-    return [n for n, d in PDKS[PDK]["devices"].items() if not d.get("ld")]
+    if pdk == "gf180mcuD":
+        return list(pdk_rules.get(pdk).devices)
+    return [n for n, d in PDKS[pdk]["devices"].items() if not d.get("ld")]
 
 
-def lmin(device):
-    return PDKS[PDK]["devices"][device]["lmin"] / 1000.0
+def lmin(device, pdk=PDK):
+    if pdk == "gf180mcuD":
+        return pdk_rules.get(pdk).devices[device]["lmin"] / 1000.0
+    return PDKS[pdk]["devices"][device]["lmin"] / 1000.0
 
 
-def check(v):
+def wmin(device, pdk=PDK):
+    """A finger's smallest W, um: the rule table's ``fet_w_min`` (``fet_w_min_hv`` for a 5 V device where the PDK
+    has one), or ``finger_w_min`` where the drawing needs more (gf180mcuD: room for a via1 row on each strip)."""
+    T = pdk_rules.get(pdk)
+    hv = T.devices.get(device, {}).get("hv") and "fet_w_min_hv" in T.rules
+    w = T.um("fet_w_min_hv" if hv else "fet_w_min")
+    return max(w, T.um("finger_w_min")) if "finger_w_min" in T.rules else w
+
+
+def check(v, pdk=PDK):
     """The reason ``v`` (parameter values) can't be drawn, or None."""
-    if v["device"] not in devices():
+    if pdk == "gf180mcuD":
+        if v["tiles"] not in (0, 1):
+            return "tiles %d: gf180mcuD draws one tile" % v["tiles"]
+    if v["device"] not in devices(pdk):
         return "device %s: not a multi-finger device here (16 V LDMOS: use HW_FET)" % v["device"]
-    if v["w_finger"] < 0.42:
-        return "finger width %.3f um: at least 0.42" % v["w_finger"]
+    if v["w_finger"] < wmin(v["device"], pdk) - 1e-9:
+        return "finger width %.3f um: at least %.3f" % (v["w_finger"], wmin(v["device"], pdk))
     if v["W"] < v["w_finger"]:
         return "W %.3f um is less than one finger (%.3f um)" % (v["W"], v["w_finger"])
-    if v["L"] and v["L"] < lmin(v["device"]):
-        return "L %.3f um: %s needs at least %.3f" % (v["L"], v["device"], lmin(v["device"]))
+    if v["L"] and v["L"] < lmin(v["device"], pdk):
+        return "L %.3f um: %s needs at least %.3f" % (v["L"], v["device"], lmin(v["device"], pdk))
     if v["bus_w"] < 0.5:
         return "bus width %.3f um: at least 0.5" % v["bus_w"]
     if v["tiles"] < 0:
@@ -62,16 +82,18 @@ def info_text(f):
 
 
 class FingerPCell(db.PCellDeclarationHelper):
-    def __init__(self):
+    def __init__(self, pdk=PDK):
         super().__init__()
-        devs = devices()
-        self.param("device", self.TypeString, "Device", default="nfet_01v8", choices=[(n, n) for n in devs])
+        self._pdk = pdk
+        devs = devices(pdk)
+        buses = BUS_CHOICES[pdk]
+        self.param("device", self.TypeString, "Device", default=devs[0], choices=[(n, n) for n in devs])
         self.param("W", self.TypeDouble, "Total width W", default=40.0, unit="um")
         self.param("w_finger", self.TypeDouble, "Finger width (about; W / fingers exactly)", default=5.0, unit="um")
         self.param("L", self.TypeDouble, "Gate length L (0 = device minimum)", default=0.0, unit="um")
         self.param("bus_w", self.TypeDouble, "S/D bus width", default=2.0, unit="um")
-        self.param("bus_metals", self.TypeString, "S/D buses on", default="met2",
-                   choices=[(c, c) for c in BUS_CHOICES])
+        self.param("bus_metals", self.TypeString, "S/D buses on", default=buses[0],
+                   choices=[(c, c) for c in buses])
         self.param("body_to_source", self.TypeBoolean, "Body tied to the source (no B pin)", default=False)
         self.param("tiles", self.TypeInt, "Tiles sharing tap runners (0 = as few as latch-up needs)", default=0)
         self.param("info", self.TypeString, "Result", default="", readonly=True)
@@ -84,21 +106,22 @@ class FingerPCell(db.PCellDeclarationHelper):
 
     def coerce_parameters_impl(self):
         v = self._values()
-        why = check(v)
+        why = check(v, self._pdk)
         if why:
             self.info = "not drawn: " + why
             return
         nf = max(1, int(round(v["W"] / v["w_finger"])))
-        self.info = "%d fingers of %.3f um, L %.3f um" % (nf, v["W"] / nf, v["L"] or lmin(v["device"]))
+        self.info = "%d fingers of %.3f um, L %.3f um" % (nf, v["W"] / nf, v["L"] or lmin(v["device"], self._pdk))
 
     def produce_impl(self):
         v = self._values()
         try:
-            why = check(v)
+            why = check(v, self._pdk)
             if why:
                 raise ValueError(why)
-            f = finger.draw(self.layout, self.cell, v["device"], v["W"], v["w_finger"], v["L"] or lmin(v["device"]),
-                            v["bus_w"], tuple(v["bus_metals"].split(",")), PDK,
+            f = finger.draw(self.layout, self.cell, v["device"], v["W"], v["w_finger"],
+                            v["L"] or lmin(v["device"], self._pdk),
+                            v["bus_w"], tuple(v["bus_metals"].split(",")), self._pdk,
                             body_to_source=bool(v["body_to_source"]), tiles=int(v["tiles"]))
             self.info = info_text(f)
         except Exception as e:

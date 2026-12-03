@@ -100,6 +100,18 @@ DESIGNS = {
             ("RB1", "r", {"P": "FB", "M": "RM", "B": "VSS"}, "min", 20.0, 1),
             ("RB2", "r", {"P": "RM", "M": "VSS", "B": "VSS"}, "min", 20.0, 1),
         ],
+        # gf180mcuD: the mirror at L 1 um; at 0.5 um the drain and gate stubs of the diode device are 0.47 um apart
+        # on the way to the same track (metal2.2a, 0.28 um)
+        "L": {"gf180mcuD": {"M3": 1.0, "M4": 1.0}},
+    },
+    # 6-bit binary-weighted capacitor DAC (roadmap REF-3): one 5 x 5 um MIM unit for bit 0 up to 32 for bit 5, top
+    # plates common (TOP, to a comparator), each bit's bottom plates on its own pin (to its switch). No termination
+    # unit: full scale is 63/63 of the reference. The layout is one CC_ARRAY with a common top plate.
+    "cdac6": {
+        "title": "6-bit binary-weighted capacitor DAC: common top plate, one bottom-plate pin per bit",
+        "pdks": ["sky130A"],
+        "ports": {"B0": "in", "B1": "in", "B2": "in", "B3": "in", "B4": "in", "B5": "in", "TOP": "out"},
+        "devices": [("C%d" % k, "c", {"P": "TOP", "M": "B%d" % k}, 5.0, 5.0, 1, 2 ** k) for k in range(6)],
     },
     # Synchronous buck power stage: pMOS high side, nMOS low side, each with a tapered inverter driver
     # (3 stages for the high side so HSON=1 turns it on, 2 for the low side). Dead time comes from the
@@ -121,6 +133,10 @@ DESIGNS = {
             ("MPH", "p", {"D": "SW", "G": "PGH", "S": "VIN", "B": "VIN"}, 100.0, "min", 20, 20),  # 2000 um
             ("MNL", "n", {"D": "SW", "G": "NGL", "S": "PGND", "B": "PGND"}, 100.0, "min", 20, 10),  # 1000 um
         ],
+        # gf180mcuD: the drivers at L 0.5; Magic's cell at the 0.28 minimum has metal1 corners 0.21 um apart
+        # (M1.2a). The two switches (PWR_FINGER) stay at the minimum.
+        "L": {"gf180mcuD": {n: 0.5 for n in ("MHN1", "MHP1", "MHN2", "MHP2", "MHN3", "MHP3", "MLN1", "MLP1",
+                                             "MLN2", "MLP2")}},
     },
 }
 
@@ -134,6 +150,7 @@ def schematic(design, pdk):
     n = 0
     for i, dev in enumerate(d["devices"]):
         name, kind, nets, w, l, nf = dev[:6]
+        l = d.get("L", {}).get(pdk, {}).get(name, l)           # a PDK's own gate length for a device
         m = dev[6] if len(dev) > 6 else 1
         x, y = 200 * i, 0
         if kind in ("r", "c"):

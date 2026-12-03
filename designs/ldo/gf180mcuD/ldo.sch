@@ -33,7 +33,7 @@ C {lab_pin.sym} 180 0 0 0 {name=l6 sig_type=std_logic lab=VREF}
 C {lab_pin.sym} 220 30 0 1 {name=l7 sig_type=std_logic lab=TAIL}
 C {lab_pin.sym} 220 0 0 1 {name=l8 sig_type=std_logic lab=VSS}
 C {symbols/pfet_03v3.sym} 400 0 0 0 {name=M3
-L=0.5u
+L=1u
 W=8u
 nf=2
 mult=1
@@ -46,7 +46,7 @@ C {lab_pin.sym} 380 0 0 0 {name=l10 sig_type=std_logic lab=N1}
 C {lab_pin.sym} 420 -30 0 1 {name=l11 sig_type=std_logic lab=VIN}
 C {lab_pin.sym} 420 0 0 1 {name=l12 sig_type=std_logic lab=VIN}
 C {symbols/pfet_03v3.sym} 600 0 0 0 {name=M4
-L=0.5u
+L=1u
 W=8u
 nf=2
 mult=1

@@ -189,3 +189,48 @@ finishes LVS in 13 s, the resistance extraction in 16 s and the capacitance extr
 single-threaded in Python for more than 30 minutes without writing the netlist, with `--check n` too. `--mode C` on
 the same layout finishes in about a minute, and RC on each switch alone in two. The step after the capacitance
 extraction (netlist assembly) seems to scale badly with the number of resistor nodes.
+
+kpex 0.13.0 (the PyPI release, run from the unpacked wheel with the image's tools) behaves the same on the same
+layout (Dec 3, 2026): LVS in 12 s, resistance extraction in 12 s (530 MiB), capacitance extraction in 50 s (760 MiB),
+then 35 minutes at 100 % of one core with no netlist, until it was stopped. Magic's R-C extraction
+(`cace --source rcx`) does extract the whole stage (3572 capacitors and 13833 resistors), but
+ngspice then needs about 4 GB per run on it, so CACE's default four parallel jobs were killed by the kernel's
+out-of-memory handler on a 16 GB machine; `-j 1` works.
+
+### 38. Magic: `extract do resistance` segfaults on the bandgap layout
+
+Kind: crash. Status: not filed. Repository: Magic (the build in IIC-OSIC-TOOLS 2026.11). On `designs/bandgap/sky130A/bandgap.gds`,
+the script CACE 2.13 uses for its rcx view (flatten the cell, `extract do unique`, `extract do resistance`,
+`extract all`, `ext2spice extresist on`) prints "Processing cell bandgap for resistance extraction. Extracting VDD,
+VREF, VSS" and then exits with SIGSEGV (exit code 139). `extresist tolerance 10` and `100` before `extract all`
+do not change it; without `extract do resistance` the same script finishes. The other sky130A reference designs
+(`ldo`, `ota5t`, `ota_miller`, `buck`) extract with resistance. The cause is not found; the crash comes after VSS, the third and last net it lists.
+
+Repro, from a folder with `bandgap.gds` and `bandgap.spice`, `magic -dnull -noconsole -rcfile $PDK_ROOT/sky130A/libs.tech/magic/sky130A.magicrc < in.tcl`:
+
+```
+gds flatglob guard_ring_gen*
+gds flatglob vias_gen*
+gds flatglob via_stack*
+gds read bandgap.gds
+load bandgap
+readspice bandgap.spice
+load bandgap
+select top cell
+expand
+flatten bandgap_flat
+load bandgap_flat
+select top cell
+cellname delete bandgap
+cellname rename bandgap_flat bandgap
+extract path cace_extfiles
+extract do unique
+extract do resistance
+extract all
+ext2spice lvs
+ext2spice cthresh 0.01
+ext2spice extresist on
+ext2spice -p cace_extfiles -o bandgap_rcx.spice
+quit -noprompt
+```
+

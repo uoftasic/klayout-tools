@@ -167,6 +167,29 @@ class TestKpex(unittest.TestCase):
         self.assert_close(net.port_resistance("S") + net.port_resistance("D"),
                           est["R_metal"] + est["R_contacts"], 0.15, "HW_FET S+D")
 
+    def test_gate_wiring(self):
+        # PWR-13: the gate net's extracted capacitance, per um of W. Measured Dec 3, 2026: PWR_FINGER 0.09 fF/um,
+        # HW_FET 4x4 0.66 fF/um (its poly grid runs under the S/D metal); the model's own gate capacitance is
+        # 1.24 fF/um, which kpex must not count again
+        import klayout.db as db
+        from klayout_tools.power import finger
+        from klayout_tools.power.analysis.qg import add_wiring, gate_wiring
+        from klayout_tools.power.waffle import WaffleParams, build
+        f = finger.build(W=40)
+        g = gate_wiring(f.layout, work=os.path.join(self.work, "qg_finger"))
+        self.assertAlmostEqual(g["C_G_fF"], g["ground_fF"] + sum(g["coupling_fF"].values()), places=9)
+        self.assertTrue({"S", "D"} <= set(g["coupling_fF"]), g)
+        self.assertTrue(0.03 < g["C_G_fF"] / 40 < 0.3, g)
+        w = build(WaffleParams(nx=4, ny=4))
+        ly = db.Layout()
+        ly.dbu = 0.001
+        w.write(ly, ly.create_cell("HW_FET"))
+        h = gate_wiring(ly, work=os.path.join(self.work, "qg_hw"))
+        self.assertTrue(0.3 < h["C_G_fF"] / w.report["W_total_um"] < 1.2, h)
+        row = add_wiring({"W_um": 40.0, "Ron": 10.0, "Qg_nC": 1e-4}, f.layout, vgs=1.8)
+        self.assertAlmostEqual(row["Qg_nC"], 1e-4 + row["C_G_fF"] * 1.8e-6, places=12)
+        self.assertAlmostEqual(row["Ron_Qg_mohm_nC"], 10.0 * 1e3 * row["Qg_nC"], places=9)
+
     def test_cc_array(self):
         import klayout.db as db
         from klayout_tools.matching import pcell, router

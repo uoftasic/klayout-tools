@@ -13,7 +13,8 @@ SOURCES = ("kl", "mg", "cif", "tcl", "drm", "use")
 
 # What a probe draws for a rule (pdk_rules.probe), with ``on`` naming the layers:
 #   width  one rectangle of layer on[0], ``value`` wide
-#   space  two rectangles of on[0], ``value`` apart (``wide``: their width)
+#   space  two rectangles of on[0], ``value`` apart (``wide``: their width; for a cut layer, an
+#          array of ``wide`` x ``wide`` cuts ``value`` apart inside the metals around it)
 #   enc    a square of on[1] (``size`` or the layer's width rule) inside on[0], enclosed by ``value``
 #   area   a rectangle of on[0] of area ``value`` (um2)
 #   exact  like width, for cuts whose size is fixed (also fails above the value)

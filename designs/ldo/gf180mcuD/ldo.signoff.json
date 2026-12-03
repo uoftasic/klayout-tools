@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "design": "ldo",
+  "pdk": "gf180mcuD",
+  "top": "ldo",
+  "blackboxes": [],
+  "date": "2026-12-03T06:11:39Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/ldo/gf180mcuD/ldo.gds",
+      "size": 244984,
+      "sha256": "f710176c58a68a1520a855e6f575d87e96594435b14aa2519b9dcbc6d9d66d92"
+    },
+    "schematic": {
+      "path": "designs/ldo/gf180mcuD/ldo.spice",
+      "size": 578,
+      "sha256": "d77534f43a15e23bb236a4ae88d60564efc8be6a17ea4b23d49ac8856f6fbd2c"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "ldo": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "704c0f825975fba621db697b31a7b5cd003be6fb-dirty",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

@@ -1,0 +1,173 @@
+#--------------------------------------------------------------
+# CACE datasheet of the buck power stage (roadmap SIM-2)
+#   cd designs/buck/sky130A && cace cace/buck.yaml --source schematic
+# Conditions come from the PDK's PVT table (klayout_tools.pdk, sim.pvt, roadmap SIM-7);
+# tests/sim/test_datasheets.py checks that they still do.
+#--------------------------------------------------------------
+
+name:           buck
+description:    Buck power stage, three-stage drivers and one pMOS and one nMOS switch, 5 MHz, D = 0.5
+PDK:            sky130A
+
+cace_format:    5.2
+
+authorship:
+  designer:         klayout-tools
+  license:          Apache 2.0
+
+paths:
+  root:             ..
+  schematic:        .
+  layout:           .
+  netlist:          cace_netlist
+  documentation:    cace_docs
+
+pins:
+  HSON:
+    description: High-side gate-drive input (high turns the pMOS off)
+    type: signal
+    direction: input
+  LSON:
+    description: Low-side gate-drive input (high turns the nMOS on)
+    type: signal
+    direction: input
+  SW:
+    description: Switching node
+    type: signal
+    direction: output
+  VIN:
+    description: Power supply
+    type: power
+    direction: inout
+    Vmin: 1.62
+    Vmax: 1.98
+  PGND:
+    description: Power ground
+    type: ground
+    direction: inout
+
+default_conditions:
+  vdd:
+    description: Supply voltage (also the gate-drive swing)
+    display: Vin
+    unit: V
+    typical: 1.8
+  cf:
+    description: Output capacitor (the inductor is 1 µH)
+    display: CF
+    unit: µF
+    typical: 1
+  rload:
+    description: Load resistor
+    display: Rload
+    unit: Ω
+    typical: 9
+  corner:
+    description: Process corner
+    display: Corner
+    typical: tt
+  temperature:
+    description: Ambient temperature
+    display: Temp
+    unit: °C
+    typical: 27
+
+parameters:
+  switching:
+    display: Switching
+    description: Output, efficiency, input-current peak and switching-node excursions, averaged over 6 to 12 µs
+    spec:
+      vout_avg:
+        display: VOUT, average
+        unit: V
+        minimum:
+          value: 0.5
+        typical:
+          value: any
+        maximum:
+          value: 1.0
+      vout_ripple:
+        display: VOUT ripple, p-p
+        unit: mV
+        maximum:
+          value: 70
+      eff:
+        display: Efficiency
+        unit: V/V
+        minimum:
+          value: 0.7
+        typical:
+          value: any
+      ipk:
+        display: Peak input current
+        unit: mA
+        maximum:
+          value: 200
+      sw_min:
+        display: SW minimum
+        unit: V
+        minimum:
+          value: -1.4
+      sw_over:
+        display: SW above VIN
+        unit: V
+        maximum:
+          value: 0.1
+    tool:
+      ngspice:
+        template: sw.sch
+        format: ascii
+        suffix: .data
+        variables: [vout_avg, vout_ripple, eff, ipk, sw_min, sw_over]
+    plot:
+      eff_vs_temp:
+        type: xyplot
+        xaxis: temperature
+        yaxis: eff
+      eff_vs_corner:
+        type: xyplot
+        xaxis: corner
+        yaxis: eff
+    conditions:
+      corner:
+        enumerate: [ss, tt, ff]
+      vdd:
+        minimum: 1.62
+        typical: 1.8
+        maximum: 1.98
+      temperature:
+        minimum: -40
+        typical: 27
+        maximum: 125
+
+  eff_mc:
+    description: Efficiency, Monte Carlo (mismatch and process)
+    display: Efficiency MC
+    unit: V/V
+    spec:
+      eff:
+        minimum:
+          value: 0.7
+        typical:
+          value: any
+    tool:
+      ngspice:
+        template: sw_mc.sch
+        collate: iterations
+        format: ascii
+        suffix: .data
+        variables: [eff]
+    plot:
+      eff_mc:
+        type: histogram
+        xaxis: eff
+    conditions:
+      iterations:
+        description: Monte Carlo iterations
+        display: Iterations
+        minimum: 1
+        maximum: 20
+        step: linear
+        stepsize: 1
+      corner:
+        typical: mc

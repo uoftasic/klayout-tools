@@ -67,6 +67,11 @@ A and B nets, within 3%. Its capacitance does not match as closely: the gates di
 B_G 11.0 fF) and the drains by 5%. The router's track assignment is not symmetric for the gate nets. That is
 input for the constraint checker (MAT-2).
 
+The 6-bit capacitor DAC (`designs/cdac6`, CC mode) extracts each MIM capacitor as coupling between its plates'
+nets: per unit, each bit's capacitance to `TOP` is within 0.3% of the others' (55.23 to 55.40 fF). Its testbench
+on that netlist gives gain 0.9924, DNL 0.024 LSB and INL 0.015 LSB, against 0.9933, 0.025 and 0.016 on Magic's
+extraction. kpex puts 26.8 fF from `TOP` to the substrate, Magic 24.1 fF (`tests/designs/test_cdac6.py`).
+
 ## Limits
 
 - **Time on large layouts:** RC mode on the whole buck reference (two power FETs of 2000 µm) had not finished

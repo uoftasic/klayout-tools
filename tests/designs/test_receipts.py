@@ -141,8 +141,9 @@ class TestAudit(unittest.TestCase):
         self.assertTrue(cells[7].startswith(r["date"][:10]))
 
     def test_select(self):
-        both = [t for t in self.audit.TARGETS if t[0] == "buck"]
+        both = [t for t in self.audit.TARGETS if t[0] == "buck" and t[1] == "sky130A"]
         self.assertEqual(self.audit.select(["buck/sky130A"]), both)
+        self.assertEqual([t[1] for t in self.audit.select(["buck/gf180mcuD"])], ["gf180mcuD"])
         self.assertEqual([t[2] for t in self.audit.select(["buck_hw/sky130A"])], ["buck_hw"])
         with self.assertRaises(SystemExit):
             self.audit.select(["nope/sky130A"])

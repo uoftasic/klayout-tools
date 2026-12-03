@@ -208,10 +208,11 @@ for c in pvt.grid("sky130A", corners=("tt", "ss", "ff")):
 ```
 
 The power-stage template takes the same corner names, with `Point(corner="ss", temp=125)`, and loads the
-right library on either PDK. CACE keeps the corners for datasheets (SIM-2); this grid is for SIM-4's sweeps.
+right library on either PDK. The CACE datasheets of the reference designs take their conditions from this grid
+(`sim.datasheet.problems` checks that they still do; see [designs/README.md](../../designs/README.md#cace-datasheets-roadmap-sim-2)).
 
 ## Not yet
 
 - A dialog to edit configs and see the bindings in the hierarchy.
-- CACE runs with kpex views. CACE's own `--source rcx` uses Magic's extraction.
+- CACE runs with kpex views. CACE's own `--source rcx` uses Magic's extraction, which is what the datasheets use.
 - Running the PVT grid through SIM-4's sweeps (the runner and the grid exist; the sweep that uses both is next).

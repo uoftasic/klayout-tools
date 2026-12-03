@@ -1,0 +1,10 @@
+** sch_path: /repo/designs/cdac6/sky130A/cdac6.sch
+.subckt cdac6 B0 B1 B2 B3 B4 B5 TOP
+*.PININFO B0:I B1:I B2:I B3:I B4:I B5:I TOP:O
+XC0 TOP B0 sky130_fd_pr__cap_mim_m3_1 W=5 L=5
+XC1 TOP B1 sky130_fd_pr__cap_mim_m3_1 W=5 L=5 m=2
+XC2 TOP B2 sky130_fd_pr__cap_mim_m3_1 W=5 L=5 m=4
+XC3 TOP B3 sky130_fd_pr__cap_mim_m3_1 W=5 L=5 m=8
+XC4 TOP B4 sky130_fd_pr__cap_mim_m3_1 W=5 L=5 m=16
+XC5 TOP B5 sky130_fd_pr__cap_mim_m3_1 W=5 L=5 m=32
+.ends

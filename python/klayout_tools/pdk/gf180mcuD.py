@@ -36,6 +36,8 @@ CUT_OUT = [("poly2", "res_mk"), ("via4", "fusetop")]
 RULES = {
     "comp_w": R(0.22, "DF.1a", "drm", kind="width", on="comp"),
     "comp_s": R(0.28, "DF.3a", "drm", kind="space", on="comp"),
+    "fet_w_min": R(0.22, "DF.2a", "drm", note="minimum channel width (a finger's W), 3.3 V"),
+    "fet_w_min_hv": R(0.30, "DF.2a", "drm", note="minimum channel width (a finger's W), 5 V/6 V column"),
     "lu_max": R(20.0, "DF.13/DF.14", "drm", note="LV active to well or substrate tap"),
     "ndiff_nwell_s": R(0.43, "DF.16", "drm", note="LV n-active to unrelated n-well"),
     "nwell_comp_enc": R(0.12, "DF.4c", "drm", note="n-well around an n-tap"),
@@ -63,6 +65,9 @@ RULES = {
     "via1_s_array": R(0.36, "V1.2b", "drm", kind="space", on="via1", wide=4,
                        note="arrays of 4 x 4 cuts or more (wide: cuts on a side); route via arrays, RTE-11"),
     "via1_enc": R(0.06, "V1.4a", "drm", note="V1.3c/V1.4a, the two-sided value used all round"),
+    "via1_enc_side": R(0.01, "V1.3/V1.4", "drm",
+                       note="beside a via1: metal1 0.00 (Vn.3), metal2 0.01 (Vn.4); metal under 0.34 wide keeps "
+                            "via1_enc (0.06) at its line ends"),
     "metal2_w": R(0.28, "M2.1", "drm", kind="width", on="metal2"),
     "metal2_s": R(0.28, "M2.2a", "drm", kind="space", on="metal2"),
     "metal2_s_wide": R(0.30, "M2.2b", "drm", kind="space", on="metal2", wide=10.5),
@@ -84,10 +89,54 @@ RULES = {
     "metal4_w": R(0.28, "M4.1", "drm", kind="width", on="metal4"),
     "metal4_s": R(0.28, "M4.2a", "drm", kind="space", on="metal4"),
     "metal4_area": R(0.1444, "M4.3", "drm", kind="area", on="metal4"),
+    "via4": R(0.26, "V4.1", "drm"),
+    "via4_s": R(0.26, "V4.2a", "drm"),
+    "via4_enc": R(0.06, "V4.4a", "drm"),
+    "metal5_w": R(0.44, "MT.1", "drm", note="top metal 9K and 11K; 0.36 at 6K"),
+    "metal5_s": R(0.46, "MT.2a", "drm", note="top metal 9K and 11K; 0.38 at 6K"),
+    "metal5_area": R(0.5625, "MT.4", "drm"),
+    # MIM option B (FuseTop between metal4 and metal5; Magic's cap_mim_2p0fF)
+    "fusetop_via3_s": R(0.66, "MIMTM.3", "mg", note="via3 in a bottom plate to the MIM cap: Magic counts only "
+                        "plain metal4, not a via3 contact, as the plate's 0.6 um enclosure of FuseTop; 0.6 plus a "
+                        "margin for the contact"),
+    "fusetop_met4_s": R(2.26, "MIMTM.1", "drm", note="the bottom plate (FuseTop grown by 1.06 um) to other metal4 "
+                        "1.2 um: 2.26 um from FuseTop"),
+    "fusetop_bottom_s": R(1.66, "MIMTM.1", "drm", note="between two units' metal4 bottom plates: 1.2 um from the "
+                          "virtual bottom plate (FuseTop + 1.06), and Magic draws metal4 0.6 um round FuseTop"),
+    # PWR_FINGER (roadmap PWR-7)
+    "finger_ring_clear": R(0.5, "", "use", note="PWR_FINGER: the device's outline to its guard ring's tap"),
+    "finger_gate_via_x": R(0.5, "", "use", note="PWR_FINGER: the gate bar's via1, left of the first gate pad"),
+    "finger_w_min": R(0.72, "", "use",
+                      note="PWR_FINGER: the narrowest finger it draws clean; below it each strip's metal1 is under "
+                           "metal1_area (M1.3). Swept 0.6-3.0 um in steps of 0.05 on all four devices in both decks"),
 }
 
-DEVICES = {}
+# Poly resistors: sheet resistance in ohm per square, as the KLayout LVS deck extracts R = rs * L / W (the
+# electrical spec, 6.1A: ppolyf_u_1k 800 / 1000 / 1200 min / typ / max)
+# (signoff rewrites xschem's subcircuit lines into R cards with this value)
+RESISTORS = {"ppolyf_u_1k": 1000.0}
+
+# MOS devices Magic draws (lmin in nm: PL.2, 0.28 at 3.3 V, 0.6 / 0.5 for the 5 V n / p devices)
+# vdd: the gate drive Ron and Qg are taken at (power.analysis.sweep.channel); element: how sm141064.ngspice
+# defines the device, M (a model) or X (the 5 V devices are subcircuits).
+DEVICES = {
+    "nfet_03v3": {"kind": "n", "hv": False, "lmin": 280, "vt": [], "vdd": 3.3},
+    "pfet_03v3": {"kind": "p", "hv": False, "lmin": 280, "vt": [], "vdd": 3.3},
+    "nfet_05v0": {"kind": "n", "hv": True, "lmin": 600, "vt": [], "vdd": 5.0, "element": "X"},
+    "pfet_05v0": {"kind": "p", "hv": True, "lmin": 500, "vt": [], "vdd": 5.0, "element": "X"},
+}
 MODEL_PREFIX = ""
+
+# Sheet and contact resistances for power.analysis.ron's network solve (as sky130A's EXTRACT): Magic's extraction
+# values from gf180mcuD.tech (style ngspice), the same as the electrical spec's typical values (5.1, 5.2):
+# metal1-4 90 mohm/sq, metal5 (9 kA top metal) 40; M1 to N+ 6.3 ohm, to P+ 5.2 ohm per 0.22 um contact; via1-4
+# 4.5 ohm per 0.26 um via. No li: a strip's contacts land on metal1.
+EXTRACT = {
+    "metals": [("metal1", 0.09), ("metal2", 0.09), ("metal3", 0.09), ("metal4", 0.09), ("metal5", 0.04)],
+    "cuts": [("via1", "metal1", "metal2", 4.5, 0.26), ("via2", "metal2", "metal3", 4.5, 0.26),
+             ("via3", "metal3", "metal4", 4.5, 0.26), ("via4", "metal4", "metal5", 4.5, 0.26)],
+    "sd_contact": {"layer": "contact", "inject": "metal1", "n": 6.3, "p": 5.2, "size": 0.22},
+}
 ALLOWS_45_FET = True     # PL.7
 ALLOWS_45_METAL = True
 
@@ -103,6 +152,8 @@ PVT = {
     "corners": {"tt": "typical", "ss": "ss", "ff": "ff", "sf": "sf", "fs": "fs"},
     "supply": (2.97, 3.3, 3.63),
     "temps": (-40.0, 27.0, 125.0),
+    # one MOSFET in a deck written from scratch: W and L with their unit; {el} is the device's element (DEVICES)
+    "mos": "{el}1 {d} {g} {s} {b} {model} w={w}u l={l}u",
 }
 
 

@@ -19,9 +19,10 @@ the library browser and set:
 | Unit cell | a dropdown of every device in the registered `*_magic` libraries, grouped MOS, MIM cap, varactor, resistor, diode, fixed cell (box-paint generators such as vias are left out); with more than one PDK registered, each entry starts with its PDK |
 | Unit parameters | `w=1 l=0.5 nf=2 guard=1`: any parameters of that PCell, typed after its declaration. Picking a unit fills in its size parameters (w, l, nf, nx, ny, guard) unless you have typed your own that fit the new unit. For MOS the offer is at least w=1, l=0.5, nf=2, because Magic's minimum-size defaults break m1.6 on their own |
 | Devices | `A:4,B:4`, or a bare ratio `1:2:4:8` (named A, B, C, ...). Names are one letter or digit |
-| Pattern style | `interdigitated`, `checkerboard`, `symmetric`, `optimized` (default) |
+| Pattern style | `interdigitated`, `checkerboard`, `symmetric`, `optimized` (default), `spiral`, `block` |
 | Rows, Columns | 0 = automatic (fewest dummies traded against a square footprint in um) |
-| Pattern override | a hand-written grid such as `ABBA/BAAB` (`.` = dummy); refused unless it is common-centroid |
+| Pattern override | a hand-written grid such as `ABBA/BAAB` (`.` = dummy); one that is not common-centroid is drawn with a warning, or refused with Common centroid "exact only" |
+| Common centroid | "nearest when exact is impossible, with a warning" (default) or "exact only: refuse otherwise". See [Near common centroid](#near-common-centroid) |
 | Dummies | full ring, left/right columns, or none |
 | Gap x, Gap y | space between unit bounding boxes; 0 = the DRC minimum for the PDK (sky130A only so far) |
 | Seed | for the optimized style |
@@ -109,6 +110,7 @@ cd python
 python3 -m klayout_tools.matching A:4,B:4 --style optimized      # grid + full report
 python3 -m klayout_tools.matching 1:2:4:8:16 --compare           # one line per style
 python3 -m klayout_tools.matching A:2,B:2 --override ABBA/BAAB   # check a hand-made grid
+python3 -m klayout_tools.matching 1:1:2:4:8 --centroid exact      # refuse what has no exact centroid
 python3 -m klayout_tools.matching A:4,B:4 --variation 'area=1 avt=3 abeta=1'
 ```
 
@@ -118,7 +120,9 @@ other flows such as gdsfactory or Glayout can use it too.
 ## How a pattern is built
 
 All the constructions keep every device's centroid exactly at the array
-centre. This is checked with exact fractions before anything is drawn.
+centre whenever the counts allow it. This is checked with exact fractions
+before anything is drawn. Counts that don't allow it are placed as near as
+they can be ([Near common centroid](#near-common-centroid)).
 
 - **Symmetric pairs.** A cell and its 180 degree mirror always hold the
   same device.
@@ -127,8 +131,8 @@ centre. This is checked with exact fractions before anything is drawn.
   *triad*: three cells {a, b, -(a+b)} whose centroid is the centre. Triads
   come in mirrored pairs, so the remaining cells still pair up. This is
   why 3:5 fits on a 3 x 3 grid (`BAB/B.A/ABB`), which pure point symmetry
-  cannot do. Two devices with a single unit each are refused, because only
-  one unit can sit on the centre.
+  cannot do. Two devices with a single unit each have no exact
+  arrangement, because only one unit can sit on the centre.
 - **Dummies.** Cells not used by a device are dummies, also placed in
   pairs, on the outermost cells.
 - **Styles.**
@@ -139,6 +143,34 @@ centre. This is checked with exact fractions before anything is drawn.
   - `optimized`: starts from the best of the three constructions above,
     then anneals swaps of symmetric pairs. It is never worse than the
     constructive styles, and every swap keeps the common centroid.
+  - `spiral`: square rings outward from the centre, round each ring by
+    angle, each device's units in one run, the smallest device innermost
+    (Karmokar et al., DATE 2022). Least spread of all (dispersion 6.9 for a
+    1:2:4:8:16:32 array, against 13.3 for `symmetric`), shortest wiring.
+  - `block`: block chessboard, the same order with the smaller devices
+    (together under half the units) spread over the core and the larger
+    ones in runs outside: dispersion 8.7 on the same array, and at most
+    four devices in a column, which keeps a common-top-plate MIM array's
+    columns at their narrowest.
+
+### Near common centroid
+
+Some count sets have no exact common centroid: two devices with one unit each (a binary capacitor DAC with a
+one-unit LSB and a one-unit termination, `1:1:2:4:8:16:32`), odd counts on a grid with no centre cell, or more
+odd counts than there is room for triads. With **Common centroid** "nearest when exact is impossible, with a
+warning" (the default) such arrays are still drawn:
+
+- An exact arrangement is always preferred: the automatic shape is one with an exact common centroid if any
+  shape has one, and only then the best near one.
+- Each odd count that has no exact place leaves one unit over. The leftover units go in mirrored pairs on the
+  free cells nearest the centre, the smallest devices nearest, so the two units of a pair are offset by the
+  same amount in opposite directions. Every other unit is paired as usual, so all other devices stay exact.
+- The form's report line, the command-line report and `pattern.notes` give each off-centre device's centroid
+  offset in pitches. For `1:1:2:4:8:16:32` on 8 x 8 that is A (1/2, 1/2) and B (-1/2, -1/2): the two single
+  units sit diagonally next to the centre; bits 2 to 32 are exact.
+
+"exact only: refuse otherwise" (`centroid="exact"` in `pattern.build`, `--centroid exact`) refuses them as
+before. A hand-written override that is not common-centroid follows the same choice.
 
 ## The report
 
@@ -301,32 +333,88 @@ Magic, latch-up rules included, and match netgen LVS with `B` as their body pin.
 
 ## Routing MIM capacitor arrays (MAT-3)
 
-With **Routing** set to "common bottom plate + met5 top-plate trunks (MIM units)", CC_ARRAY wires an array of
-sky130A `cap_mim_m3_1` units (`matching/cap_router.py`):
+CC_ARRAY wires arrays of MIM units (`matching/cap_router.py`) in one of two ways, set by **Routing**. The
+table and the lists below describe sky130A `cap_mim_m3_1`; the units whose top plate is on the top metal
+follow after them.
 
-- **Common bottom plate.** One met3 sheet under the whole array joins every unit's bottom plate: pin `BOT`.
-- **Top-plate trunks.** Left of each column, in the channel between it and the one before, a vertical met5
-  trunk for each device with units in that column. Each top plate reaches its device's trunk on a met4 tab,
-  with via4 cuts on the tab: not on the plate, where Magic refuses via4 stacked on the unit's via3 across cells.
-  The trunks stay wholly off the top plates, and their order is mirrored on alternate columns, so in a balanced
-  pattern every device crosses the others' tabs equally.
-- **Buses.** Above the array, one met4 bus per device, pin and label at its left end; each trunk climbs on met5
-  over the other buses to a via4 on its own.
-- **Column pitch.** met5 is 1.6 um wide at 1.6 um spacing on sky130A, so each device in a column adds 3.2 um to
-  the channel. The pitch grows to fit (four devices of a 1:2:4:8 array take a wider channel than two).
-- **Dummies.** "dummies off, tied to the source" shorts each dummy where it is (its top plate joined to its own
-  bottom-plate strip on met4): no trunk. "on their own pin DUM" routes them like a device.
-- **Parasitic report.** `pcell.draw(...)["route"]["parasitics"]` gives, per net, its trunk and bus area and the
-  area where its met5 crosses another net's met4 (plates and tabs), in um2: the coupling a capacitor DAC cares
-  about, to compare patterns before a kpex run.
+| | Common bottom plate (`mim`) | Common top plate (`mim_top`) |
+|---|---|---|
+| For | matched pairs whose common node is driven | a capacitor DAC: the top plates go to the comparator |
+| Common net | one met3 sheet under every unit: pin `BOT` | the top plates, on one met5 trunk per channel and a met5 bus above: pin `TOP` |
+| Device nets | top plates: met4 tabs to one met5 trunk per device per column, met4 buses above | bottom plates: via2 columns to one met2 trunk per device per column, under the units, met3 buses below |
+| Column pitch | grows 3.2 um per device in a column (met5 width and spacing) | one trunk per channel; grows only for a column of more than four devices |
+| Coupling to the common net per unit | differs by device (tabs and trunks over the sheet): 28 to 44 um2 on a 1:2:4:8 array | the same for every device: only each unit's own tab over its own bottom plate (0.92 um2) |
 
-Checked (`tests/matching/test_cap_router.py`): A:4,B:4 with shorted dummies and with `DUM`, and a 1:2:4:8 with
-edge dummies, all clean in the sky130A KLayout deck and Magic, and netgen LVS matches one capacitor per unit.
+**Common bottom plate.**
+
+- One met3 sheet under the whole array joins every unit's bottom plate.
+- Left of each column, in the channel between it and the one before, a vertical met5 trunk for each device with
+  units in that column. Each top plate reaches its device's trunk on a met4 tab, with via4 cuts on the tab: not on
+  the plate, where Magic refuses via4 stacked on the unit's via3 across cells. The trunks stay wholly off the top
+  plates, and their order is mirrored on alternate columns, so in a balanced pattern every device crosses the
+  others' tabs equally.
+- Above the array, one met4 bus per device, pin and label at its left end; each trunk climbs on met5 over the
+  other buses to a via4 on its own.
+
+**Common top plate.** The topology the capacitor-DAC literature uses
+([cap-routing-prior-art.md](../design/cap-routing-prior-art.md)): the per-device wiring never lies under the
+common net, so its parasitic to the top plates (C_TB) is no ratio error.
+
+- Each top plate reaches the one met5 trunk in the channel left of its column on a met4 tab, as above. The trunk
+  stays off the units' bottom plates too. The trunks join on a met5 bus above the array.
+- Each unit keeps its own met3 bottom plate. Right of the capacitor (no via2 under capm, capm.8, 0.14 um from
+  Magic's via2 contact), a column of via2 cuts drops to the device's met2 trunk; a column has one trunk per
+  device in it, and four fit under a unit (not under the via3 cuts of its strip: Magic refuses stacked cuts across
+  cells). The trunks leave the array at the bottom to one met3 bus per device, 1.34 um clear of the capacitors
+  (capm.11), pin and label at its left end, long enough for the metal's minimum area.
+- A column with more devices than fit under a unit (five in the middle of a 6-bit `spiral`) puts the rest beside
+  it: the bottom plate gets a met3 tab out to each such trunk, and the column pitch grows to keep the tabs clear
+  of the top-plate trunk and of the next column's capacitor and bottom plate. The `block` style keeps a 6-bit
+  array at four.
+
+**Top plate on the top metal.** sky130A `cap_mim_m3_2` (bottom plate met4, top plate contacted on met5) and
+gf180mcuD `cap_mim_2p0fF` (MIM option B: bottom plate metal4, top plate metal5) have no metal above the top
+plate, so they route with a common top plate only; a common bottom plate is refused. The tabs, trunks and bus of
+`TOP` are all on the top metal, with no cuts, and the bus clears the units' bottom-plate strips by its spacing.
+The bottom plates drop on via3 to metal3 trunks and metal4 buses below the array. On gf180mcuD Magic counts only
+plain metal4 within 0.6 um of the cap as the plate's enclosure of it (MIMTM.3; the KLayout deck does not check
+this), so a via3 column fits under the plate in only two places, either side of the strip's via4 cuts; more
+devices in a column go beside the unit as above. sky130A `cap_mim_m3_2` fits four.
+
+| Unit | Column pitch, 2 devices / 6-bit `block` / 6-bit `spiral` | Coupling to `TOP` per unit |
+|---|---|---|
+| sky130A `cap_mim_m3_1` 5 x 5 | 9.03 / 9.03 / 9.105 um | 0.92 um2 |
+| sky130A `cap_mim_m3_2` 5 x 5 | 12.92 um for all three (met5 1.6 um width and spacing) | 1.94 um2 |
+| gf180mcuD `cap_mim_2p0fF` 5 x 5 | 9.06 / 10.3 / 10.96 um | 2.52 um2 |
+
+The coupling is the same for every device in each.
+
+**Dummies.** "dummies off, tied to the source" shorts each dummy where it is (its top plate joined to its own
+bottom-plate strip on met4). With a common bottom plate that puts it on `BOT` with no trunk; with a common top
+plate it is on `TOP`, an even edge for the top plates at the cost of more capacitance on `TOP`, and a device
+trunk passing under a dummy's bottom plate then couples to `TOP` (the report counts it). "on their own pin DUM"
+routes the dummies like a device; with a common top plate they are shorted and on the `DUM` bottom-plate bus.
+
+**Parasitic report.** `pcell.draw(...)["route"]["parasitics"]` gives per net, in um2: `to_common_um2` and
+`to_common_per_unit_um2`, the area where the net's wiring lies over or under the common net outside the
+capacitors (what sets a DAC's ratio error: equal per unit means none); the trunk and bus areas; with a common
+bottom plate also `over_other_nets_um2`, where its met5 crosses another device's met4 (load and speed only, in a
+DAC). With a common top plate `TOP` gets `routing_area_um2`, its wiring outside the units (its share of the
+capacitance to substrate). kpex gives the real numbers.
+
+Checked (`tests/matching/test_cap_router.py`): with a common bottom plate, A:4,B:4 with shorted dummies and with
+`DUM`, and a 1:2:4:8 with edge dummies; with a common top plate, the same three, a 1:2:4:8:16:32 block
+chessboard, a 1:2:4:8:16:32 spiral, and a 1:1:2:4:8:16:32 block chessboard (a DAC with a termination unit,
+near common centroid). `cap_mim_m3_2` and `cap_mim_2p0fF`: A:4,B:4 with shorted dummies and with
+`DUM`, and the 6-bit block chessboard. All are clean in the PDK's KLayout deck (gf180mcuD: apart from its dummy
+COMP fill rule DCF.1a, which the tapeout fill meets) and Magic, and netgen LVS matches one capacitor per unit.
 
 ## Limits and next steps
 
-- **Routing is MOS and MIM.** Resistor arrays are placed but not routed; MIM routing is sky130A
-  `cap_mim_m3_1` (met3 bottom plate) only.
+- **Routing is MOS and MIM.** Resistor arrays are placed but not routed. MIM routing covers sky130A
+  `cap_mim_m3_1` and `cap_mim_m3_2` and gf180mcuD `cap_mim_2p0fF`; the last two with a common top plate only.
+  Same-device neighbours are joined through their column trunk, not by
+  branches between them (a met3 branch across a channel would pass under the common top-plate trunk).
 - **Diffusion sharing** is source-only, along rows: see below. Drains and
   sources shared between unlike neighbours would need rows built finger by
   finger.

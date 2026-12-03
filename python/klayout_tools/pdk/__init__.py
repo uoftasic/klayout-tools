@@ -35,6 +35,8 @@ class Table:
         self.stack = list(mod.STACK)
         self.rules = dict(mod.RULES)
         self.devices = dict(mod.DEVICES)
+        self.resistors = dict(getattr(mod, "RESISTORS", {}))   # poly resistor model: ohm per square
+        self.extract = getattr(mod, "EXTRACT", None)            # sheet and contact resistances (power.analysis.ron)
         self.model_prefix = mod.MODEL_PREFIX
         self.allows_45_fet = mod.ALLOWS_45_FET
         self.allows_45_metal = mod.ALLOWS_45_METAL

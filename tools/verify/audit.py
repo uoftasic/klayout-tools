@@ -39,10 +39,13 @@ TARGETS = [
     ("ota5t", "gf180mcuD", "ota5t", "ota5t", "ota5t.spice", (), {}),
     ("ota5t_cc", "sky130A", "ota5t_cc", "ota5t_cc", "ota5t_cc.spice", (), {"netgen": NETGEN_DUMMIES}),
     ("ldo", "sky130A", "ldo", "ldo", "ldo.spice", (), {}),
+    ("ldo", "gf180mcuD", "ldo", "ldo", "ldo.spice", (), {}),
     ("buck", "sky130A", "buck", "buck", "buck.spice", (), {}),
+    ("buck", "gf180mcuD", "buck", "buck", "buck.spice", (), {}),
     ("buck", "sky130A", "buck_hw", "buck", "buck_hw.spice", (), {}),     # same top cell, HW_FET low side
     ("ota_miller", "sky130A", "ota_miller", "ota_miller", "ota_miller.spice", (), {}),
     ("bandgap", "sky130A", "bandgap", "bandgap", "bandgap.spice", (), {}),
+    ("cdac6", "sky130A", "cdac6", "cdac6", "cdac6.spice", (), {}),
     ("rtl_box", "sky130A", "mixed_top", "mixed_top", "mixed_top_lvs.spice", ("thermometer",), {}),
     ("buck", "sky130A", "buck_ctrl", "buck_ctrl", "buck_ctrl_lvs.spice", ("pwm_dt",), {}),
 ]

@@ -1,0 +1,127 @@
+#--------------------------------------------------------------
+# CACE datasheet of the mixed-signal top (roadmap SIM-2)
+#   cd designs/rtl_box/sky130A && cace cace/mixed_top.yaml --source schematic
+# A CMOS inverter (analog supply) drives bit 0 of a registered 15-to-4 thermometer encoder (digital supply).
+# The schematic view simulates the encoder as its gate-level netlist, thermometer_gl.spice (yosys, sky130_fd_sc_hd;
+# tools/sim/verilog_gates.py): cace/schematic/mixed_top.sch is mixed_top.sch with that netlist in place of the
+# RTL macro, which ngspice cannot read. The rcx view extracts the layout's own transistors.
+# Conditions come from the PDK's PVT table (klayout_tools.pdk, sim.pvt, roadmap SIM-7).
+#--------------------------------------------------------------
+
+name:           mixed_top
+description:    Inverter on the analog supply and a registered thermometer encoder on the digital supply
+PDK:            sky130A
+
+cace_format:    5.2
+
+authorship:
+  designer:         klayout-tools
+  license:          Apache 2.0
+
+paths:
+  root:             ..
+  schematic:        cace/schematic
+  layout:           .
+  netlist:          cace_netlist
+  documentation:    cace_docs
+
+pins:
+  AIN:
+    description: Analog input of the inverter that makes thermometer bit 0
+    type: signal
+    direction: input
+  CLK:
+    description: Clock of the encoder
+    type: signal
+    direction: input
+  IN[14:1]:
+    description: Thermometer bits 14 to 1
+    type: signal
+    direction: input
+  OUT[3:0]:
+    description: Registered code (the highest bit set, counted from 1; 0 when none is set)
+    type: signal
+    direction: output
+  AVDD:
+    description: Analog supply
+    type: power
+    direction: inout
+    Vmin: 1.62
+    Vmax: 1.98
+  DVDD:
+    description: Digital supply
+    type: power
+    direction: inout
+    Vmin: 1.62
+    Vmax: 1.98
+  VSS:
+    description: Ground
+    type: ground
+    direction: inout
+
+default_conditions:
+  vdd:
+    description: Supply voltage (both supplies)
+    display: Vdd
+    unit: V
+    typical: 1.8
+  corner:
+    description: Process corner
+    display: Corner
+    typical: tt
+  temperature:
+    description: Ambient temperature
+    display: Temp
+    unit: °C
+    typical: 27
+
+parameters:
+  function:
+    display: Encoder at 50 MHz
+    description: The code for each of 16 input patterns, the clock-to-code delay and the supply currents
+    spec:
+      errors:
+        display: Wrong codes (of 16)
+        maximum:
+          value: 0
+      tcq:
+        display: Clock to code
+        unit: ns
+        maximum:
+          value: 1
+      idvdd:
+        display: DVDD current, average
+        unit: µA
+        maximum:
+          value: 100
+      iavdd:
+        display: AVDD current, input low
+        unit: nA
+        maximum:
+          value: 100
+    tool:
+      ngspice:
+        template: function.sch
+        format: ascii
+        suffix: .data
+        variables: [errors, tcq, idvdd, iavdd]
+    plot:
+      tcq_vs_corner:
+        type: xyplot
+        xaxis: corner
+        yaxis: tcq
+      idvdd_vs_temp:
+        type: xyplot
+        xaxis: temperature
+        yaxis: idvdd
+    conditions:
+      corner:
+        enumerate: [ss, tt, ff]
+      vdd:
+        minimum: 1.62
+        typical: 1.8
+        maximum: 1.98
+      temperature:
+        minimum: -40
+        typical: 27
+        maximum: 125

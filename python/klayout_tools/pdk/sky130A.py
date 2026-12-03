@@ -56,6 +56,7 @@ CUT_OUT = [("poly", "poly_res"), ("diff", "diff_res"), ("li", "li_res"), ("met1"
 RULES = {
     # ---- diffusion and tap
     "diff_w": R(0.15, "difftap.1", kind="width", on="diff"),
+    "fet_w_min": R(0.42, "difftap.2", note="diffusion width inside a MOSFET (a finger's W)"),
     "tap_w": R(0.15, "difftap.1", kind="width", on="tap"),
     "diff_s": R(0.27, "difftap.3", kind="space", on="diff"),
     "tap_s": R(0.27, "difftap.3", kind="space", on="tap"),
@@ -112,6 +113,7 @@ RULES = {
     "via2_s": R(0.20, "via2.2", kind="space", on="via2"),
     "via2_enc_lo": R(0.085, "via2.5", note="via2.4 is 0.04; via2.5's 0.085 used on all sides"),
     "via2_enc_hi": R(0.085, "via2.5", note="m3.4 0.065, via2.5 0.085"),
+    "via2_enc_side": R(0.04, "via2.4", note="met2 round via2 on the two sides where via2.5's 0.085 is not used"),
     "met3_w": R(0.30, "m3.1", kind="width", on="met3"),
     "met3_s": R(0.30, "m3.2", kind="space", on="met3"),
     "met3_s_wide": R(0.40, "m3.3cd", kind="space", on="met3", wide=3.5),
@@ -162,7 +164,13 @@ RULES = {
     "capm_s": R(0.84, "capm.2a", kind="space", on="capm"),
     "cap2m_s": R(0.84, "cap2m.2a", kind="space", on="cap2m"),
     "capm_bottom_s": R(1.2, "capm.2b", note="met3 bottom plates of MIM caps"),
+    "capm_via2_s": R(0.14, "capm.8", "mg", note="via2 cut to capm, and no via2 under it: Magic checks 0.1 from its "
+                     "via2 contact, the 0.2 cut grown by 0.04 (sky130A.tech m3cbase)"),
+    "capm_met3_s": R(1.34, "capm.11", "mg", note="capm to unrelated met3"),
     "cap2m_bottom_s": R(1.2, "cap2m.2b", note="met4 bottom plates"),
+    "cap2m_via3_s": R(0.14, "cap2m.8", "mg", note="via3 cut to cap2m, and no via3 under it: Magic checks 0.08 from "
+                      "its via3 contact; taken as for via2 (capm.8), the cut grown by 0.06 at most"),
+    "cap2m_met4_s": R(1.34, "cap2m.11", "mg", note="cap2m to unrelated met4"),
     "lu_max": R(15.0, "LU.2", "mg", note="diffusion within 15 um of a tap (LU.2/LU.3)"),
     # ---- extended-drain (LDMOS) devices, as Magic draws (sky130A.tcl draw_ldnmos_drain /
     #      draw_ldpmos_drain) and checks them (sky130A.tech "Extended drain rules")
@@ -193,6 +201,18 @@ DEVICES = {
     "pfet_g5v0d16v0": {"kind": "p", "hv": True, "lmin": 1050, "vt": [], "ld": True},   # depmos.1
 }
 MODEL_PREFIX = "sky130_fd_pr__"
+
+# Sheet and contact resistances for power.analysis.ron's network solve: Magic's extraction values from the PDK's
+# tech file (sky130A.tech, "extract" style ngspice). metals: (layer, ohm/sq); cuts: (cut, metal below, metal above,
+# ohm per cut, cut size um); sd_contact: the cut from diffusion to the first metal, injected at ``inject``.
+EXTRACT = {
+    "metals": [("li", 12.8), ("met1", 0.125), ("met2", 0.125), ("met3", 0.047), ("met4", 0.047),
+               ("met5", 0.029)],
+    "cuts": [("mcon", "li", "met1", 9.3, 0.17), ("via", "met1", "met2", 4.5, 0.15),
+             ("via2", "met2", "met3", 3.41, 0.20), ("via3", "met3", "met4", 3.41, 0.20),
+             ("via4", "met4", "met5", 0.38, 0.80)],
+    "sd_contact": {"layer": "licon", "inject": "li", "n": 185.0, "p": 585.0, "size": 0.17},
+}
 
 # Edge angles (OFFGRID-ANGLES): x.2 keeps poly, diff, tap and the cuts at
 # 0/90 degrees; x.3a allows 45 on li, the metals, wells and implants.
@@ -236,4 +256,6 @@ PVT = {
     "corners": {"tt": "tt", "ss": "ss", "ff": "ff", "sf": "sf", "fs": "fs"},
     "supply": (1.62, 1.8, 1.98),
     "temps": (-40.0, 27.0, 125.0),
+    # one MOSFET in a deck written from scratch: the models are subcircuits, W and L in um
+    "mos": "XM1 {d} {g} {s} {b} {model} w={w} l={l}",
 }

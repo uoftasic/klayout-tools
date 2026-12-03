@@ -9,8 +9,9 @@ test suites sign each one off: KLayout and Magic DRC, and LVS in the KLayout dec
 | [`ota5t_cc`](#5t-ota-with-matched-arrays-ota5t_cc) | sky130A | **Matched arrays** from the schematic: the input pair and the mirror each one common-centroid CC_ARRAY, with trunks over the units; the constraint checker; LVS with the dummies filtered | [ota5t_cc](../docs/img/designs/ota5t_cc.png) |
 | [`ota5t`](#5t-ota-ota5t) | sky130A, gf180mcuD | Schematic import, a routed layout on two PDKs, `GUARD_RING` PCells (gf180mcuD), wiring adopted for Move with routing | [sky130A](../docs/img/designs/ota5t_sky130A.png), [gf180mcuD](../docs/img/designs/ota5t_gf180mcuD.png) |
 | [`ldo`](#ldo-ldo) | sky130A (layout) | A `PWR_FINGER` pass device through an override, merged poly resistor units | [ldo](../docs/img/designs/ldo.png) |
-| [`buck`](#buck-power-stage-buck) | sky130A (layout) | `PWR_FINGER` and `HW_FET` switches, tapered drivers, extracted-layout simulation | [buck](../docs/img/designs/buck.png), [buck_hw](../docs/img/designs/buck_hw.png) |
+| [`buck`](#buck-power-stage-buck) | sky130A, gf180mcuD (layout) | `PWR_FINGER` and `HW_FET` switches, tapered drivers, extracted-layout simulation | [buck](../docs/img/designs/buck.png), [buck_hw](../docs/img/designs/buck_hw.png) |
 | [`ota_miller`](#two-stage-miller-ota-ota_miller) | sky130A | Hierarchy: each stage its own cell, a MIM compensation capacitor | [ota_miller](../docs/img/designs/ota_miller.png) |
+| [`cdac6`](#6-bit-capacitor-dac-cdac6) | sky130A | A **capacitor DAC**: one MIM CC_ARRAY with a common top plate, block-chessboard pattern, linearity on the extracted layout | [cdac6](../docs/img/designs/cdac6.png) |
 | [`bandgap`](#bandgap-reference-bandgap) | sky130A | Hierarchy, common-centroid resistor strings, vertical PNPs | [bandgap](../docs/img/designs/bandgap.png) |
 | [`rtl_box`](#rtl-box-and-the-mixed-signal-top-rtl_box) | sky130A | An **RTL block** hardened by LibreLane and kept as its own file, an analog input stage, separate supplies | [mixed_top](../docs/img/designs/mixed_top.png) |
 | [`buck_ctrl`](#buck-with-its-controller-buck_ctrl) | sky130A | The buck stage driven by a hardened PWM controller (milestone M5) | [buck_ctrl](../docs/img/designs/buck_ctrl.png) |
@@ -31,10 +32,13 @@ it on every pull request that touches `designs/`.
 | `ota5t` | gf180mcuD | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `ota5t_cc` | sky130A | clean | clean | match | skipped | unchanged | 2026-12-02 `09b35c3e` |
 | `ldo` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
+| `ldo` | gf180mcuD | clean | clean | match | match | unchanged | 2026-12-03 `704c0f82` |
 | `buck` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
+| `buck` | gf180mcuD | clean | clean | match | match | unchanged | 2026-12-03 `3a454166` |
 | `buck_hw` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `7406fa05` |
 | `ota_miller` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `bandgap` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
+| `cdac6` | sky130A | clean | clean | match | match | unchanged | 2026-12-03 `7c62f6b1` |
 | `mixed_top` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `buck_ctrl` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 <!-- signoff:end -->
@@ -68,7 +72,8 @@ geometry is checked unchanged). The pictures are made by `tools/screenshots/desi
 
 | Design | sky130A (tt, 1.8 V) | gf180mcuD (typical, 3.3 V) |
 |---|---|---|
-| `buck`: power stage, pMOS high side 2000 µm and nMOS low side 1000 µm at L min (W 100, nf 20, m 20 / m 10), 3- and 2-stage tapered drivers; testbench 5 MHz, D 0.5, about 5 ns dead time, 1 µH / 1 µF, about 100 mA | 0.76 V out, 84 % efficient (drivers included) | 1.43 V out, 88 % efficient |
+| `buck`: power stage, pMOS high side 2000 µm and nMOS low side 1000 µm at L min (W 100, nf 20, m 20 / m 10), 3- and 2-stage tapered drivers; testbench 5 MHz, D 0.5, about 5 ns dead time, 1 µH / 1 µF, about 100 mA | 0.76 V out, 84 % efficient (drivers included) | 1.44 V out, 88 % efficient (38 mV ripple; drivers at L 0.5) |
+| `cdac6`: 6-bit binary capacitor DAC, 63 MIM units of 5 × 5 µm; all 64 codes, VREF 1 V | gain 1.000, DNL and INL below 1e-5 LSB (schematic); extracted layout: gain 0.9933, DNL 0.025 LSB, INL 0.016 LSB (Magic), gain 0.9924, DNL 0.024 LSB, INL 0.015 LSB (kpex) | — |
 | `bandgap` | 1.192 V at 25 °C; 5.9 mV peak to peak from −40 to 125 °C | — |
 
 `build.py` writes the passives with the PDKs' own symbols: kind `r` is the high-resistance poly resistor
@@ -187,6 +192,16 @@ on metal2 to the PGH and NGL tracks. The single-finger devices have source and d
 are 0.26 x 0.32 and the stubs 0.28. No opens or shorts, clean in the KLayout deck and Magic, matching in both LVS
 engines (`tests/schematic/test_buck_layout.py`).
 
+**On gf180mcuD (REF-2).** `buck/layout.py --pdk gf180mcuD` builds `buck/gf180mcuD/buck.gds` (392 x 28 um) from
+`gf180mcuD/buck.spice`. The switches are gf180mcu_tools' `PWR_FINGER` (nfet_03v3 / pfet_03v3 at L 0.28, buses on
+metal2 + metal3). The drivers are drawn at L 0.5 instead of the minimum: Magic's gf180 cell at 0.28 has metal1
+corners 0.21 um apart (M1.2a). A gf180 gate pad sits 0.43 um from the source and drain contacts, so a metal2
+stub from it would break the 0.28 spacing to theirs; each driver's gate pads are joined by a metal1 bar that runs
+out past the device's side (the profile's `gate: ext`) and lands there. The pMOS drivers are rotated so their gates
+face the signal tracks, the nMOS drivers are not, and each inverter's nMOS is shifted so the two drain stubs of
+the output net line up. GUARD_RING PCells go round the pMOS row (VIN) and the nMOS row (PGND), 1.4 um clear of
+the devices for the bars. No opens or shorts, clean in the KLayout deck and Magic, matching in both LVS engines.
+
 **With an HW_FET low side (REF-1).**
 
 ![The buck stage with an HW_FET low side](../docs/img/designs/buck_hw.png)
@@ -210,10 +225,24 @@ from the schematic and from kpex's C extraction of the layout (Nov 30, 2026):
 
 The layout's capacitance moves the efficiency by under half a point, and the switch node's edges stay under
 0.25 ns. The C view has no resistance, so the metal and contact resistance of the two switch styles, where they
-differ, is not in it. kpex's RC extraction of the whole stage did not finish in 30 minutes, also without its
-consistency check (upstream finding 37). Left: the RC view,
-from the switches extracted on their own (VER-5 measured those: PWR_FINGER within 5 % of `ron`, HW_FET within
-9 %).
+differ, is not in it.
+
+**The RC view.** kpex's RC extraction of the whole stage does not finish: 0.11.1 (the image's) and 0.13.0 (the
+PyPI release) both finish LVS, resistance and capacitance extraction in about a minute and then run for more than
+30 minutes without writing the netlist (upstream finding 37). Magic's R-C extraction, the one CACE's `--source rcx`
+uses, does finish on the whole stage. Through the CACE datasheet (`buck/sky130A/cace/buck.yaml`, tt, 27 °C, 9 ohm,
+5 MHz) the schematic and that view give:
+
+| Supply | VOUT: schematic / layout | Ripple: schematic / layout | Efficiency: schematic / layout |
+|---|---|---|---|
+| 1.62 V | 0.659 / 0.553 V | 4.0 / 62.6 mV | 0.807 / 0.787 |
+| 1.8 V | 0.751 / 0.618 V | 6.0 / 43.4 mV | 0.824 / 0.739 |
+| 1.98 V | 0.838 / 0.682 V | 4.2 / 28.0 mV | 0.842 / 0.709 |
+
+The extracted resistances (metal, contacts and what Magic sees of the diffusion) cost 2 to 13 points of efficiency,
+more at the higher supply, where the current is higher: the C view above, which has no resistance, moves it by under half
+a point. The switch node stays above -1.32 V. Left: kpex's RC view (REF-1 stays Partial for it), from the switches
+extracted one at a time (VER-5 measured those: PWR_FINGER within 5 % of `ron`, HW_FET within 9 %).
 
 ## Two-stage Miller OTA (`ota_miller`)
 
@@ -241,6 +270,34 @@ in netgen and KLayout. The resistor strings share a guard ring and implant fill.
 The [ngspice testbench](bandgap/sky130A/tb_bandgap.spice) gives 1.192 V at 25 °C, with a 5.9 mV peak-to-peak
 span from −40 to 125 °C at TT and 1.8 V. It reaches the same operating point after a 10 µs supply ramp into
 a 1 pF load. These are schematic simulations.
+
+## 6-bit capacitor DAC (`cdac6`)
+
+![The 6-bit capacitor DAC, sky130A](../docs/img/designs/cdac6.png)
+
+The [schematic](cdac6/sky130A/cdac6.sch) (written by `build.py`) has one `cap_mim_m3_1` of 5 × 5 µm per bit with
+`m` = 1, 2, 4 ... 32: 63 units, top plates on `TOP` (to a comparator), each bit's bottom plates on its own pin
+`B0` to `B5` (to its switch). There is no termination unit, so full scale is 63/63 of the reference.
+
+[`layout.py`](cdac6/layout.py) draws it as one CC_ARRAY ([centroid.md](../docs/guide/centroid.md)) in the
+`block` style with Routing "common top plate": a 9 × 7 grid with every bit's centroid at the centre and at most
+four bits in a column. The top plates go on one met5 trunk per channel to a met5 bus above; each bit's bottom
+plates go down on met2 trunks under the units to its met3 bus below. CC_ARRAY names its devices A to F, so the
+script renames the buses to `B0` to `B5`. The array is drawn flat into the top cell (the units stay Magic's cells)
+rather than through Make matched array, which takes MOS devices only. No dummy units: a shorted dummy is a device
+the schematic does not have. The [layout](cdac6/sky130A/cdac6.gds) passes Magic and KLayout DRC and LVS in both
+engines.
+
+The router's report gives every bit the same coupling to `TOP` per unit (0.92 µm², each unit's own tab over its
+own bottom plate). The [testbench](cdac6/sky130A/tb_cdac6.spice) steps the bottom plates through all 64 codes
+(10 ns each, 0 or 1 V) and reads `TOP` at the end of each: gain (code 63 over VREF), DNL and INL in LSB. The
+schematic is ideal (gain 1.000). `tests/designs/test_cdac6.py` runs the same testbench on Magic's extraction of
+the layout with the wiring's capacitance (`verify.signoff.extract_c`): `TOP`'s 24 fF to the substrate lowers the
+gain to 0.9933, and the bits' fringe capacitance to `TOP` (3.66 to 3.86 fF per unit) gives DNL 0.025 LSB and
+INL 0.016 LSB. kpex (CC mode) on the same layout agrees: it folds each MIM capacitor into the coupling between
+its plates' nets, 55.23 to 55.40 fF per unit from each bit to `TOP`, and `TOP` has 26.8 fF to the substrate; the
+same testbench gives gain 0.9924, DNL 0.024 LSB and INL 0.015 LSB. The bits' coupling to each other agrees with
+Magic's within a few percent. Mismatch between units is not modelled.
 
 ## RTL box and the mixed-signal top (`rtl_box`)
 
@@ -304,11 +361,14 @@ From the repository root, with the sky130A toolchain:
 python3 designs/ota5t_cc/layout.py
 python3 designs/ota_miller/layout.py /tmp/ota_miller.gds
 python3 designs/bandgap/layout.py /tmp/bandgap.gds
+python3 designs/cdac6/layout.py                        # designs/cdac6/sky130A/cdac6.gds
 python3 designs/rtl_box/mixed_top.py /tmp/mixed_top.gds
 python3 designs/buck/buck_ctrl.py /tmp/buck_ctrl.gds
 python3 tools/route/adopt_designs.py                  # branch tags on the regenerated wiring
 (cd designs/ota_miller/sky130A && ngspice -b tb_ota_miller.spice)
 (cd designs/bandgap/sky130A && ngspice -b tb_bandgap.spice)
+(cd designs/cdac6/sky130A && ngspice -b tb_cdac6.spice)
+python3 -m unittest tests.designs.test_cdac6          # the same testbench on the extracted layout
 python3 -m unittest tests.designs.test_hierarchical_signoff tests.matching.test_arrays
 python3 tools/screenshots/designs_shots.py            # the pictures in this file
 tools/screenshots/arrays_shots.sh
@@ -316,33 +376,65 @@ tools/screenshots/arrays_shots.sh
 
 ## CACE datasheets (roadmap SIM-2)
 
-[CACE](https://cace.readthedocs.io/) (2.13, in the image) characterizes three of the sky130A designs from their
-schematics (`--source rcx` uses Magic's R-C extraction of the layout instead):
+[CACE](https://cace.readthedocs.io/) (2.13, in the image) characterizes the sky130A designs from their schematics
+and, with `--source rcx`, from Magic's R-C extraction of their layouts:
 
 ```sh
 cd designs/ota5t/sky130A && cace cace/ota5t.yaml --source schematic
 cd designs/ota_miller/sky130A && cace cace/ota_miller.yaml --source schematic
 cd designs/bandgap/sky130A && cace cace/bandgap.yaml --source schematic
+cd designs/ldo/sky130A && cace cace/ldo.yaml --source schematic
+cd designs/buck/sky130A && cace cace/buck.yaml --source schematic
+cd designs/rtl_box/sky130A && cace cace/mixed_top.yaml --source schematic
 ```
 
 Each `cace/templates/*.sch` is an xschem testbench placing the design's symbol (`<design>.sym`, generated by
 xschem from the schematic's pins); the setup and measurement blocks follow the CACE ota-5t example (Apache-2.0)
-in the image. Corners, supplies and temperatures use the PDK's `ngspice` model library, like the `tb_*.spice`
-testbenches; the Monte Carlo parameters use the `combined` library (`*_mc.sch`), because the `ngspice` library's
-`mc` section loads no device models. The two libraries disagree on the bandgap (upstream finding 35).
+in the image. Conditions are the PDK's PVT table (`klayout_tools.sim.pvt`, SIM-7): corners `ss`, `tt`, `ff` (the
+bandgap also `sf`, `fs`), 1.62 / 1.8 / 1.98 V, -40 / 27 / 125 °C; `tests/sim/test_datasheets.py` fails when a
+datasheet drifts from the table. The Monte Carlo parameters use the `combined` model library (`*_mc.sch`), because
+the `ngspice` library's `mc` section loads no device models; the two libraries disagree on the bandgap (upstream
+finding 35). The 15-bit encoder in `mixed_top` has no Monte Carlo parameter: that library has no model for its
+W 0.36 nfet, so ngspice stops. Its schematic view simulates a gate-level netlist (`rtl_box/sky130A/thermometer_gl.spice`,
+the same logic synthesised by yosys with `tools/sim/verilog_gates.py`), because the hardened block has no
+schematic of its own.
 
-Results (Nov 30, 2026), all within the datasheets' limits, which are placeholders for a design target:
+Results (Dec 3, 2026). The schematic columns cover the full grid, every limit passes; the layout columns run a
+reduced grid (`tools/sim/cace_reduced.py`: typical corner, 27 °C, the three supplies; the full grid on a
+Magic-extracted netlist takes hours) and the shorter Monte Carlo:
 
-| Design | Conditions | Result (min / typical / max) |
-|---|---|---|
-| `ota5t` | ss/tt/ff, 1.7-1.9 V, -40/27/130 °C, 1 pF | gain 58 / 82 V/V, UGF 13.4 / 16.3 MHz, PM 88.6 / 88.7°; rcx: 58 / 82, 13.2 / 16.0 MHz, 87.9 / 88.0° |
-| `ota_miller` | the same | gain 3092 / 4879 V/V (tt 74 dB), UGF 7.4 / 8.9 MHz, PM 62.4 / 63.9° |
-| `bandgap` | ss/tt/ff/sf/fs, 1.7-1.9 V, -40/0/27/85/125 °C | VREF 1.166 / 1.191 / 1.208 V 130 µs after a 10 µs supply ramp, settled to under 1 mV; Monte Carlo 1.171 / 1.182 / 1.195 V |
+| Design | Parameter | Schematic (min to max) | Layout, Magic R-C |
+|---|---|---|---|
+| `ota5t` | gain, UGF, PM | 38.8 to 128.6 V/V, 12.1 to 21.7 MHz, 88.4 to 89.4° | 44.6 to 109.8 V/V, 16.1 to 16.7 MHz, 87.8 to 88.7° |
+| `ota_miller` | gain, UGF, PM | 2484 to 9235 V/V, 6.7 to 12.1 MHz, 62.1 to 66.4° | 3111 to 7276 V/V, 8.5 to 8.9 MHz, 60.6 to 61.4° |
+| `bandgap` | VREF, ripple | 1.165 to 1.209 V, under 4 nV | 1.189 to 1.193 V (Magic C only, below) |
+| `ldo` | VOUT, load and line regulation, Iq | 1.346 to 1.350 V, 5.1 to 8.7 mV, 1.9 to 5.3 mV, 12.8 to 38.2 µA | 1.337 V, 16.5 mV, 4.8 mV, 20.1 µA |
+| `ldo` | load step 1 to 10 mA: dip, settled | 5.2 to 10.8 mV, 4.6 to 10.8 mV | 15.7 to 20.2 mV, 15.7 to 20.3 mV |
+| `buck` | VOUT, ripple, efficiency, SW minimum | 0.63 to 0.87 V, 2.8 to 11.3 mV, 0.79 to 0.87, -1.12 to -0.96 V | 0.55 to 0.68 V, 28 to 63 mV, 0.71 to 0.79, -1.32 to -1.20 V |
+| `mixed_top` | errors, clock to output, DVDD current | 0, 0.16 to 0.55 ns, 8.8 to 12.8 µA | 0, 0.64 to 0.91 ns, 45 to 56 µA |
+
+The datasheets' limits are placeholders for a design target. Two were set from the layout runs: the buck's
+(ripple 70 mV, efficiency 0.7, against 11 mV and 0.79 for the schematic: the layout's metal resistance costs
+about 8 points of efficiency at 9 ohm, which the C view in the table above cannot show) and the encoder's DVDD
+current (100 µA: the hardened netlist has its clock tree and buffers, the gate-level one does not). The
+Monte Carlo parameters run 20 iterations on the schematic and 5 on the layout; their results are in each run's `parameters/*_mc` folder.
+
+What does not run on the layout:
+
+- `bandgap --source rcx`: Magic segfaults in `extract do resistance` on the bandgap (upstream finding 38). The layout
+  column is `--source pex`, Magic's extraction with capacitance only.
+- The Magic-extracted `mixed_top` lists its ports with `AIN` last where the schematic has it first, and CACE's
+  testbench connects them by position, so it ran with the clock and the input swapped (15 errors). After CACE's first
+  extraction, `tools/sim/subckt_order.py designs/rtl_box/sky130A/cace_netlist/rcx/mixed_top.spice
+  designs/rtl_box/sky130A/cace_netlist/schematic/mixed_top.spice mixed_top` gives it the schematic's order, and
+  the second CACE run (which skips the extraction while the netlist is newer than the layout) simulates it right.
+- The buck's extracted netlist (3572 capacitors and 13833 resistors) needs about 4 GB per ngspice run; use `-j 1`
+  on a 16 GB machine. Its two parameters took 1 h 51 min.
 
 The typical rows match the `tb_*.spice` testbenches. The bandgap is measured after start-up rather than with a
 DC temperature sweep: the sweep lands on a different DC solution at some temperatures depending on ngspice's
 settings, so it is not a reliable measurement of this circuit. `tests/designs/test_cace.py` runs the 5T OTA's AC
-parameter. CACE's `runs/`, `cace_netlist/` and `cace_docs/` are generated and ignored by git; the LDO and buck
-datasheets are next.
+parameter and the LDO's regulation parameter. CACE's `runs/`, `cace_netlist/` and `cace_docs/` are generated and
+ignored by git.
 
 The signoff suite checks the bundled layouts. The next reference design is the 6-bit capacitor DAC (REF-3).

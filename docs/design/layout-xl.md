@@ -4,7 +4,7 @@ Written Nov 27, 2026; **triaged Nov 29, 2026** into the [roadmap](../ROADMAP.md)
 
 | # | Decision | Roadmap |
 |---|---|---|
-| 1 stage A | Planned | PLC-3 |
+| 1 stage A | Abut and Chain done; Fold, drag-to-snap and moving a chain left | PLC-3 |
 | 1 stage B | Backlog | — |
 | 2 | Done for core MOS groups on sky130A and gf180mcuD | PLC-2 |
 | 3 | Backlog (the latch-up view joins PWR-5) | — |
@@ -50,16 +50,20 @@ Generators that could join the current ones are listed after item 9 ([Generators
 
 ## 1. Abutment, chaining and folding
 
-### In use
+### Status
 
-- **Abut.** Select two MOS devices that share a net on an end source/drain strip, klayout-tools > Schematic >
-  Abut (or drag one next to the other: within a snap distance, it snaps so the strips coincide). The two devices
-  now share that diffusion; the flight line between them disappears.
-- **Chain.** Select several devices of one type (a cascode stack, a mirror and its reference, the transistors of
-  a series stack) and Chain: they are lined up in one row in the order that shares the most diffusion, flipped
-  where needed so shared strips meet. A report lists the breaks (where no order could share).
+Abut and Chain are built (stage A, [guide](../guide/schematic.md#abutment-plc-3)): overlapping Magic's cells so
+their end contact columns coincide extracts as one shared strip in Magic and KLayout, and both LVS engines match
+(the question this section left open). Left for PLC-3:
+
 - **Fold.** At import, or for a selection: give a maximum device height (a row height) and each wide device is
-  split into fingers to fit (even `nf` preferred, so the source is on both ends and can be shared).
+  split into fingers to fit (even `nf` preferred, so the source is on both ends and can be shared). Only
+  parameter changes the device maps can already express (`w = W / nf`); the work is the dialog and choosing `nf`.
+- **Snap when dragged.** Within a snap distance of a matching end strip, a moved device snaps so the strips
+  coincide.
+- **Move a chain.** Moving one abutted device offers to move the rest of its chain (the records are in the
+  sidecar).
+- Matched pairs kept symmetric about a chain's centre (Chain takes the first Euler trail found).
 
 ### How it would be built
 
@@ -96,17 +100,15 @@ the sidecar gets a `group` entry and `schematic.check` probes the labels.
 
 ### What makes it hard
 
-- **Extraction of overlapping cells.** Magic flattens the overlap of subcells when extracting, and KLayout's
-  deck works on the flat layout, so both should see two devices sharing a strip, with the shared strip's area
-  split between them (AS/AD). Not yet tested; the sky130A cells' own terminal labels (`D0`, `S1` on li) would
-  coincide on the shared strip with different names, which may confuse one of the engines. This is the first
-  thing to test, on two abutted `nfet_01v8`, in both engines.
+- **Extraction of overlapping cells.** Answered: both engines see two devices sharing the strip and match
+  (`tests/schematic/test_abut.py`). What stage A cannot avoid: one-finger devices at the minimum L have facing
+  gate contacts too close together (sky130A poly.2), so abut refuses them.
 - **Stage B redraws Magic's device** for each PDK (sky130A, gf180mcuD, later IHP), with probes against the decks
   as for every rule-table generator. It is the same amount of work as PWR_FINGER's first version, per PDK.
 - **Device parameters for simulation.** Shared diffusion lowers AS/AD/PS/PD; the post-layout netlist gets them
   from extraction, so the schematic's estimates and the layout differ (expected; item 5 would show it).
 
-**Realistic:** stage A yes, once the extraction test passes; stage B yes, but it is a generator per PDK.
+**Realistic:** stage A is built (Fold and the drag snap left); stage B yes, but it is a generator per PDK.
 
 ## 2. Wells, implants and taps for a group
 

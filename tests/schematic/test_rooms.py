@@ -198,6 +198,48 @@ class TestRooms(unittest.TestCase):
             with open(out) as f:
                 self.assertIn("Circuits match uniquely", f.read())
 
+    def test_reconnect_after_move(self):
+        """SCH-5: x1's room moved as Select room and KLayout's Move do it (the rectangle, its devices and the wires
+        wholly inside it); the wire to x2 is left behind, open; Reconnect routes it again and takes the loose
+        end away."""
+        from klayout_tools import route
+        from klayout_tools.schematic import check, importer, rooms
+        ly, top, sc, _, _ = self.build(CHAIN)
+        self.route_inside(ly, top, sc, "x1")
+        rt = route.Router(ly, top, self.T)
+        a, b = next((a, b) for a, b in check.check(ly, top, sc, self.T).pairs["M1"]
+                    if {a.instance[:2], b.instance[:2]} == {"x1", "x2"})
+        rt.route(a, b, "M1", insert=True)
+        def crossing(res):
+            return [(n, a.instance, b.instance) for n, ps in res.pairs.items() for a, b in ps
+                    if (a.instance or "").startswith("x1/") != (b.instance or "").startswith("x1/")]
+        before = check.check(ly, top, sc, self.T)
+        self.assertEqual([c for c in crossing(before) if c[0] == "M1"], [])
+        joined = rooms.joined_across(ly, top, sc, self.T, "x1")
+        self.assertIn("M1", joined)
+        self.assertNotIn("VDD", joined)                 # its x1 to x2 flight line was never routed
+        room = rooms.read(ly, top)["x1"]
+        inside = [sh for _, sh in rooms.wires(ly, top, sc, self.T, "x1") if sh.dbbox().inside(room["box"])]
+        move = self.db.DTrans(0, -6.0)
+        for sh in inside:
+            sh.transform(move)
+        insts = importer.instances_by_name(top)
+        for n in rooms.members(sc, "x1"):
+            insts[n].dcplx_trans = self.db.DCplxTrans(move) * insts[n].dcplx_trans
+        rooms._set_box(ly, top, room, room["box"].moved(self.db.DVector(0, -6.0)))
+        moved = check.check(ly, top, sc, self.T)
+        self.assertIn("M1", [c[0] for c in crossing(moved)])
+        self.assertEqual(_inner(moved, "x1"), [])
+        rep = rooms.reconnect(ly, top, sc, self.T, "x1", nets=joined)
+        self.assertEqual(rep["nets"], ["M1"])
+        self.assertEqual(rep["failed"], [])
+        self.assertGreater(rep["removed"], 0)
+        after = check.check(ly, top, sc, self.T)
+        self.assertEqual([c for c in crossing(after) if c[0] == "M1"], [])
+        self.assertEqual(_inner(after, "x1"), [])
+        self.assertEqual(after.shorts, before.shorts)
+        self.assertEqual(rooms.placement(ly, top, sc), [])
+
     def test_differing_instance(self):
         """x2's nfet three times as wide: the copy still places it, and says what no longer fits."""
         from klayout_tools.schematic import check, rooms

@@ -1,0 +1,6 @@
+# The PDK's xschemrc, then this folder and the OTA's (for the design symbol)
+if {![info exists PDK]} {
+    source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc
+}
+append XSCHEM_LIBRARY_PATH :[file dirname [info script]]
+append XSCHEM_LIBRARY_PATH :[file normalize [file dirname [info script]]/../..]

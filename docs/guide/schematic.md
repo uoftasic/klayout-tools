@@ -180,14 +180,37 @@ instance gets a **room** at import (`schematic/rooms.py`): a rectangle round its
 | Import / ECO | A room per new top-level instance; devices an update adds to an instance are moved into its room (the room grows) |
 | Check connectivity | Also lists, in a "placement" category, devices outside their own room and devices inside another room (a warning: "clean" stays about connectivity) |
 | Show room outlines | Toggles a live outline around each room’s placed components (the gray dashed box: it follows the devices, not the room's rectangle, so it shows how much of the room they use). The outline updates after each move, even with Live connectivity turned off. Also in the layout sidebar's Rooms folder. |
-| Select room | Select a member or the room annotation and invoke this command, then use KLayout's Move. The selection includes the rectangle, its name, the member devices and their wires wholly inside the room. |
+| Select room | Select a member or the room annotation and invoke this command, then use KLayout's Move (drag, or Edit > Selection > Move by). The selection includes the rectangle, its name, the member devices and their wires wholly inside the room; they move together, also with the room layer hidden, and one Undo puts them all back. It also notes which nets are joined across the room's edge, for Reconnect room |
+| Reconnect room after a move | After a room was moved: the wires that crossed its edge stayed where they were. This routes each flight line between the room and the rest of the cell again, only on the nets that were joined across the edge when the room was selected, at the Route tool's width, and removes the router's wires left hanging near the room (as Remove dead ends does). One undo step, then the check |
 | Place again… | The selected linked devices, or the room the selection is in (else one asked for), placed again by connectivity, schematic positions or in rows: one undo step, then the check. Each keeps its orientation. A room's devices go to its top left corner (the status bar says when they no longer fit it); a selection stays where it was, or goes below the cell when that would overlap other instances. Wires stay where they are, and the check shows the opens. Shared wells and taps whose devices all moved are generated again |
 | Fit room to devices | The room the selection is in, else every room, resized to its devices plus the margin: one undo step. Use it after **Place again** left a room too small, or to shrink one drawn too large. The status bar names rooms with no placed device (left as they were) and rooms that now overlap |
-| Copy room... | One room's placement and wires repeated onto one, several or all rooms of the same block, as is or mirrored left to right: devices matched by their path inside the block (`x1/XM1` is `x2/XM1`, so nothing has to be guessed), the target's own wires replaced, wires cut at the room's edge, the room resized; one undo step, then the check. Devices that no longer fit (an instance with other parameters) are reported, never forced |
+| Copy room... | One room's placement and wires repeated onto one, several or all rooms of the same block, as is or mirrored left to right: devices matched by their path inside the block (`x1/XM1` is `x2/XM1`, so nothing has to be guessed), the target's own wires replaced, wires cut at the room's edge, the room resized; one undo step, then the check. Devices that no longer fit (an instance with other parameters) are reported, never forced. Routed copper keeps its Route tags, each source branch copied as a new branch, so Unroute and Move Routed work on the copy and leave the source alone (Make block from room keeps them too) |
 
-Cross-boundary wire shapes stay in place
-and may need reconnection. KLayout moves the individual selected objects together. The room's rectangle and
-text store its boundary, and schematic instance paths identify the members.
+KLayout moves the individual selected objects together; wires that cross the room's edge stay where they are,
+and Reconnect room joins them again. The room's rectangle and text store its boundary, and schematic instance
+paths identify the members.
+
+### Abutment (PLC-3)
+
+Two linked transistors that share a net on an end source/drain strip can share that diffusion
+(`schematic/abut.py`): the second device moves so its end strip lands on the first one's, as CC_ARRAY's shared
+sources do. Both cells keep their contact column there, so the shared strip is contacted (Magic's cells have no
+per-side contact option). The flight line on the shared net disappears. Both commands are in klayout-tools >
+More tools > Rooms and the layout sidebar's Rooms folder.
+
+| | |
+|---|---|
+| Abut selected transistors | Select two. The second moves to the first, on whichever side and mirroring moves it least. A device with an even number of fingers has its drain on both ends, so it is swapped (property `MOS_SWAP`, source on the ends) when the shared net is its source. One undo step, then the check. It refuses, and says why, when no end net is shared, when the end contacts differ in size (give them the same width), when the device would land on another instance, or when the two cells together break a spacing rule: on sky130A, one-finger devices at L 0.15 um have facing gate contacts 0.20 um apart (poly.2 wants 0.21), so use L 0.35 or more, or an even number of fingers |
+| Chain selected transistors in a row | Lines up two or more in the order that shares the most diffusion: each device is an edge between its source and drain nets, and an Euler trail through each connected group is a row with no break. The first device of the order stays where it is; each next one is abutted to the one before. Where no order can share, the next run starts 1 um to the right. The status bar gives the number of breaks and any pair that could not be abutted. One undo step |
+
+Each abutment is recorded in the sidecar (`abut: [[a, terminal, b, terminal], ...]`). Check connectivity lists,
+as a warning, abutments that no longer hold: a device moved away, or an update from the schematic changed one
+width. Where the two cells' implants or wells leave a notch beside the shared strip (gf180mcuD's n+ stops 0.06 um
+short at each end, NP.2 wants 0.4), abut fills it in a small cell `ABUT_FILL_<a>_<b>` next to the devices.
+The devices must be MOS of the same cell with the same width, with `guard=0` (rings per group: Generate shared well
+and taps), and with gates running up and down. Tested on sky130A and gf180mcuD n- and p-channel pairs, one and two
+fingers: no DRC finding beyond what the cells show apart, and both LVS engines match
+(`tests/schematic/test_abut.py`).
 
 ### Blocks kept as cells
 
@@ -213,7 +236,8 @@ keeps the `sdl1` file it always had. `tests/schematic/test_blocks.py`. `tests/sc
 room routed and copied onto the others (one mirrored), no flight line left inside any room, then routed between
 rooms: DRC-clean and LVS-matched in both engines. `tests/schematic/test_hierarchy.py`; the plan for rooms and blocks kept as cells is
 [sdl-hierarchy-plan.md](../archive/sdl-hierarchy-plan.md) (archived; its open
-follow-ups are SCH-3 and SCH-5 in the [roadmap](../ROADMAP.md)).
+follow-up is SCH-3 in the [roadmap](../ROADMAP.md)). `tests/schematic/test_rooms.py` also moves a room and
+reconnects it, and `tests/gui/test_room_move_gui.py` does it with KLayout's own Move and Undo.
 
 ## Overlays and the tapeout GDS
 

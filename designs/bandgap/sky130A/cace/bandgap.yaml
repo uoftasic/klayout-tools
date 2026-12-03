@@ -25,8 +25,8 @@ pins:
     description: Supply
     type: power
     direction: inout
-    Vmin: 1.7
-    Vmax: 1.9
+    Vmin: 1.62
+    Vmax: 1.98
   VSS:
     description: Ground
     type: ground
@@ -95,9 +95,9 @@ parameters:
       corner:
         enumerate: [ss, tt, ff, sf, fs]
       vdd:
-        minimum: 1.7
+        minimum: 1.62
         typical: 1.8
-        maximum: 1.9
+        maximum: 1.98
       temperature:
         enumerate: [-40, 0, 27, 85, 125]
 

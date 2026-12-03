@@ -46,7 +46,8 @@ ACTION_IDS = {
     "sdl_locate_short": "schematic.locate_short", "sdl_locate_open": "schematic.locate_open",
     "sdl_eco": "schematic.eco", "sdl_clear": "schematic.clear",
     "sdl_room_outlines": "rooms.outlines", "sdl_room_select": "rooms.select", "sdl_room_copy": "rooms.copy",
-    "sdl_room_block": "rooms.make_block",
+    "sdl_room_block": "rooms.make_block", "sdl_room_reconnect": "rooms.reconnect",
+    "sdl_abut": "rooms.abut", "sdl_chain": "rooms.chain",
     "sdl_well_group": "rooms.well_group", "sdl_place_again": "rooms.place_again", "sdl_room_fit": "rooms.fit",
     "sdl_device_setup": "schematic.device_setup",
     "sdl_array_make": "matching.make_array", "sdl_array_constraints": "matching.from_constraints",
@@ -90,6 +91,7 @@ class SdlUI:
         self.session = sess.Session(write_on_change=False)      # the sidecar is written on design save (PLT-5)
         self.markers, self.net_labels = [], []
         self.room_markers = []
+        self._room_joined = {}        # (layout, cell, room) -> nets joined across its edge at Select room (SCH-5)
         self.short_markers = []       # Locate short's path, until the next check
         self.room_overlay = None
         self.show_rooms = False
@@ -133,10 +135,13 @@ class SdlUI:
                  ("sdl_room_outlines", "Show room outlines", None, self.toggle_rooms),
                  ("sdl_room_select", "Select room", None, lambda: self.select_room()),
                  ("sdl_room_copy", "Copy room...", None, lambda: self.copy_room()),
+                 ("sdl_room_reconnect", "Reconnect room after a move", None, lambda: self.reconnect_room()),
                  ("sdl_room_block", "Make block from room", None, lambda: self.make_block()),
                  ("sdl_well_group", "Generate shared well and taps…", None, lambda: self.make_well_group()),
                  ("sdl_place_again", "Place again…", None, lambda: self.place_again()),
                  ("sdl_room_fit", "Fit room to devices", None, lambda: self.fit_rooms()),
+                 ("sdl_abut", "Abut selected transistors", None, lambda: self.abut()),
+                 ("sdl_chain", "Chain selected transistors in a row", None, lambda: self.chain()),
                  ("sdl_device_setup", "Device setup…", None, lambda: self.device_setup()),
                  ("sdl_array_make", "Make matched array from selection", None, lambda: self.make_array()),
                  ("sdl_array_constraints", "Make matched arrays from constraints", None,
@@ -333,6 +338,8 @@ class SdlUI:
             if sh.dbbox().inside(room["box"]):
                 sel.append(shape_path(ly.find_layer(*table.layer(name)), sh))
         v.object_selection = sel
+        # the nets joined across the room's edge now: Reconnect room joins these again after a move
+        self._room_joined[(id(ly), cell.cell_index(), path)] = rooms.joined_across(ly, cell, sc, table, path)
         self.mw.message("SDL: room %s selected (%d objects)" % (path, len(sel)), 5000)
         return len(sel)
 
@@ -389,6 +396,43 @@ class SdlUI:
         self.mw.message("SDL: room %s copied (%s)%s" % (src, "; ".join(notes), "; " + "; ".join(bad) if bad else ""),
                         10000)
         return reports, res
+
+    def reconnect_room(self, path=None):
+        """After a room was moved with Select room and KLayout's Move: route the nets that cross its edge again and
+        remove the wires left hanging (``rooms.reconnect``), one undo step, then check. Only the nets that were
+        joined across the edge when the room was selected; without a Select room first, every flight line across
+        it."""
+        v, cv = self._view()
+        if v is None:
+            return None
+        ly, cell = cv.layout(), cv.cell
+        ln = self.session.link(ly, self._path(cv), cell)
+        have = rooms.read(ly, cell)
+        if ln is None or not have:
+            self.mw.message("SDL: this cell has no rooms (import a hierarchical schematic)", 5000)
+            return None
+        path = path or self._room_of_selection(v, cv) or self._ask_room(have, "Reconnect room")
+        if not path or path not in have:
+            return None
+        from klayout_tools import pdk as pdk_rules
+        from klayout_tools.route.ui import route_width
+        table = pdk_rules.get(ln["pdk"])
+        nets = self._room_joined.get((id(ly), cell.cell_index(), path))
+        v.transaction("Reconnect room %s" % path)
+        try:
+            with working("Reconnecting room %s" % path):
+                rep = rooms.reconnect(ly, cell, ln["sidecar"], table, path, width=route_width(), nets=nets)
+        finally:
+            v.commit()
+        res = self.check(show_browser=False)
+        if not rep["nets"]:
+            text = "no net crossing its edge is open"
+        else:
+            text = "%d routes on %s, %d loose wires removed" % (rep["routes"], ", ".join(rep["nets"]), rep["removed"])
+            if rep["failed"]:
+                text += "; not routed: " + "; ".join("%s (%s)" % f for f in rep["failed"][:3])
+        self.mw.message("SDL: room %s reconnected: %s" % (path, text), 10000)
+        return rep, res
 
     def make_block(self, path=None):
         """Room ``path`` (else the one the selection is in, else asked for) made into a block cell, and every room
@@ -757,6 +801,52 @@ class SdlUI:
         self.check(show_browser=False)
         self.mw.message(f"Shared body tap generated for {len(names)} MOS devices.", 5000)
         return group
+
+    # -- abutment (schematic.abut, PLC-3) -----------------------------------------------------------------------
+    def abut(self, names=None):
+        """The second selected transistor (or of ``names``) moved to share an end strip with the first: one undo
+        step, then the check. Says why when they can't."""
+        return self._abut_action(names, chain=False)
+
+    def chain(self, names=None):
+        """The selected transistors (or ``names``) lined up in one row that shares the most diffusion (an Euler
+        trail over their source and drain nets), the first staying where it is: one undo step, then the check."""
+        return self._abut_action(names, chain=True)
+
+    def _abut_action(self, names, chain):
+        from . import abut
+        v, cv, ln = self._array_link()
+        if v is None:
+            return None
+        names = names or self._selected_names(v, cv)
+        title = "Chain transistors" if chain else "Abut transistors"
+        if len(names) < 2 or (not chain and len(names) != 2):
+            self.mw.message("SDL: select %s linked transistors" % ("two or more" if chain else "two"), 5000)
+            return None
+        from klayout_tools import pdk as pdk_rules
+        ly, cell, table = cv.layout(), cv.cell, pdk_rules.get(ln["pdk"])
+        rep = None
+        v.transaction(title)
+        try:
+            if chain:
+                rep = abut.chain(ly, cell, ln["sidecar"], table, names)
+            else:
+                rep = abut.abut(ly, cell, ln["sidecar"], table, names[0], names[1])
+        except (abut.AbutError, KeyError) as e:
+            self._error(title, e)
+        finally:
+            v.commit()
+        if rep is None:
+            return None
+        self.check(show_browser=False)
+        if chain:
+            text = "%d abutted, %d breaks" % (len(rep["abutted"]), rep["breaks"])
+            if rep["failed"]:
+                text += "; not abutted: " + "; ".join("%s-%s (%s)" % f for f in rep["failed"][:3])
+        else:
+            text = "%s on %s%s" % (names[1], rep["net"], ", swapped " + ", ".join(rep["swapped"]) if rep["swapped"] else "")
+        self.mw.message("SDL: %s: %s" % (title.lower(), text), 10000)
+        return rep
 
     # -- matched arrays (matching.arrays) --------------------------------------------------------------------
     def _selected_names(self, view, cv):

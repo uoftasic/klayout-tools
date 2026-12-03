@@ -53,8 +53,8 @@ without the overlay layers.
 
 | Library | Cells |
 |---|---|
-| `sky130_tools`, `gf180mcu_tools` | **CC_ARRAY**, common-centroid arrays of the PDK's `*_magic` unit cells, with a balanced router ([centroid.md](docs/guide/centroid.md)); **GUARD_RING** along any Manhattan outline, **VIA_STACK** sized by area or current ([generators.md](docs/guide/generators.md)) |
-| `sky130_tools` only | **PWR_FINGER**, the metallised multi-finger power FET (buses on met2/met3, gate pad, body tie, tiles sharing tap runners for latch-up) ([pwr-finger.md](docs/guide/pwr-finger.md)); **HW_FET**, a hybrid-waffle power MOSFET (1.8 V, 5 V, 16 V LDMOS) ([hw-fet.md](docs/guide/hw-fet.md), [power-library.md](docs/guide/power-library.md)) |
+| `sky130_tools`, `gf180mcu_tools` | **CC_ARRAY**, common-centroid arrays of the PDK's `*_magic` unit cells, with a balanced router ([centroid.md](docs/guide/centroid.md)); **GUARD_RING** along any Manhattan outline, **VIA_STACK** sized by area or current ([generators.md](docs/guide/generators.md)); **PWR_FINGER**, the metallised multi-finger power FET (buses on metal 2/3, gate pad; on sky130A also body tie and tiles sharing tap runners for latch-up) ([pwr-finger.md](docs/guide/pwr-finger.md)) |
+| `sky130_tools` only | **HW_FET**, a hybrid-waffle power MOSFET (1.8 V, 5 V, 16 V LDMOS) ([hw-fet.md](docs/guide/hw-fet.md), [power-library.md](docs/guide/power-library.md)) |
 | `sky130_magic`, `gf180mcu_magic`, ... | Every device of the PDK, drawn by Magic (from klayout-magic-pcells, with its Magic menu: DRC, extraction, netgen LVS) |
 
 ## From schematic to layout
@@ -130,7 +130,8 @@ IHP SG13G2, which the tests don't use) and prints each step's time and skip coun
 times every module on its own, to revise the fast tier. By hand, one suite is
 `python3 -m unittest discover -s tests/<suite> -t .` with those variables set.
 
-`tests/gui` runs KLayout under Xvfb and skips without klayout-tools in `~/.klayout/salt`; tests needing xschem,
+`tests/gui` runs KLayout under Xvfb and skips without klayout-tools in `~/.klayout/salt` (`scripts/check.sh` links both
+checkouts there when nothing of that name is installed, as in the pinned image); tests needing xschem,
 Magic, netgen or a PDK skip without them. `scripts/test_power.sh` and `scripts/test_plugins.sh` run the suites in
 the pinned image. GitHub Actions runs the suites on pull requests that touch code, designs, tests, or CI
 configuration, and on manual dispatch (`.github/workflows/plugins.yml`). `tests/kmp.py` finds

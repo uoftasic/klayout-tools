@@ -83,6 +83,12 @@ What follows from that:
 
 ## 4. Suggested direction
 
+**Status (Dec 3, 2026):** the common-top-plate mode, the per-device report and the spiral and block-chessboard
+patterns are built ([centroid.md](../guide/centroid.md#routing-mim-capacitor-arrays-mat-3)). The dummy option is
+`dummy_tie` in both modes. Not done: branch wires between same-device neighbours (in the top-plate mode they would
+cross under the common trunk; the column trunks under the units take their place), and a kpex check. REF-3
+(`designs/cdac6`) on Magic's extraction with capacitance: gain 0.9933, DNL 0.025 LSB, INL 0.016 LSB.
+
 - **Add a "common top plate" mode for DACs** (keep the current mode for matched pairs). Top plates joined on a
   met5 mesh over the plates (via4 on the met4 tabs, as now); bottom plates per device on met3, same-device
   neighbours abutted or bridged on met3, trunks on met3/met2 in the channels, exiting at the bottom edge toward

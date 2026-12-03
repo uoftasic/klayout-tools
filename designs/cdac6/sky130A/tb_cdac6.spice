@@ -1,0 +1,37 @@
+* 6-bit capacitor DAC, sky130A, tt: all 64 codes, 10 ns each, the bottom plates switched between 0 and VREF = 1 V
+* ngspice -b tb_cdac6.spice   (from this folder; needs $PDK_ROOT). TOP holds its charge (1 Tohm to ground for
+* the operating point): V(TOP) = VREF x code / 63. gain is V(TOP) at code 63 over VREF; dnl and inl in LSB.
+* Run on an extracted netlist (same ports) to see the layout's parasitics: TOP's capacitance to ground lowers
+* the gain, and unequal coupling to TOP per unit adds dnl and inl.
+.lib /foss/pdks/sky130A/libs.tech/ngspice/sky130.lib.spice tt
+.include cdac6.spice
+.param t=10n
+VB0 B0 0 PULSE(0 1 10n 10p 10p 9.99n 20n)
+VB1 B1 0 PULSE(0 1 20n 10p 10p 19.99n 40n)
+VB2 B2 0 PULSE(0 1 40n 10p 10p 39.99n 80n)
+VB3 B3 0 PULSE(0 1 80n 10p 10p 79.99n 160n)
+VB4 B4 0 PULSE(0 1 160n 10p 10p 159.99n 320n)
+VB5 B5 0 PULSE(0 1 320n 10p 10p 319.99n 640n)
+RTOP TOP 0 1T
+X1 B0 B1 B2 B3 B4 B5 TOP cdac6
+.control
+tran 0.1n 640n
+linearize v(top)
+let vt = v(top)
+let out = vector(64)
+let idx = vector(64)
+let k = 0
+while k < 64
+  let out[k] = vt[k * 100 + 95]
+  let k = k + 1
+end
+let lsb = (out[63] - out[0]) / 63
+let gain = out[63]
+let step = out[1,63] - out[0,62]
+let dnl = vecmax(abs(step / lsb - 1))
+let inl = vecmax(abs((out - out[0]) / lsb - idx))
+print gain
+print dnl
+print inl
+.endc
+.end

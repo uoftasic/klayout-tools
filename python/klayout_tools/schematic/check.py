@@ -40,6 +40,8 @@ class Result:
     constraints: list = field(default_factory=list)    # [(group, message, DBox or None)]: the constraint file (MAT-2)
     rings: list = field(default_factory=list)          # [(cell name, DBox, net or None)]: guard rings tied to no net
     well_groups: list = field(default_factory=list)    # [(name, reason, DBox)]: stale shared wells and taps
+    abutments: list = field(default_factory=list)      # [(a, b, reason, DBox)]: recorded abutments that no longer
+    #                                                    hold (schematic.abut, PLC-3), a warning
 
     @property
     def clean(self):
@@ -57,6 +59,8 @@ class Result:
             text += ", %d stale shared well or tap findings" % len(self.well_groups)
         if self.placement:
             text += "; %d devices outside their room or in another" % len(self.placement)
+        if self.abutments:
+            text += "; %d abutments broken" % len(self.abutments)
         if self.parameters:
             text += "; %d devices drawn with other parameters than the schematic's" % len(self.parameters)
         if self.constraints:
@@ -374,6 +378,16 @@ def check(layout, top, sidecar, table, constraints=None):
         from . import rooms
         res.placement = rooms.placement(layout, top, sidecar)
         res.missing_rooms = rooms.missing(layout, top, sidecar)
+    if sidecar.get("abut"):
+        from . import abut
+        from .importer import instances_by_name
+        insts = instances_by_name(top)
+        for a, b, why in abut.broken(layout, top, sidecar, table):
+            box = db.DBox()
+            for n in (a, b):
+                if n in insts:
+                    box += insts[n].dbbox()
+            res.abutments.append((a, b, why, box))
     if constraints is not None:
         from . import extensions
         res.constraints = extensions.get("constraints")(layout, top, sidecar, table, constraints)
@@ -409,6 +423,9 @@ def to_rdb(res, top_name, dbu=0.001, r=None):
         r.create_item(cell.rdb_id(), cat.rdb_id()).add_value(db.DBox(t.at, t.at).enlarged(0.15, 0.15))
     for name, msg, box in res.placement:
         cat = r.create_category("placement %s %s" % (name, msg))
+        r.create_item(cell.rdb_id(), cat.rdb_id()).add_value(box)
+    for a, b, why, box in res.abutments:
+        cat = r.create_category("abutment %s-%s broken: %s" % (a, b, why))
         r.create_item(cell.rdb_id(), cat.rdb_id()).add_value(box)
     for name, diff, box in res.parameters:
         text = ", ".join("%s %s (schematic %s)" % (k, drawn, want) for k, (drawn, want) in sorted(diff.items()))

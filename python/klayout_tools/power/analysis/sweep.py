@@ -30,8 +30,8 @@ import tempfile
 PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
 
 DECK = """* channel of {model}
-.lib {lib} tt
-XM1 d g 0 0 {model} w={w} l={l}
+{models}
+{mos}
 VD d 0 {vds}
 {gate}
 .control
@@ -50,15 +50,32 @@ def _ngspice(text):
     return p.stdout + p.stderr
 
 
+def gate_drive(device, pdk="sky130A"):
+    """The Vgs (V) a device's Ron and Qg are taken at: its ``vdd`` in the rule table's device list, else the PDK's
+    nominal supply (sky130A: 1.8 V)."""
+    from klayout_tools import pdk as pdk_rules
+    from klayout_tools.sim import pvt
+    v = pdk_rules.get(pdk).devices.get(device, {}).get("vdd")
+    return v if v is not None else pvt.table(pdk)["supply"][1]
+
+
 @functools.lru_cache(maxsize=32)
-def channel(device="nfet_01v8", L=0.15, vgs=1.8, vds=0.05, pdk="sky130A"):
-    """(r_ch ohm*um, q_g fC/um) of the device at L, from ngspice."""
-    lib = os.path.join(PDK_ROOT, pdk, "libs.tech", "ngspice", "sky130.lib.spice")
-    model = "sky130_fd_pr__" + device
+def channel(device="nfet_01v8", L=0.15, vgs=None, vds=0.05, pdk="sky130A"):
+    """(r_ch ohm*um, q_g fC/um) of the device at L, from ngspice with ``pdk``'s typical models at 27 C; ``vgs``
+    defaults to ``gate_drive(device, pdk)``."""
+    from klayout_tools import pdk as pdk_rules
+    from klayout_tools.sim import pvt
+    T = pdk_rules.get(pdk)
+    if vgs is None:
+        vgs = gate_drive(device, pdk)
+    models = "\n".join(pvt.Condition("tt", 0.0, 27.0).model_lines(pdk, PDK_ROOT))
+    model = T.model_prefix + device
     w = 10.0
     sgn = -1 if device.startswith("pfet") else 1
-    op = _ngspice(DECK.format(model=model, lib=lib, w=w, l=L, vds=sgn * vds, gate="VG g 0 %g" % (sgn * vgs),
-                              ctl="op\nprint -i(VD)"))
+    el = T.devices.get(device, {}).get("element", "M")
+    mos = pvt.table(pdk)["mos"].format(el=el, d="d", g="g", s="0", b="0", model=model, w=w, l=L)
+    deck = functools.partial(DECK.format, model=model, models=models, mos=mos)
+    op = _ngspice(deck(vds=sgn * vds, gate="VG g 0 %g" % (sgn * vgs), ctl="op\nprint -i(VD)"))
     m = re.search(r"-i\(vd\)\s*=\s*([-+0-9.eE]+)", op)
     if not m:
         raise RuntimeError("ngspice gave no drain current:\n" + op[-800:])
@@ -66,9 +83,8 @@ def channel(device="nfet_01v8", L=0.15, vgs=1.8, vds=0.05, pdk="sky130A"):
     r_ch = vds / i * w
     # gate charge: 10 uA into the gate until |Vg| = vgs
     ig = 10e-6
-    tr = _ngspice(DECK.format(model=model, lib=lib, w=w, l=L, vds=sgn * vds,
-                              gate="IG 0 g %g\n.ic v(g)=0" % (sgn * ig),
-                              ctl="tran 1p 20n uic\nmeas tran tq when v(g)=%g\n" % (sgn * vgs)))
+    tr = _ngspice(deck(vds=sgn * vds, gate="IG 0 g %g\n.ic v(g)=0" % (sgn * ig),
+                       ctl="tran 1p 40n uic\nmeas tran tq when v(g)=%g\n" % (sgn * vgs)))
     m = re.search(r"tq\s*=\s*([-+0-9.eE]+)", tr)
     if not m:
         raise RuntimeError("ngspice gave no gate-charge time:\n" + tr[-800:])
@@ -91,7 +107,9 @@ def finger_area(device, W, w_finger=5.0, l=0.15):
     return bb.width() * bb.height(), nf
 
 
-def point(params, pixel=0.1):
+def point(params, pixel=0.1, wiring=False):
+    """Ron, area and the figures of merit of HW_FET. ``wiring``: Qg also counts the gate wiring's capacitance,
+    extracted with kpex (``qg.add_wiring``)."""
     from .ron import ron_metal
     from ..waffle import build
     w = build(params)
@@ -102,12 +120,20 @@ def point(params, pixel=0.1):
     rm = ron_metal(params, pixel=pixel)
     ron = r_ch / W + rm["R_metal"] + rm["R_contacts"]
     qg = q * W * 1e-6                       # nC
-    return {"P": rep["P_um"], "nx": params.nx, "runners": ",".join(params.runners),
-            "style": params.runner_style, "W_um": W, "area_um2": area, "W_per_area": W / area,
-            # the square array alone, without guard ring and buses
-            "core_W_per_area": W / (params.nx * params.ny * rep["P_um"] ** 2),
-            "R_ch": r_ch / W, "R_metal": rm["R_metal"], "R_contacts": rm["R_contacts"], "Ron": ron,
-            "Qg_nC": qg, "Ron_area_mohm_mm2": ron * 1e3 * area * 1e-6, "Ron_Qg_mohm_nC": ron * 1e3 * qg}
+    row = {"P": rep["P_um"], "nx": params.nx, "runners": ",".join(params.runners),
+           "style": params.runner_style, "W_um": W, "area_um2": area, "W_per_area": W / area,
+           # the square array alone, without guard ring and buses
+           "core_W_per_area": W / (params.nx * params.ny * rep["P_um"] ** 2),
+           "R_ch": r_ch / W, "R_metal": rm["R_metal"], "R_contacts": rm["R_contacts"], "Ron": ron,
+           "Qg_nC": qg, "Ron_area_mohm_mm2": ron * 1e3 * area * 1e-6, "Ron_Qg_mohm_nC": ron * 1e3 * qg}
+    if wiring:
+        import klayout.db as db
+        from .qg import add_wiring
+        ly = db.Layout()
+        ly.dbu = 0.001
+        w.write(ly, ly.create_cell("HW_FET"))
+        add_wiring(row, ly, "sky130A", gate_drive(params.device))
+    return row
 
 
 def sweep(device="nfet_01v8", Ps=(None, 3.0, 4.0, 6.0), nxs=(2, 4, 6),

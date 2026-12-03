@@ -2,10 +2,12 @@
 
 Numbers you can do research with, computed from the generator's own geometry.
 
-**The HW_FET vs PWR_FINGER result below is provisional.** Both devices are solved the same way, with channel,
-metal and contact resistance counted on each, but `ron` has not yet been checked against an independent solver
-(Magic `extresist`, Elmer), and it assumes equal current per strip or square. Validation and a rerun of the
-comparison are PWR-1 in the [roadmap](../ROADMAP.md).
+**Which numbers to trust (PWR-1, Dec 3, 2026).** `finger.ron_sd` agrees with Magic `extresist` within -7 to +18 % on
+finger FETs up to W 200, and `ron_metal` with kpex within 4-14 %, so the PWR_FINGER figures are validated. HW_FET's
+`ron_sd` is 27 % (S) and 49 % (D) below `extresist` on the 4x4 array and has no second opinion for its diffusion:
+Elmer is not in the pinned image (`ElmerSolver` is absent; gmsh and openEMS are there, and neither solves DC current
+flow). The comparison is rerun with the diffusion in both devices
+[below](#the-comparison-with-the-diffusion-pwr-1); its HW_FET figures are a lower bound on Ron.
 
 ## Metal resistance: `ron`
 
@@ -295,7 +297,7 @@ For every P × nx × runner set, `sweep.point()` reports:
   by charging the gate from a constant current: 2.24 fC/µm. That agrees
   with the 8.4 fF/µm² C_ox estimate used by the gate RC model, which
   predicts 2.27.
-- **Figures of merit.** Ron × area and Ron × Qg.
+- **Figures of merit.** Ron × area and Ron × Qg (with `wiring=True`, Qg also counts the gate wiring: [below](#qg-with-the-gate-wiring-pwr-13)).
 
 The baseline is Magic's multi-finger device of the same total W (fingers
 about 5 um wide, with guard ring): its drawn area, and a channel-only
@@ -353,13 +355,32 @@ on Ron × area anywhere we can draw it**: it is 2.2–3.6× worse. What it does 
 
 - **Lower contact resistance per W**, about half: each square is contacted on its whole area, where a finger strip
   has one column of licons. With `planes` runners this makes HW_FET's Ron at equal W **about 10 % lower** around
-  nx 8–16 (1.126 vs 1.227 Ω at W 794 um; 0.528 vs 0.585 Ω at P 4). Ron × Qg follows Ron (same W, same Qg), so it
-  is the one figure where HW_FET wins, narrowly, at those sizes.
+  nx 8–16 (1.126 vs 1.227 Ω at W 794 um; 0.528 vs 0.585 Ω at P 4). With the model's Qg alone, Ron × Qg follows
+  Ron (same W, same Qg) and HW_FET wins it narrowly at those sizes; once the gate wiring is counted it loses that
+  too ([below](#qg-with-the-gate-wiring-pwr-13)).
 - **Its metal does not scale.** R_metal levels off at about 0.11 Ω (the L-buses carry everything to two corners),
   so beyond nx ≈ 20 even its Ron at equal W is higher than the finger FET's.
 - **The area penalty is structural.** W/area = 2(P − N)/P² with P ≥ 2.18 um caps the core at 0.62–0.67, against
   0.92 drawn (buses and ring included) for 5 um fingers. With zero periphery and equal Ron per W, HW_FET would
   still need ≥ 1.4× the area.
+
+### The comparison with the diffusion (PWR-1)
+
+The table above counts channel, metal and contacts. `tools/power/compare_ron.py` reruns it with `ron_sd` for both
+devices (Ron = r_ch / W + R_S + R_D, the diffusion outside the channel, the contacts and the metal in one solve), at
+0.05 um pixels, nfet_01v8, L 0.15, HW_FET met3/met4 runners at the smallest P, finger FET with 5 um fingers and 2 um
+met2 + met3 buses at the same W (Dec 3, 2026):
+
+| HW_FET | W (um) | HW Ron (Ω): ch / R_S / R_D | HW Ron·A (mΩ·mm²) | finger Ron (Ω): ch / R_S / R_D | finger Ron·A | HW / finger Ron·A |
+|---|---|---|---|---|---|---|
+| nx 8, diag45 | 188 | 5.334: 3.491 / 1.013 / 0.830 | 4.75 | 5.590: 3.491 / 1.057 / 1.042 | 1.29 | 3.7 |
+| nx 16, diag45 | 794 | 1.497: 0.827 / 0.358 / 0.311 | 3.35 | 1.330: 0.827 / 0.252 / 0.251 | 1.17 | 2.8 |
+| nx 16, planes | 794 | 1.298: 0.827 / 0.261 / 0.210 | 2.90 | 1.330: 0.827 / 0.252 / 0.251 | 1.17 | 2.5 |
+
+The diffusion costs HW_FET more than the finger FET, as expected, and the conclusion below stands: HW_FET is 2.5-3.7x
+worse on Ron·A. At equal W only `planes` at nx 16 is close (HW_FET 2 % lower). Where `extresist` is higher than
+`ron_sd` for HW_FET (the 4x4 array: 1.39 / 1.94 ohm against 1.01 / 1.00), HW_FET's Ron would be higher still, so
+the gap to the finger FET can only widen; the finger column is validated, the HW_FET column is the optimistic one.
 
 So the ISPSD 2008 result does not carry over to sky130A in this form; what limits it here is the minimum pitch
 the 45° S/D runners force (2.18 um, 5.76 with met5) against sky130's 0.48 um contacted finger pitch. Where it could
@@ -367,3 +388,30 @@ still win: a process whose contacted finger pitch is large relative to its via p
 or a different runner scheme that lets P shrink. Both are open; the rotated 45° waffle on gf180mcuD/IHP (PWR-8)
 is the next place to look. Caveats: equal current per strip/square in both (the end strips of the finger FET
 really carry half), one row of fingers (very large W would use several rows and wider buses), tt corner only.
+
+### Qg with the gate wiring (PWR-13)
+
+The model's Qg is the same for any layout of a device of W. The wiring that joins the gates adds its own
+capacitance, and that depends on the layout: the poly outside the channel, the gate bar, strap and pad, and the
+metal over them, coupled to the source, drain, body and substrate. `qg.gate_wiring(layout, pdk=...)` runs kpex
+(2.5D, capacitance only, the devices' own capacitance left to the models) and returns the gate net's total
+capacitance C_G, its ground part and its coupling to each net. `point(..., wiring=True)`, on `finger` and on
+`sweep`, then takes Qg = q_model × W + C_G × Vgs, keeps the model's figure as `Qg_model_nC` and adds `C_G_fF` and
+`C_G_per_um_fF`. Like the model's figure this is the charge at a small Vds; in a hard switch the drain coupling's
+Miller charge comes on top.
+
+`tools/power/compare_qg.py`, nfet_01v8, L 0.15, HW_FET met3/met4 runners at the smallest P, finger FET with 5 um
+fingers and 2 um met2 + met3 buses at the same W, Ron from `point` (Dec 3, 2026):
+
+| HW_FET | W (um) | C_G per um (fF): HW / finger | Qg (pC), model → with wiring: HW / finger | Ron (Ω): HW / finger | Ron·Qg (mΩ·nC), model → with wiring: HW / finger | HW / finger Ron·Qg |
+|---|---|---|---|---|---|---|
+| nx 4, diag45 | 42 | 0.64 / 0.09 | 0.093 → 0.141 / 0.093 → 0.100 | 19.43 / 22.64 | 1.81 → 2.73 / 2.10 → 2.25 | 0.86 → 1.21 |
+| nx 8, diag45 | 188 | 0.46 / 0.08 | 0.421 → 0.576 / 0.421 → 0.450 | 4.590 / 5.142 | 1.93 → 2.64 / 2.17 → 2.31 | 0.89 → 1.14 |
+| nx 16, diag45 | 794 | 0.38 / 0.08 | 1.777 → 2.328 / 1.777 → 1.897 | 1.326 / 1.227 | 2.36 → 3.09 / 2.18 → 2.33 | 1.08 → 1.33 |
+| nx 16, planes | 794 | 0.39 / 0.08 | 1.777 → 2.333 / 1.777 → 1.897 | 1.126 / 1.227 | 2.00 → 2.63 / 2.18 → 2.33 | 0.92 → 1.13 |
+
+The model's gate capacitance is 1.24 fF/um (2.24 fC/um at 1.8 V). The finger FET's wiring adds about 7 % to it,
+about 0.08 fF/um at any W: the gate bar and the poly ends past the diffusion. HW_FET's adds 30–50 %: its poly grid
+runs under the met1 of every source and drain square, so most of C_G is coupling to S and D (21 fF each of 57 fF
+on the 4x4). Its share falls with nx as the perimeter's part shrinks, but stays near 0.38 fF/um. So the one figure
+where HW_FET was ahead, Ron × Qg at nx 4–16, goes to the finger FET by 13–33 % once the wiring is counted.

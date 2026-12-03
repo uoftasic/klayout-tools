@@ -17,7 +17,9 @@ The two PDKs differ in what Magic draws, which ``PROFILE`` captures:
 * sky130A: ``conn_gates`` joins a device's gates by a met1 bar; the guard ring is
   li only, so a body contact is an mcon plus a met1 pad; via1 needs 0.085 of met1
   around it (square pads);
-* gf180mcuD: each gate keeps its own metal1 pad (``conn_gates`` has no effect),
+* gf180mcuD: each gate keeps its own metal1 pad (``conn_gates`` has no effect; with ``gate: ext`` a metal1
+  bar joins them and runs out past the device to a landing, for devices whose gate stubs would sit 0.43 um from
+  the source and drain stubs),
   the guard ring carries metal1 all round (nothing can leave a device on metal1),
   and via1/via2 need 0.01 of metal around them with 0.06 at line ends (V1.3, V1.4),
   so pads are 0.38 x 0.28 rectangles.
@@ -124,7 +126,8 @@ class Layout:
                 for n in names:
                     box += self.insts[n].dbbox()
                 # a GUARD_RING PCell, so the ring can be resized in KLayout (Q, or its outline's handles)
-                _, regs = guard_ring.place(self.ly, self.top, box, label="", kind=kind, pdk=self.pdk, met1=True)
+                _, regs = guard_ring.place(self.ly, self.top, box, label="", kind=kind, pdk=self.pdk, met1=True,
+                                           clearance=self.P.get("ring_clearance", 0.3))
                 outer = regs["tap"].bbox().to_dtype(self.ly.dbu)
                 self.rings.append((net, outer, guard_ring.min_width(guard_ring.PDKS[self.pdk])))
                 if kind == "ntap":
@@ -207,6 +210,24 @@ class Layout:
                         gc.append((x, bar.center().y, db.DBox(min(bar.center().x, x), bar.bottom,
                                                               max(bar.center().x, x), bar.top), True))
                 out.append((nets["G"], "gate", gc))
+            elif self.P["gate"] == "ext":
+                # gf180mcuD, devices whose gate stubs would sit 0.43 um from the source and drain stubs: every
+                # gate pad is joined by a metal1 bar past the pads, and the bar runs out past the device's side
+                # (inside the guard ring) to a landing there, 0.56 um or more from every other stub.
+                # (``gate_bar``: the bar's bottom and top from the pad centre, set by Magic's cell, whose strips end
+                # 0.29 below it; metal1_s is kept to them)
+                hw = self.via1 / 2 + self.T.um(self.P["layers"]["v1"] + "_enc")
+                xs = [b.center().x for b in gate_local]
+                bar_y0, bar_y1 = (top_y + d for d in self.P["gate_bar"])
+                cb = cell.dbbox()
+                gc = []
+                for d in self.P["gate_ext"]:
+                    for side in (1, -1):
+                        xe = (cb.right + d) if side > 0 else (cb.left - d)
+                        bar = tr * db.DBox(min(min(xs) - hw, xe - hw), bar_y0, max(max(xs) + hw, xe + hw), bar_y1)
+                        p = tr * db.DPoint(xe, (bar_y0 + bar_y1) / 2)
+                        gc.append((p.x, p.y, [bar], True))
+                out.append((nets["G"], "gate", gc))
             else:
                 # In the cell's coordinates: a via1 pad 0.38 wide on each gate contact (0.01 around the
                 # via, 0.06 at the ends; any wider comes within 0.23 of the strips' corners), from 0.14
@@ -269,7 +290,15 @@ class Layout:
                     out.append((net, x, y, kind, extra, horizontal))
                     break
             else:
-                raise RuntimeError("no free landing for a %s terminal of %s" % (kind, net))
+                if not cands:
+                    raise RuntimeError("no landing candidates for a %s terminal of %s" % (kind, net))
+                x, y = cands[0][0], cands[0][1]
+                st = self.stub(x, y, net)
+                clash = sorted({"%s (%.2f..%.2f, %.2f..%.2f)" % (n, b.left, b.right, b.bottom, b.top)
+                                for n, b in placed if st.enlarged(space - 1e-6, space - 1e-6).overlaps(b)
+                                and not (n == net and st.overlaps(b))})
+                raise RuntimeError("no free landing for a %s terminal of %s at (%.2f, %.2f), in the way: %s"
+                                   % (kind, net, x, y, ", ".join(clash)))
         return out
 
     def route(self):
@@ -282,8 +311,9 @@ class Layout:
                 self.box("ring_cut", x, y, h, h)
             for e in (extra if isinstance(extra, list) else [extra] if extra is not None else []):
                 self.top.shapes(self.L["m1"]).insert(e)
-            self.box("m1", x, y, *self.pad(x, y, horizontal))
-            self.box("v1", x, y, v1, v1)
+            if kind not in self.P.get("on_metal2", ()):          # a landing already on metal2 needs no pad
+                self.box("m1", x, y, *self.pad(x, y, horizontal))
+                self.box("v1", x, y, v1, v1)
             self.top.shapes(self.L["m2"]).insert(self.stub(x, y, net))
             ty = self.P["track"][net]
             # one via2 where stubs of a net overlap at the track; none on a track that is a device's

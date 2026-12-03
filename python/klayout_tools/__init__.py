@@ -4,4 +4,4 @@
 ``python3 -m klayout_tools doctor`` checks an installation (``doctor``).
 """
 
-__version__ = "0.11.3"
+__version__ = "0.11.4"

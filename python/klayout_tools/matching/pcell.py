@@ -26,12 +26,15 @@ LIBRARY_NAME = "sky130_tools"     # the default PDK's; klayout_tools.libraries h
 PCELL_NAME = "CC_ARRAY"
 DUMMY_CHOICES = (("full ring of dummy units", "ring"), ("dummy columns left and right", "edge"),
                  ("none (only the grid's own . cells)", "none"))
-EDITABLE = ("unit", "unit_params", "devices", "style", "rows", "cols", "override", "dummies",
+EDITABLE = ("unit", "unit_params", "devices", "style", "rows", "cols", "override", "centroid", "dummies",
             "gap_x", "gap_y", "seed", "labels", "route", "source", "dummy_tie", "variation", "array_ring", "trunks",
             "share")
 ROUTE_CHOICES = (("no routing (place only)", "none"),
                  ("met2 row tracks + met3 trunks (MOS units)", "tracks"),
-                 ("common bottom plate + met5 top-plate trunks (MIM units)", "mim"))
+                 ("common bottom plate + met5 top-plate trunks (MIM units)", "mim"),
+                 ("common top plate + per-device bottom plates, for a capacitor DAC (MIM units)", "mim_top"))
+CENTROID_CHOICES = (("nearest when exact is impossible, with a warning", "near"),
+                    ("exact only: refuse otherwise", "exact"))
 SOURCE_CHOICES = (("common source (pin S)", "common"), ("a source per device (pins <dev>_S)", "separate"))
 TIE_CHOICES = (("dummies off, tied to the source", "S"), ("dummies off, on their own pin DUM", "DUM"))
 TRUNK_CHOICES = (("left of the array", "left"), ("over the units (no extra area)", "over"),
@@ -207,8 +210,9 @@ def parse_unit_params(text, decl):
 
 
 @functools.lru_cache(maxsize=256)
-def _pattern(devices, rows, cols, style, override, seed, aspect):
-    return build(devices, rows, cols, style, aspect=aspect, seed=seed, override=override or None)
+def _pattern(devices, rows, cols, style, override, seed, aspect, centroid="near"):
+    return build(devices, rows, cols, style, aspect=aspect, seed=seed, override=override or None,
+                 centroid=centroid)
 
 
 def pattern_of(v, aspect=1.0):
@@ -216,7 +220,7 @@ def pattern_of(v, aspect=1.0):
     if v["rows"] < 0 or v["cols"] < 0:
         raise PatternError("rows and cols: 0 (auto) or more", "rows")
     return _pattern(devs, int(v["rows"]), int(v["cols"]), v["style"], (v["override"] or "").strip(),
-                    int(v["seed"]), round(aspect, 3))
+                    int(v["seed"]), round(aspect, 3), v.get("centroid") or "near")
 
 
 def _unit_parameters(unit_value, unit_params):
@@ -264,6 +268,7 @@ class CCArrayPCell(db.PCellDeclarationHelper):
         self.param("rows", self.TypeInt, "Rows (0 = auto)", default=0)
         self.param("cols", self.TypeInt, "Columns (0 = auto)", default=0)
         self.param("override", self.TypeString, "Pattern override (ABBA/BAAB; . = dummy)", default="")
+        self.param("centroid", self.TypeString, "Common centroid", default="near", choices=list(CENTROID_CHOICES))
         self.param("dummies", self.TypeString, "Dummies", default="ring",
                    choices=[c for c in DUMMY_CHOICES])
         self.param("gap_x", self.TypeDouble, "Gap x between units (0 = DRC minimum)", default=0.0, unit="um")
@@ -309,6 +314,8 @@ class CCArrayPCell(db.PCellDeclarationHelper):
             p = pattern_of(values)
             self.grid = " / ".join(p.grid)
             self.info = summary_line(evaluate(p))
+            if p.notes:
+                self.info += "  |  warning: " + "; ".join(p.notes)
         except Exception as e:
             self.grid = ""
             self.info = "not drawn: %s" % e
@@ -393,7 +400,7 @@ def draw(layout, cell, v):
     p = pattern_of(v, aspect)
     rules = rules_mod.for_library(lib_name)
     pitch_x = _shared_pitch(layout, unit, v, rules) if v.get("share", "none") == "source" else None
-    if v.get("route", "none") == "mim":
+    if v.get("route", "none") in ("mim", "mim_top"):
         pitch_x = _mim_pitch(layout, unit, v, p, rules)
     info = place(layout, cell, unit, p.grid, v["gap_x"], v["gap_y"], v["dummies"], rules, labels=v["labels"],
                  pitch_x=pitch_x)
@@ -409,9 +416,10 @@ def draw(layout, cell, v):
                                "array_ring")
         ring, left_of = _array_ring(layout, cell, v["array_ring"], split_unit(v["unit"])[1], lib_name,
                                     extent=True)
-    if routed and v["route"] == "mim":
+    if routed and v["route"] in ("mim", "mim_top"):
         from . import cap_router
-        rinfo = cap_router.route(layout, cell, unit, info["units"], rules, v.get("dummy_tie", "S"))
+        rinfo = cap_router.route(layout, cell, unit, info["units"], rules, v.get("dummy_tie", "S"),
+                                 "top" if v["route"] == "mim_top" else "bottom")
     elif routed:
         from .router import route
         rinfo = route(layout, cell, unit, info["units"], rules, v.get("source", "common"), v.get("dummy_tie", "S"),
@@ -450,12 +458,24 @@ def _mim_pitch(layout, unit, v, p, rules):
     need more room in the channel beside it (``cap_router.min_pitch``)."""
     from . import cap_router
     from .placer import auto_gaps
-    if not rules or "mim" not in rules:
-        raise PatternError("no MIM routing rules for this PDK yet", "route")
+    C = cap_router.config(layout, unit, rules)
+    if C["r_tcut"] is None and v.get("route") != "mim_top":
+        raise PatternError("this capacitor's top plate is contacted on the top metal: route it with a common top "
+                           "plate", "route")
     devices = {c for row in p.grid for c in row if c != DUMMY}
     n = len(devices) + (1 if v.get("dummy_tie", "S") == "DUM" and v.get("dummies", "ring") != "none" else 0)
+    n_bottom = 0
+    if v.get("route") == "mim_top":
+        # one common top-plate trunk per channel; a bottom-plate trunk per device in a column, under the units or
+        # beside them
+        n = 1
+        cols = [{c for c in col if c != DUMMY} for col in zip(*p.grid)]
+        n_bottom = max((len(c) for c in cols), default=0) + (
+            1 if v.get("dummy_tie", "S") == "DUM" and v.get("dummies", "ring") != "none" else 0)
     gx = v["gap_x"] if v["gap_x"] > 0 else auto_gaps(layout, unit, rules)[0]
-    return max(unit.dbbox().width() + gx, cap_router.min_pitch(layout, unit, n, rules))
+    return max(unit.dbbox().width() + gx, cap_router.min_pitch(layout, unit, n, rules,
+                                                              "top" if v.get("route") == "mim_top" else "bottom",
+                                                              n_bottom))
 
 
 def _array_ring(layout, cell, choice, unit_name, lib_name, extent=False):

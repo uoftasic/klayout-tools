@@ -1,0 +1,206 @@
+{
+ "format": "sdl1",
+ "instances": {
+  "M1": {
+   "cell": "nfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "nfet_03v3",
+   "params": {
+    "botc": 0,
+    "full_metal": 0,
+    "l": 0.5,
+    "nf": 2,
+    "topc": 1,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "N1",
+    "G": "FB",
+    "S": "TAIL"
+   }
+  },
+  "M2": {
+   "cell": "nfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "nfet_03v3",
+   "params": {
+    "botc": 0,
+    "full_metal": 0,
+    "l": 0.5,
+    "nf": 2,
+    "topc": 1,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "PG",
+    "G": "VREF",
+    "S": "TAIL"
+   }
+  },
+  "M3": {
+   "cell": "pfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "pfet_03v3",
+   "params": {
+    "botc": 1,
+    "full_metal": 0,
+    "l": 1.0,
+    "nf": 2,
+    "topc": 1,
+    "w": 4.0
+   },
+   "terminals": {
+    "B": "VIN",
+    "D": "N1",
+    "G": "N1",
+    "S": "VIN"
+   }
+  },
+  "M4": {
+   "cell": "pfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "pfet_03v3",
+   "params": {
+    "botc": 1,
+    "full_metal": 0,
+    "l": 1.0,
+    "nf": 2,
+    "topc": 1,
+    "w": 4.0
+   },
+   "terminals": {
+    "B": "VIN",
+    "D": "PG",
+    "G": "N1",
+    "S": "VIN"
+   }
+  },
+  "M5": {
+   "cell": "nfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "nfet_03v3",
+   "params": {
+    "botc": 0,
+    "full_metal": 0,
+    "l": 2.0,
+    "nf": 2,
+    "topc": 1,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "TAIL",
+    "G": "VBIAS",
+    "S": "VSS"
+   }
+  },
+  "MP": {
+   "cell": "PWR_FINGER",
+   "kind": "labels",
+   "library": "gf180mcu_tools",
+   "model": "pfet_03v3",
+   "params": {
+    "L": 0.28,
+    "W": 400.0,
+    "body_to_source": true,
+    "bus_metals": "metal2,metal3",
+    "device": "pfet_03v3",
+    "w_finger": 5.0
+   },
+   "terminals": {
+    "B": "VIN",
+    "D": "VOUT",
+    "G": "PG",
+    "S": "VIN"
+   }
+  },
+  "XRB1": {
+   "cell": "ppolyf_u_1k",
+   "kind": "res",
+   "library": "gf180mcu_magic",
+   "model": "ppolyf_u_1k",
+   "params": {
+    "l": 20.0,
+    "w": 1.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "M": "RM",
+    "P": "FB"
+   }
+  },
+  "XRB2": {
+   "cell": "ppolyf_u_1k",
+   "kind": "res",
+   "library": "gf180mcu_magic",
+   "model": "ppolyf_u_1k",
+   "params": {
+    "l": 20.0,
+    "w": 1.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "M": "VSS",
+    "P": "RM"
+   }
+  },
+  "XRT": {
+   "cell": "ppolyf_u_1k",
+   "kind": "res",
+   "library": "gf180mcu_magic",
+   "model": "ppolyf_u_1k",
+   "params": {
+    "l": 20.0,
+    "w": 1.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "M": "FB",
+    "P": "VOUT"
+   }
+  }
+ },
+ "overrides": {
+  "MP": {
+   "cell": "PWR_FINGER",
+   "fixed": {
+    "body_to_source": true,
+    "bus_metals": "metal2,metal3",
+    "device": "pfet_03v3"
+   },
+   "kind": "labels",
+   "library": "gf180mcu_tools",
+   "params": {
+    "L": "L",
+    "W": "W * m",
+    "w_finger": "W / nf"
+   },
+   "terminals": [
+    "D",
+    "G",
+    "S",
+    "B"
+   ]
+  }
+ },
+ "pdk": "gf180mcuD",
+ "ports": [
+  "VREF",
+  "VBIAS",
+  "VOUT",
+  "VIN",
+  "VSS"
+ ],
+ "source": {
+  "path": "ldo.spice",
+  "sha256": "d77534f43a15e23bb236a4ae88d60564efc8be6a17ea4b23d49ac8856f6fbd2c"
+ },
+ "top": "ldo"
+}

@@ -16,7 +16,7 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   (`pdk.ROUTING_LAYERS`) against the strap metals (met4/met5), and how the cached cell abstracts
   (`schematic/abstract.py`) treat a hardened library block's supply nets.
 
-## Placement (PLC-1, PLC-2)
+## Placement (PLC-1, PLC-2, PLC-3)
 
 - [ ] **Rooms > Place again…** on the Miller OTA (hierarchical inverter: works). A schematic whose instance
   name holds a pasted symbol file (as happens after fixing a symbol that did not show) is now refused with the
@@ -25,6 +25,9 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   metal mesh: the popup and the wait cursor appear at once and go when the step ends (also when it fails).
 - [ ] **Rooms > Fit room to devices** after Place again overflowed a room, and on every room (nothing
   selected): each room fits its devices plus the margin; one undo restores them.
+- [ ] **Rooms > Abut selected transistors** and **Chain selected transistors in a row** on a current mirror
+  and a series stack (guard off): the moved device lands on the shared strip, the flight line on that net goes,
+  one undo restores it. Then move one device away: Check connectivity lists the abutment as broken (PLC-3).
 
 ## Generators
 
@@ -34,6 +37,11 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   the wall as the net. (Drawing it works.)
 - [ ] **Generators > Metal mesh over selection...** over part of a placed design: no DRC errors against the
   devices' metal; undo removes it. (Placing it works.)
+- [ ] **PWR_FINGER on gf180mcuD** (PWR-7): in a gf180mcuD layout, place `gf180mcu_tools` > `PWR_FINGER` from the
+  library browser; the Instance browser offers the 3.3 V devices (the 5 V ones appear with their L minimum), buses
+  `metal2` or `metal2,metal3`, and refuses an L under the device's minimum with a message. Change W or the body
+  option and look at the result line; one undo restores it. Routed examples: `designs/ldo/gf180mcuD/ldo.gds`
+  (pass device) and `designs/buck/gf180mcuD/buck.gds` (both switches).
 
 - [ ] **CC_ARRAY** with Routing on, Guard ring auto and Trunks "left of the array, guard ring round the units
   only": the ring hugs the units, the trunks are outside it; route to a trunk from the left.
@@ -41,6 +49,9 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   and BOT is the met3 sheet; route to them; change the devices to 1:2:4:8 and see the columns widen.
 - [ ] **CC_ARRAY > Diffusion between units: shared**: the units abut on their source stripes; the refusal
   messages for separate sources and for nf=3 read clearly.
+- [ ] **CC_ARRAY near common centroid**: Devices `1:1:2:4:8:16:32`, style block: the array draws and the Report
+  line ends with the warning (A and B half a pitch off the centre); the warning is readable in the form. Common
+  centroid "exact only" turns it into the CC_ERROR marker. Same with an override such as `AABB`.
 
 ## Schematic and RTL
 

@@ -195,6 +195,50 @@ def extract(gds, top, work, pdk="sky130A", timeout=3600):
     return spice, devs
 
 
+MAGIC_EXTRACT_C = r'''
+catch {{crashbackups stop}}
+drc off
+gds read {gds}
+load {top}
+select top cell
+port makeall
+cd {dir}
+extract do capacitance
+extract do coupling
+extract no resistance
+extract all
+ext2spice cthresh 0
+ext2spice subcircuit top on
+ext2spice -o {top}_c.spice
+puts stdout "EXT_DONE"
+quit -noprompt
+'''
+
+
+def extract_c(gds, top, work, pdk="sky130A", timeout=3600):
+    """Path of Magic's extraction of ``top`` with the wiring's capacitance to substrate and between nets (no
+    resistance), the top cell a subcircuit with the substrate (``VSUBS``) added as its last port, so a testbench
+    ties it to ground."""
+    tcl = os.path.join(work, "extract_c.tcl")
+    with open(tcl, "w") as f:
+        f.write(MAGIC_EXTRACT_C.format(gds=os.path.abspath(gds), top=top, dir=work))
+    p = subprocess.run(["magic", "-dnull", "-noconsole", "-rcfile", _rc(pdk), tcl], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, timeout=timeout, cwd=work)
+    spice = os.path.join(work, top + "_c.spice")
+    _check_magic(p, "Magic extraction did not read %s (%s)" % (top, gds))
+    if "EXT_DONE" not in p.stdout or not os.path.isfile(spice):
+        raise RuntimeError("Magic extraction failed: %s" % p.stdout[-500:])
+    with open(spice) as f:
+        lines = f.read().replace("\n+", " ").splitlines()
+    head = ".subckt %s " % top.lower()
+    for i, ln in enumerate(lines):
+        if ln.lower().startswith(head) and "VSUBS" not in ln.split():
+            lines[i] = ln + " VSUBS"
+    with open(spice, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    return spice
+
+
 def _rotated_copy(gds, top, out):
     """``gds`` turned by 180 degrees (flattened), written to ``out``."""
     import klayout.db as db
@@ -283,8 +327,29 @@ def _for_deck(text, pdk):
     if pdk == "gf180mcuD":
         # xschem writes the bipolar transistors as subcircuits (XQ1 C B E S npn_...); the deck builds them only
         # from Q elements
-        return re.sub(r"^[xX](?=[qQ]\S*\s.*\s(?:npn|pnp)_\S+)", "", text, flags=re.M)
+        text = re.sub(r"^[xX](?=[qQ]\S*\s.*\s(?:npn|pnp)_\S+)", "", text, flags=re.M)
+        return _poly_resistors(text, pdk)
     return text
+
+
+def _poly_resistors(text, pdk):
+    """xschem's ``XR1 P M B ppolyf_u_1k r_width=1e-6 r_length=20e-6`` as the KLayout deck extracts the resistor:
+    ``RXR1 P M B <ohm> ppolyf_u_1k L=20u W=1u``, the value from the rule table's sheet resistance (``RESISTORS``)."""
+    from klayout_tools import pdk as pdk_rules
+    rs = {k.lower(): v for k, v in pdk_rules.get(pdk).resistors.items()}
+    if not rs:
+        return text
+
+    def fix(m):
+        name, nets, model, params = m.groups()
+        p = {k.lower(): v for k, v in re.findall(r"\b(\w+)\s*=\s*(\S+)", params)}
+        try:
+            w, l = float(p["r_width"]), float(p["r_length"])
+        except (KeyError, ValueError):
+            return m.group(0)
+        return "R%s %s %.12g %s L=%.12gu W=%.12gu" % (name, nets, rs[model.lower()] * l / w, model, l * 1e6, w * 1e6)
+    models = "|".join(re.escape(k) for k in sorted(rs))
+    return re.sub(r"^[xX](\S+)\s+(\S+\s+\S+\s+\S+)\s+(%s)\s+(.*)$" % models, fix, text, flags=re.M | re.I)
 
 
 def _diode_params(text):
@@ -528,7 +593,9 @@ def netgen_lvs(spice, top, model, w_total, l, work, pdk="sky130A", timeout=3600,
     sch = os.path.join(work, "reference.spice")
     pins = "S D G" if body == "S" else "S D G %s" % body
     with open(sch, "w") as f:
-        f.write(".subckt %s %s\nXM1 D G S %s %s w=%g l=%g\n.ends\n" % (top, pins, body, model, w_total, l))
+        # sky130A's netgen setup reads bare numbers as um; gf180mcuD's takes metres unless told "u"
+        u = "" if pdk == "sky130A" else "u"
+        f.write(".subckt %s %s\nXM1 D G S %s %s w=%g%s l=%g%s\n.ends\n" % (top, pins, body, model, w_total, u, l, u))
     rep = os.path.join(work, "lvs.out")
     setup = os.path.join(PDK_ROOT, pdk, "libs.tech", "netgen", pdk + "_setup.tcl")
     p = subprocess.run(["netgen", "-batch", "lvs", "%s %s" % (spice, top), "%s %s" % (sch, top), setup, rep],
