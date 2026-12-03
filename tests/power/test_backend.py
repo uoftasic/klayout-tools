@@ -1,4 +1,4 @@
-"""sky130_power end to end: cache, stamps, round trips, host database units,
+"""sky130_tools (HW_FET, PWR_FINGER) end to end: cache, stamps, round trips, host database units,
 audit, the command line, the form and registration.
 
 Every scenario runs in new Python processes with its own cache directory,
@@ -32,7 +32,7 @@ top = ly.create_cell("TOP")
 x = 0
 for pv in json.loads(sys.argv[1]):
     v = kpp.form_values(pv)
-    c = ly.create_cell("HW_FET", "sky130_power", v)
+    c = ly.create_cell("HW_FET", "sky130_tools", v)
     top.insert(db.CellInstArray(c.cell_index(), db.Trans(db.Vector(int(round(x / ly.dbu)), 0))))
     x += c.dbbox().width() + 20
     print("PARAMS " + json.dumps({k: v for k, v in c.pcell_parameters_by_name().items()}))
@@ -93,8 +93,8 @@ class Backend(unittest.TestCase):
 
     def test_cache(self):
         body = """
-            from klayout_power_pcells import backend
-            from klayout_power_pcells.waffle import WaffleParams
+            from klayout_tools.power import backend
+            from klayout_tools.power.waffle import WaffleParams
             st = backend.start()
             r = st.generator.get(WaffleParams(nx=2, ny=2))
             print("GOT " + json.dumps([r.source, r.gds_path, st.cache.enabled, r.info["n_gates"]]))
@@ -122,8 +122,8 @@ class Backend(unittest.TestCase):
 
     def test_cache_off_and_unwritable(self):
         body = """
-            from klayout_power_pcells import backend
-            from klayout_power_pcells.waffle import WaffleParams
+            from klayout_tools.power import backend
+            from klayout_tools.power.waffle import WaffleParams
             st = backend.start()
             r = st.generator.get(WaffleParams(nx=2, ny=2))
             print("GOT " + json.dumps([r.source, st.cache.enabled, r.gds_path]))
@@ -145,15 +145,15 @@ class Backend(unittest.TestCase):
 
     def test_stamps(self):
         body = """
-            from klayout_power_pcells import backend
+            from klayout_tools.power import backend
             lib = kpp.register()
             ly = db.Layout()
-            c = ly.create_cell("HW_FET", "sky130_power", {"nx": 2, "ny": 2})
+            c = ly.create_cell("HW_FET", "sky130_tools", {"nx": 2, "ny": 2})
             st = backend.read_stamp(c)
             print("STAMP " + json.dumps([st, c.pcell_parameters_by_name()["hw_created"],
                                          backend.state.created_stamp]))
             old = backend.state.created_stamp.replace("code=", "code=0")
-            ly.create_cell("HW_FET", "sky130_power", {"nx": 2, "ny": 2, "hw_created": old})
+            ly.create_cell("HW_FET", "sky130_tools", {"nx": 2, "ny": 2, "hw_created": old})
         """
         rc, out = run_py(body, self.env())
         self.assertEqual(rc, 0, out)
@@ -175,7 +175,7 @@ class Backend(unittest.TestCase):
         ly.read(gds)
         ly.write(oas)
         reopen = """
-            from klayout_power_pcells import backend
+            from klayout_tools.power import backend
             path = sys.argv[1]
             if sys.argv[2] == "lib":
                 lib = kpp.register()
@@ -217,7 +217,7 @@ class Backend(unittest.TestCase):
                 rc, out = run_py(reopen, self.env(), [src, "nolib", cold])
                 self.assertEqual(rc, 0, out)
                 for title, live, proxy, _p, has_stamp in lines(out, "CELLS ")[0]:
-                    self.assertTrue(title.startswith("<defunct>sky130_power.HW_FET"), title)
+                    self.assertTrue(title.startswith("<defunct>sky130_tools.HW_FET"), title)
                     self.assertFalse(live)
                     self.assertTrue(proxy)
                     self.assertTrue(has_stamp)
@@ -243,7 +243,7 @@ class Backend(unittest.TestCase):
         self.place([NFET], good)
         rc, out = cli(self.env(), "audit", good)
         self.assertEqual(rc, 0, out)
-        self.assertIn("1 sky130_power cells, 0 with problems", out)
+        self.assertIn("1 sky130_tools cells, 0 with problems", out)
         rc, out = cli(self.env(), "audit", good, "--regen")
         self.assertEqual(rc, 0, out)
         self.assertIn("regenerated: same as stored", out)
@@ -367,7 +367,7 @@ class Backend(unittest.TestCase):
         body = """
             ly = db.Layout()
             lib = kpp.register()
-            c = ly.create_cell("HW_FET", "sky130_power", {"nx": 2, "ny": 2})
+            c = ly.create_cell("HW_FET", "sky130_tools", {"nx": 2, "ny": 2})
             print("REG " + json.dumps([lib is not None, ly.find_layer(255, 0) is None, c.dbbox().width() > 0]))
         """
         rc, out = run_py(body, self.env(KMP_MAGIC="/nonexistent/magic", PATH="/usr/bin:/bin"))

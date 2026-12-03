@@ -1,0 +1,7 @@
+[18:59:31] [E] The following error was encountered while running __main__.py:189
+               the flow:                                                        
+               OpenROAD.RepairDesignPostGPL failed with the                     
+               following errors:                                                
+               [DPL-0033] detailed placement checks failed                      
+               during check placement.                                          
+[18:59:31] [E] LibreLane will now quit.                          __main__.py:190

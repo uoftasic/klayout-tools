@@ -1,0 +1,10 @@
+"""What every klayout-tools package shares, with no KLayout GUI dependency.
+
+    core.pdk       the PDK of a layout or view, and the supported PDKs
+    core.overlays  the overlay layers our tools write (layer 255), never fabricated
+    core.props     every integer user-property key, each with one owner
+    core.actions   menu and toolbar actions by ID, for menus, the sidebar and tests
+    core.sidecar   where a layout's sidecar and work folder are, and reading and writing the sidecar
+
+``core`` imports nothing else from klayout-tools, so any package may import it.
+"""

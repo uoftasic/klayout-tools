@@ -1,0 +1,6 @@
+[18:59:20] [E] The following error was encountered while running __main__.py:189
+               the flow:                                                        
+               OpenROAD.GlobalPlacementSkipIO failed with the                   
+               following errors:                                                
+               [GPL-0301] Utilization 122.188 % exceeds 100%.                   
+[18:59:20] [E] LibreLane will now quit.                          __main__.py:190

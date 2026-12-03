@@ -13,10 +13,11 @@ sys.path[:0] = [str(REPO / "python"), str(KMP / "python")]
 import klayout.db as db
 
 import klayout_magic_pcells as kmp
-import pdk_rules
-import route
-from sdl import importer, rtl
-from sdl.session import Session
+from klayout_tools import pdk as pdk_rules
+from klayout_tools import route
+from klayout_tools.rtl import blocks as rtl
+from klayout_tools.schematic import importer
+from klayout_tools.schematic.session import Session
 
 SOURCE = HERE / "sky130A"
 SETTINGS = {

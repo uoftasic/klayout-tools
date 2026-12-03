@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "design": "buck",
+  "pdk": "sky130A",
+  "top": "buck_ctrl",
+  "blackboxes": [
+    "pwm_dt"
+  ],
+  "date": "2026-12-02T03:01:38Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/buck/sky130A/buck_ctrl.gds",
+      "size": 3109020,
+      "sha256": "382ff144ba4f4f9bb37c1f3e0451c2c8def834e6dbdbf386dfa326d4b9f61df6"
+    },
+    "schematic": {
+      "path": "designs/buck/sky130A/buck_ctrl_lvs.spice",
+      "size": 1264,
+      "sha256": "72c46c4162695c77156008cf845fe002727d044f94c9c8281b1f782015164e1d"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "buck": "Match",
+        "buck_ctrl": "Match",
+        "pwm_dt": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "09b35c3e4b7072bb90008aa9e6c2033fa1d12878-dirty",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

@@ -3,3 +3,13 @@ __pycache__/
 *.pyc
 .kmp/
 bsim4*.out
+backups/
+*.kt/
+*.sdl/
+.pytest_cache/
+# CACE's generated runs, netlists and datasheet docs (designs/*/*/cace/*.yaml)
+designs/*/*/runs/
+designs/*/*/cace_netlist/
+designs/*/*/cace_docs/
+# ngspice run records (sim.record), written next to each deck
+*.run.json

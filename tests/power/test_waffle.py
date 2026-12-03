@@ -12,7 +12,7 @@ import unittest
 from tests.power._util import HAVE_KLAYOUT, needs_klayout
 
 try:
-    from klayout_power_pcells.verify import tools
+    from klayout_tools.verify.signoff import tools
     HAVE_TOOLS = HAVE_KLAYOUT and all(tools().values()) and os.path.isdir("/foss/pdks/sky130A")
 except Exception:  # pragma: no cover
     HAVE_TOOLS = False
@@ -67,7 +67,7 @@ class Geometry(unittest.TestCase):
     """Spec sections 5 and 9, without DRC tools."""
 
     def test_gate_count_and_widths(self):
-        from klayout_power_pcells.waffle import WaffleParams, build
+        from klayout_tools.power.waffle import WaffleParams, build
         for nx, ny in ((3, 3), (10, 10), (1, 3), (4, 1), (2, 5)):
             with self.subTest(nx=nx, ny=ny):
                 w = build(WaffleParams(nx=nx, ny=ny))
@@ -81,13 +81,13 @@ class Geometry(unittest.TestCase):
                 self.assertAlmostEqual(r["W_total_um"], sum(k * v for k, v in segs.items()), places=6)
 
     def test_notch_minimum(self):
-        from klayout_power_pcells.waffle import WaffleParams, build
+        from klayout_tools.power.waffle import WaffleParams, build
         self.assertEqual(build(WaffleParams(nx=2, ny=2)).report["N_um"], 0.55)       # licon + 2 x licon.14
         self.assertEqual(build(WaffleParams(nx=2, ny=2, gate_strap="frame_only")).report["N_um"], 0.3)
         self.assertEqual(build(WaffleParams(nx=2, ny=2, device="pfet_01v8")).report["N_um"], 0.64)
 
     def test_refused(self):
-        from klayout_power_pcells.waffle import WaffleError, WaffleParams, build
+        from klayout_tools.power.waffle import WaffleError, WaffleParams, build
         for kw, param in ((dict(nx=1, ny=1), "nx"), (dict(L=0.1), "L"), (dict(L=0.155), "L"),
                           (dict(N=0.4), "N"), (dict(P=0.5), "P"), (dict(device="nfet_20v0"), "device"),
                           (dict(device="nfet_g5v0d16v0"), "P"), (dict(device="nfet_g5v0d16v0", P=7.0, N=2.0), "N"),
@@ -108,7 +108,7 @@ class Geometry(unittest.TestCase):
         """Extended drain: every gate W >= 5 um, gates L - 0.13 wide on
         diffusion, a drain tap in every D square, EDID over them, HVNTM
         for the n device, and N pinned to L + 4 x 0.185 for it."""
-        from klayout_power_pcells.waffle import WaffleParams, build
+        from klayout_tools.power.waffle import WaffleParams, build
         for dev, P in (("nfet_g5v0d16v0", 7.0), ("pfet_g5v0d16v0", 6.6)):
             with self.subTest(device=dev):
                 w = build(WaffleParams(nx=3, ny=3, device=dev, P=P))
@@ -129,7 +129,7 @@ class Geometry(unittest.TestCase):
 
     def test_runner_styles(self):
         """staircase and planes draw 0/90 degree metal only."""
-        from klayout_power_pcells.waffle import WaffleParams, build
+        from klayout_tools.power.waffle import WaffleParams, build
         for st in ("staircase", "planes"):
             with self.subTest(style=st):
                 w = build(WaffleParams(nx=3, ny=3, runner_style=st))
@@ -140,7 +140,7 @@ class Geometry(unittest.TestCase):
 
     def test_runner_w(self):
         """runner_w sets the stripe width (to the 4-grid diagonal), 0 = the widest."""
-        from klayout_power_pcells.waffle import WaffleParams, build
+        from klayout_tools.power.waffle import WaffleParams, build
         auto = build(WaffleParams(nx=3, ny=3)).report["stripe_width_um"]
         for st in ("diag45", "staircase"):
             r = build(WaffleParams(nx=3, ny=3, runner_style=st, runner_w=1.2)).report
@@ -149,7 +149,7 @@ class Geometry(unittest.TestCase):
 
     def test_min_pitch(self):
         """P None draws at the smallest P that draws; 10 nm less doesn't."""
-        from klayout_power_pcells.waffle import WaffleError, WaffleParams, build, limits
+        from klayout_tools.power.waffle import WaffleError, WaffleParams, build, limits
         for kw in (dict(), dict(device="pfet_01v8", runner_style="staircase"),
                    dict(runners=("met3", "met4", "met5")), dict(device="nfet_g5v0d16v0")):
             with self.subTest(**kw):
@@ -159,13 +159,13 @@ class Geometry(unittest.TestCase):
                 with self.assertRaises(WaffleError) as cm:
                     build(WaffleParams(nx=3, ny=3, P=round(P - 0.01, 3), **kw))
                 self.assertTrue(cm.exception.grow)
-                self.assertIn("smallest P", __import__("klayout_power_pcells.waffle", fromlist=["x"])
+                self.assertIn("smallest P", __import__("klayout_tools.power.waffle", fromlist=["x"])
                               .why_not(cm.exception, WaffleParams(nx=3, ny=3, P=P - 0.01, **kw)))
                 self.assertAlmostEqual(limits(WaffleParams(nx=3, ny=3, P=None, **kw))["P_min"], P)
 
     def test_limits(self):
         """The ranges limits() reports draw at both ends."""
-        from klayout_power_pcells.waffle import WaffleError, WaffleParams, build, limits
+        from klayout_tools.power.waffle import WaffleError, WaffleParams, build, limits
         lim = limits(WaffleParams(nx=3, ny=3, P=4.0))
         self.assertEqual((lim["L_min"], lim["N_min"], lim["P_at"]), (0.15, 0.55, 4.0))
         lo, hi = lim["runner_w"]
@@ -185,7 +185,7 @@ class Geometry(unittest.TestCase):
 
     def test_fill_cuts(self):
         import klayout.db as db
-        from klayout_power_pcells.waffle import fill_cuts
+        from klayout_tools.power.waffle import fill_cuts
         tri = db.Region(db.Polygon([db.Point(0, 0), db.Point(4000, 0), db.Point(0, 4000)]))
         cuts = fill_cuts(tri, 200, 200, 90)
         self.assertGreater(cuts.count(), 5)
@@ -204,8 +204,8 @@ class Verified(unittest.TestCase):
     extracted devices right, and netgen matching one device of W_total."""
 
     def test_cases(self):
-        from klayout_power_pcells.verify import verify
-        from klayout_power_pcells.waffle import WaffleParams, summary, write_gds
+        from klayout_tools.verify.signoff import verify
+        from klayout_tools.power.waffle import WaffleParams, summary, write_gds
         tmp = tempfile.mkdtemp(prefix="hw_verify_test_")
         try:
             for name, kw in CASES:
@@ -231,8 +231,8 @@ class Verified(unittest.TestCase):
         clean, Magic's latch-up rules included (the farthest diffusion is
         about 3 um from a tap), and the body is S. Without them, Magic flags
         LU.2 (20.8 um from the guard ring) and nothing else."""
-        from klayout_power_pcells.verify import verify
-        from klayout_power_pcells.waffle import WaffleParams, write_gds
+        from klayout_tools.verify.signoff import verify
+        from klayout_tools.power.waffle import WaffleParams, write_gds
         tmp = tempfile.mkdtemp(prefix="hw_verify_test_")
         try:
             for taps in (True, False):

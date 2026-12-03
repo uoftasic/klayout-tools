@@ -1,0 +1,162 @@
+# sky130_tools / gf180mcu_tools: supporting generators
+
+`python/klayout_tools/gen` registers one KLayout library per PDK, `sky130_tools`
+and `gf180mcu_tools` (autorun macro `pymacros/klayout_tools.lym`). Its generators draw from raw layers and
+need nothing but KLayout. METAL_MESH and VIA_WALL are GEN-1 and GEN-2; the decoupling-capacitor filler
+(DECAP_FILL) is GEN-3 in the [roadmap](../ROADMAP.md).
+
+## GUARD_RING
+
+A tap ring that follows any Manhattan outline: a box, a polygon (L, U,
+with notches) or a path. The tap ring sits outside the outline at
+**Clearance**.
+
+| Parameter | Meaning |
+|---|---|
+| Outline to enclose | box, polygon or path; or select a drawn shape and use Edit > Selection > Convert To PCell. KLayout's parameter form has no field for it: drag its handles with the Partial tool, or use the next two |
+| Inside width, Inside height | the outline's size as numbers; typing one resizes a box outline about its centre, dragging the outline updates them (a polygon or path outline only shows its bounding box here) |
+| Tap | `ptap` (psdm; around nfets, ties the substrate) or `ntap` (nsdm and an n-well ring at least 0.84 um wide) |
+| Ring width | 0 = 0.41 um, the narrowest that holds a licon with 0.12 um enclosure |
+| Clearance | from the outline to the ring's inside edge |
+| met1 | mcon and met1 over the ring (otherwise li only) |
+| Deep n-well | `ntap` only: a dnwell under the inside, with the n-well ring 0.4 um past its edge and 1.03 um inside (nwell.5a, nwell.6). The p-well inside is isolated |
+| Pin name | li/met1 pin and label (`B`) |
+
+The reference designs place their rings as GUARD_RING instances too (`guard_ring.place`), so a ring there is
+resized the same way. Resizing doesn't move the wire that ties the ring to its net. **Check connectivity**
+(and Live connectivity, after every edit) reports a guard ring whose metal reaches no schematic net as a
+*floating guard ring*, outlined in dashed magenta and listed in the sidebar's Issues tab with the net it
+belongs on: the body net of the devices inside it. **klayout-tools > More tools > Route > Reconnect floating
+rings** routes each one back to that net, removes what the old tie left dangling and grows pieces left under
+the minimum area, in one undo step. A ring around devices with different body nets is reported without a net
+and is tied by hand. Checked on the gf180mcuD OTA: M5's ring made 2 um taller is reported floating on VSS,
+and once reconnected is clean in both DRC decks and LVS (`tests/route/test_rings.py`).
+
+Contacts sit on the ring's centre line at the minimum pitch. Each is
+checked for enclosure by the tap and for spacing from the others, so
+inside and outside corners stay clean.
+
+Checked by `tests/gen/test_guard_ring.py`:
+
+- **DRC.** Boxes, an L, a U, a path, an `ntap` U with a 0.6 um ring, an
+  li-only ring and a deep n-well ring are all clean in the PDK's KLayout
+  deck and in Magic's DRC.
+- **As a body tap.** A tapless `sky130_magic` nfet inside a p-tap ring is
+  Magic-DRC clean, so the ring satisfies the latch-up rules. Magic
+  extracts both fingers with body `B`.
+
+Limits: shapes must be Manhattan (tap is 0/90 degrees only in both PDKs).
+Deep n-well rings are sky130A only.
+
+## VIA_STACK
+
+A via stack from any metal to any higher one (li, met1 to met5).
+
+| Parameter | Meaning |
+|---|---|
+| Bottom metal, Top metal | the span, e.g. li to met5 |
+| Width, Height | the stack's size; 0 = the smallest that holds one cut of every layer and meets every metal's width and area (met5: 1.6 um, 4 um²) |
+| DC current | 0 = no EM sizing; otherwise every cut layer gets at least ceil(I / I_cut) cuts, and a stack of size 0 grows until it has them |
+| EM limit per cut | I_cut in mA |
+| Label | text on the bottom and top metals |
+
+- **Shape.** Every metal is one rectangle. Every cut layer is the largest
+  centred array that fits, using the larger of its two metals'
+  enclosures on all sides.
+- **EM limits.** sky130A has no EM table here. The open PDK publishes the
+  guideline (rule x.4) but no numbers, so a current needs **EM limit per
+  cut**. The table `EM_MA_PER_CUT` in `python/klayout_tools/pdk/sky130A.py` is
+  where the foundry's values go.
+- **Result line.** It shows the size and every cut array.
+
+Checked by `tests/gen/test_via_stack.py`: li–met1, met1–met2, li–met5, a
+4 x 1.5 um met1–met3 stack and a met2–met4 stack sized for 3 mA at
+0.25 mA per cut are all clean in the KLayout deck and Magic DRC.
+
+## METAL_MESH
+
+A mesh of metal strips over an outline, tied to one net: a supply grid over a block, a ground plane, the straps
+of a decoupling fill. Strips on one metal run one way, on the next metal the other way, and a via array joins
+them at every crossing.
+
+| Parameter | Meaning |
+|---|---|
+| Outline | any box or Manhattan polygon (or convert a drawn shape: Edit > Selection > Convert To PCell) |
+| First metal, its strips | the lower layer, horizontal or vertical |
+| Strip width, pitch | per layer, um; the gap (pitch − width) must meet the metal's spacing (its wide spacing for strips past the PDK's wide threshold) |
+| Second metal | strips the other way; "none" for one layer. Not a neighbour of the first: pads on the metals in between carry the vias up |
+| Offset | the first strip's distance from the outline's lower left corner |
+| Slot strips wider than | 0 = no slots; otherwise a wider strip is drawn as parallel strips no wider than this, the wide spacing apart, so the mesh has no wide metal |
+| Net | its label, on every layer of the mesh (LVS sees the mesh as that net's wire) |
+
+- **Clipping.** Strips are clipped to the outline; what is left narrower than the metal's minimum width or
+  smaller than its minimum area is dropped.
+- **Vias.** At each crossing, the largest centred array of the PDK's fixed-size cuts with both metals'
+  enclosures; gf180mcuD's larger spacing for arrays of 4 × 4 and more.
+- **Floating pieces.** A piece no via joins to the rest is dropped and counted in the result.
+- **Density.** The result line gives each layer's density over the outline and says when it is above the
+  PDK's maximum (sky130A 60 %, met5 76 %), which fill cannot lower.
+
+**Over existing layout:** **klayout-tools > More tools > Generators > Metal mesh over selection (or edit
+selected mesh)...** takes the selected box or polygon of the current cell as the outline (and removes it). One
+form asks for the net, the layers (`met1 h 1 4, met2 v 1 4`), the offset, the slot width and whether to keep
+away from the metal already there; the mesh is drawn as a cell of its own (`MESH_<net>`), keeping each metal's
+spacing from what the cell already has on that metal; one undo step. The cell keeps what it was drawn with
+(saved in the GDS), so **select the mesh and run the same command** to change any of it: the form comes filled
+in, and OK draws the mesh again over the same outline (one undo step). In a script:
+`gen.metal_mesh.mesh(outline, layers, keepouts=metal_mesh.existing(layout, cell, outline, layers))`, or
+`workbench.generators.edit_mesh(view, instance, layers=...)`.
+
+Checked by `tests/gen/test_metal_mesh.py`: an L-shaped met1–met2 mesh, met3–met4 with slots and li–met2 on
+sky130A, met1–met2 and met2–met4 (pads on met3) on gf180mcuD, all clean in the PDK's KLayout deck and Magic
+DRC and one net when extracted; keep-outs, floating pieces and refusals.
+
+## VIA_WALL
+
+A fence of stacked metal and vias along an outline, on a tap ring, tied to a quiet net: around a reference or a
+comparator next to a switching stage, between the buck's switch node and its control. Lateral coupling on the
+metals ends on a grounded conductor, and the tap ring at its base collects substrate current.
+
+| Parameter | Meaning |
+|---|---|
+| Outline | any box or Manhattan polygon to fence (Convert To PCell works from a drawn shape) |
+| Top metal | the wall goes up to here (default met4 on sky130A: met5's 1.6 µm rules make a coarse wall) |
+| Tap ring at the base | p-tap, n-tap in n-well (with an optional deep n-well inside), or none |
+| Bottom metal | where the wall starts without a tap; with one, it starts at the ring's metal (li on sky130A, Metal1 on gf180mcuD) |
+| Wall width | 0 = the narrowest that holds every level's cuts (and the tap's contacts) |
+| Clearance | from the outline to the wall |
+| Rows of cuts | one, or two side by side for a denser fence |
+| Openings | where a signal crosses: `met2 10 -5 11 2; ...` (metal, then the wire's box: left bottom right top, µm). That metal's ring is cut for the box plus its spacing, and the cuts just below and above it there; every other level stays closed |
+| Net | its label on the bottom and top metals: LVS sees the wall as a wire of that net, which must be in the schematic |
+
+The result line gives the width, the centre line's length, the cuts per level and, with openings, how much of
+each opened level is still closed. Two rows are kept a grid step further apart than the cut spacing, because
+Magic reads cuts by merging those at the minimum spacing.
+
+**klayout-tools > More tools > Generators > Via wall around selection...** puts one around the selected box or
+polygon (and removes it) or the selected instances' outline, on a p-tap, tied to the net asked for; edit it
+later with Q.
+
+Checked by `tests/gen/test_via_wall.py`: p-tap li–met4 around an L, n-tap with two rows to met3, openings on
+met2 and met3, met2–met5 without a tap on sky130A, and a p-tap wall and a two-row wall with an opening on
+gf180mcuD, all clean in the PDK's KLayout deck and Magic DRC and one net. Not measured yet: how much coupling it
+removes (kpex between a victim and an aggressor with and without the wall), and the Route tool does not offer
+an opening when a route would cross a wall.
+
+## gf180mcuD
+
+`gf180mcu_tools` has the same two PCells:
+
+- **Rules.** They are in the shared table `python/klayout_tools/pdk/gf180mcuD.py`: COMP 0.22/0.28,
+  Contact 0.22 at 0.25 with 0.07 COMP enclosure, Nplus/Pplus 0.16 around
+  COMP, n-well 0.12 around an n-tap and at least 0.86 wide, Metal1-4 and
+  Via1-3.
+- **No li.** The ring's contacts land on Metal1 directly, so the ring
+  always has Metal1.
+- **Via stacks.** They span met1 to met4.
+
+`tests/gen/test_gf180.py` runs every case through the PDK's
+`gf180mcu.drc` (decks=all,-density, variant D) and Magic's gf180mcuD
+DRC: p-tap, n-tap and L-shaped rings, and met1-met2, met1-met4 and a
+3 x 1.2 um met1-met3 stack are clean in both. A negative control (a
+0.1 um Metal1 wire) fails M1.1 in both, which shows the deck runs.

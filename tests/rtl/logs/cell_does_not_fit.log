@@ -1,0 +1,8 @@
+[18:58:51] [E] The following error was encountered while running __main__.py:189
+               the flow:                                                        
+               OpenROAD.Floorplan failed with the following                     
+               errors:                                                          
+               [IFP-0002] _31_ (7.360um, 2.720um) does not fit                  
+               in the core area: (5.520um, 7.120um) - (12.480um,                
+               10.880um)                                                        
+[18:58:51] [E] LibreLane will now quit.                          __main__.py:190

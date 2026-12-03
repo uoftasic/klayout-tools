@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "design": "bandgap",
+  "pdk": "sky130A",
+  "top": "bandgap",
+  "blackboxes": [],
+  "date": "2026-12-02T03:00:57Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/bandgap/sky130A/bandgap.gds",
+      "size": 378500,
+      "sha256": "e166345e9a6576bafca9c94a70aa4da6440b1c177fa21d99e411941f07bbb40d"
+    },
+    "schematic": {
+      "path": "designs/bandgap/sky130A/bandgap.spice",
+      "size": 2203,
+      "sha256": "69fc29c7132c4d1902decf5b80ae069d4882448b06b10b683b0c294780c9536c"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "bandgap": "Match",
+        "bandgap_core": "Match",
+        "ota5t": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "09b35c3e4b7072bb90008aa9e6c2033fa1d12878-dirty",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

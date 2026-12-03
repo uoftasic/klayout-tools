@@ -1,4 +1,4 @@
-"""Helpers for the sky130_power tests."""
+"""Helpers for the sky130_tools (HW_FET, PWR_FINGER) tests."""
 
 import os
 import shutil
@@ -38,7 +38,7 @@ sys.path.insert(0, %r)
 sys.path.insert(0, %r)
 sys.path.append(%r)
 import klayout.db as db
-import klayout_power_pcells as kpp
+from klayout_tools import power as kpp
 """ % (PY, REPO, kmp.KMP_PY)
 
 
@@ -57,7 +57,7 @@ def run_py(body, environ, args=(), timeout=600):
 
 
 def cli(environ, *args, timeout=600):
-    p = subprocess.run([sys.executable, "-m", "klayout_power_pcells"] + list(args),
+    p = subprocess.run([sys.executable, "-m", "klayout_tools.power"] + list(args),
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=environ, timeout=timeout)
     return p.returncode, p.stdout.decode(errors="replace")
 

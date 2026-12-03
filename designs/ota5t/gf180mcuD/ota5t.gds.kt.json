@@ -1,0 +1,119 @@
+{
+ "format": "sdl1",
+ "instances": {
+  "M1": {
+   "cell": "nfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "nfet_03v3",
+   "params": {
+    "botc": 0,
+    "full_metal": 0,
+    "l": 0.5,
+    "nf": 2,
+    "topc": 1,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "N1",
+    "G": "VINP",
+    "S": "TAIL"
+   }
+  },
+  "M2": {
+   "cell": "nfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "nfet_03v3",
+   "params": {
+    "botc": 0,
+    "full_metal": 0,
+    "l": 0.5,
+    "nf": 2,
+    "topc": 1,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "VOUT",
+    "G": "VINN",
+    "S": "TAIL"
+   }
+  },
+  "M3": {
+   "cell": "pfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "pfet_03v3",
+   "params": {
+    "botc": 1,
+    "full_metal": 0,
+    "l": 1.0,
+    "nf": 2,
+    "topc": 1,
+    "w": 1.0
+   },
+   "terminals": {
+    "B": "VDD",
+    "D": "N1",
+    "G": "N1",
+    "S": "VDD"
+   }
+  },
+  "M4": {
+   "cell": "pfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "pfet_03v3",
+   "params": {
+    "botc": 1,
+    "full_metal": 0,
+    "l": 1.0,
+    "nf": 2,
+    "topc": 1,
+    "w": 1.0
+   },
+   "terminals": {
+    "B": "VDD",
+    "D": "VOUT",
+    "G": "N1",
+    "S": "VDD"
+   }
+  },
+  "M5": {
+   "cell": "nfet_03v3",
+   "kind": "mos",
+   "library": "gf180mcu_magic",
+   "model": "nfet_03v3",
+   "params": {
+    "botc": 0,
+    "full_metal": 0,
+    "l": 2.0,
+    "nf": 2,
+    "topc": 1,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "TAIL",
+    "G": "VBIAS",
+    "S": "VSS"
+   }
+  }
+ },
+ "pdk": "gf180mcuD",
+ "ports": [
+  "VINP",
+  "VINN",
+  "VBIAS",
+  "VOUT",
+  "VDD",
+  "VSS"
+ ],
+ "source": {
+  "path": "ota5t.spice",
+  "sha256": "1d0061bd3996bc5d81691289a4cd986fb62d341ce901e4f7486461c8235cae61"
+ },
+ "top": "ota5t"
+}

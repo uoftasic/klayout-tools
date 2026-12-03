@@ -18,7 +18,7 @@ needs = unittest.skipUnless(HAVE_KLAYOUT and shutil.which("ngspice"), "needs kla
 @needs
 class TestSweep(unittest.TestCase):
     def test_channel(self):
-        from klayout_power_pcells.sweep import channel
+        from klayout_tools.power.analysis.sweep import channel
         r, q = channel("nfet_01v8", 0.15)
         self.assertTrue(300 < r < 2000, r)                  # ohm um, linear region at 1.8 V
         # gate charge close to C_ox W L Vgs with C_ox ~ 8.4 fF/um2
@@ -27,8 +27,8 @@ class TestSweep(unittest.TestCase):
         self.assertGreater(r_long, r)
 
     def test_point(self):
-        from klayout_power_pcells.sweep import point
-        from klayout_power_pcells.waffle import WaffleParams
+        from klayout_tools.power.analysis.sweep import point
+        from klayout_tools.power.waffle import WaffleParams
         p = point(WaffleParams(nx=2, ny=2, P=4.0))
         self.assertAlmostEqual(p["Ron"], p["R_ch"] + p["R_metal"] + p["R_contacts"], places=9)
         self.assertGreater(p["core_W_per_area"], p["W_per_area"])     # periphery costs area

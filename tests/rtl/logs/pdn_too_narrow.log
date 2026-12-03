@@ -1,0 +1,8 @@
+[18:59:03] [E] The following error was encountered while running __main__.py:189
+               the flow:                                                        
+               OpenROAD.GeneratePDN failed with the following                   
+               errors:                                                          
+               [PDN-0185] Insufficient width (18.86 um) to add                  
+               straps on layer met4 in grid "stdcell_grid" with                 
+               total strap width 4.9 um and offset 16.3 um.                     
+[18:59:03] [E] LibreLane will now quit.                          __main__.py:190

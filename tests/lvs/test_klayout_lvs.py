@@ -7,7 +7,7 @@ and on HW_FET (sky130A: 1.8 V and 5 V, body on S and on B; the deck has no
 
     python3 -m unittest discover -s tests/lvs -t .
 
-See docs/klayout-lvs.md for the deck settings these tests pin down.
+See docs/guide/lvs.md for the deck settings these tests pin down.
 """
 
 import os
@@ -77,7 +77,7 @@ class _Inverter(_Work):
         return gds, mod
 
     def lvs(self, gds, text, name):
-        from klayout_power_pcells import verify
+        from klayout_tools.verify import signoff as verify
         sch = self.write(os.path.join(self.PDK, name + ".spice"), text)
         return verify.klayout_lvs(gds, "inv_pcell", sch, self.dir(self.PDK, name), pdk=self.PDK)
 
@@ -112,7 +112,7 @@ class TestGf180Inverter(_Inverter):
 
 @unittest.skipUnless(HAVE_SKY, "needs klayout, Magic and sky130A")
 class TestSky130RoutedArrays(_Work):
-    # The cases of tests/centroid/test_router.py, which netgen matches too.
+    # The cases of tests/matching/test_router.py, which netgen matches too.
     CASES = {
         "cc_dp": {"devices": "A:4,B:4", "rows": 2, "cols": 4, "unit_params": "w=1.3 l=0.5 nf=2 guard=0",
                   "route": "tracks"},
@@ -125,9 +125,9 @@ class TestSky130RoutedArrays(_Work):
     def test_routed_arrays(self):
         import klayout.db as db
         import klayout_magic_pcells as kmp
-        import klayout_centroid as kc
-        from klayout_centroid import pcell, router
-        from klayout_power_pcells import verify
+        from klayout_tools import matching as kc
+        from klayout_tools.matching import pcell, router
+        from klayout_tools.verify import signoff as verify
         kmp.register("sky130A")
         kc.register()
         for name, params in self.CASES.items():
@@ -177,8 +177,8 @@ class TestSky130HwFet(_Work):
                           % (pins, body, r["model"], w or r["W_total_um"], r["L_um"]))
 
     def test_hw_fet(self):
-        from klayout_power_pcells import verify
-        from klayout_power_pcells.waffle import WaffleParams, write_gds
+        from klayout_tools.verify import signoff as verify
+        from klayout_tools.power.waffle import WaffleParams, write_gds
         for name, kw in self.CASES.items():
             with self.subTest(name):
                 gds = self.path(name, "HW_FET.gds")
@@ -198,3 +198,36 @@ class TestSky130HwFet(_Work):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_SKY, "needs klayout, Magic and sky130A")
+class TestSky130Mismatches(_Work):
+    """VER-4: what a failing run says and where (live_verify.lvs.mismatches), on the routed 5T OTA against a
+    schematic with XM2's gate moved to VINP and XM3's W changed."""
+
+    def test_mismatch_list(self):
+        from klayout_tools.verify import signoff as verify
+        from klayout_tools.verify import lvs as lv
+        repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        src = os.path.join(repo, "designs", "ota5t", "sky130A")
+        with open(os.path.join(src, "ota5t.spice")) as f:
+            text = f.read()
+        wrong = text.replace("XM2 VOUT VINN TAIL VSS", "XM2 VOUT VINP TAIL VSS").replace(
+            "XM3 N1 N1 VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=2", "XM3 N1 N1 VDD VDD sky130_fd_pr__pfet_01v8 L=1 W=3")
+        self.assertNotEqual(wrong, text)
+        spice = self.path("wrong.spice")
+        with open(spice, "w") as f:
+            f.write(wrong)
+        ok, info = verify.klayout_lvs(os.path.join(src, "ota5t.gds"), "ota5t", spice, self.path("lvs"))
+        self.assertFalse(ok)
+        _, _, lvs = verify.klayout_lvs_read(info["report"], "ota5t")
+        found = lv.mismatches(lvs)
+        nets = {m.layout or m.schematic: m for m in found if m.kind == "net"}
+        self.assertEqual(nets["VINN"].schematic, "")                  # only in the layout now
+        self.assertTrue(all(m.box is not None for m in found if m.kind in ("net", "device") and m.layout))
+        self.assertTrue(any(m.kind == "device" for m in found))
+        ok, info = verify.klayout_lvs(os.path.join(src, "ota5t.gds"), "ota5t", os.path.join(src, "ota5t.spice"),
+                                      self.path("good"))
+        _, _, lvs = verify.klayout_lvs_read(info["report"], "ota5t")
+        self.assertTrue(ok)
+        self.assertEqual(lv.mismatches(lvs), [])

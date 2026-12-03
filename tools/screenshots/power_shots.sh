@@ -1,6 +1,6 @@
 #!/bin/bash
 # Drive KLayout's GUI with the sky130_power library under Xvfb and take the
-# screenshots of docs/guide-power.md. Runs where Magic, KLayout, xvfb-run and
+# screenshots of docs/guide/power-library.md. Runs where Magic, KLayout, xvfb-run and
 # sky130A are installed (inside the iic-osic-tools image), with this
 # repository linked into ~/.klayout/salt as the guide says:
 #

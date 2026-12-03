@@ -10,8 +10,9 @@ from tests.route.test_maze import T, _box, _cell
 class TestMove(unittest.TestCase):
     def setUp(self):
         import klayout.db as db
-        from route import Router, net_terminals
-        from sdl import importer
+        from klayout_tools.route import Router, net_terminals
+        from klayout_tools.core import props
+        from klayout_tools.schematic import importer
 
         self.db = db
         self.layout, self.top = _cell()
@@ -22,15 +23,15 @@ class TestMove(unittest.TestCase):
         self.sidecar = {"instances": {}, "ports": []}
         for name, x in (("a", 0), ("b", 5000)):
             inst = self.top.insert(db.CellInstArray(pad.cell_index(), db.Trans(x, 0)))
-            inst.set_property(importer.PROP, importer.PREFIX + name)
+            inst.set_property(props.SDL_INSTANCE, importer.PREFIX + name)
             self.sidecar["instances"][name] = {"kind": "block", "terminals": {"P": "N"}}
         self.instance = importer.instances_by_name(self.top)["a"]
         a, b = net_terminals(self.layout, self.top, self.sidecar, T)["N"]
         self.trunk = Router(self.layout, self.top, T).route(a, b, "N")
 
     def test_move_extends_owned_wire(self):
-        from route.move import plan_move
-        from sdl.check import check
+        from klayout_tools.route.move import plan_move
+        from klayout_tools.schematic.check import check
 
         self.trunk.insert(self.layout, self.top, T)
         li = self.layout.find_layer(*T.layer("met1"))
@@ -46,8 +47,8 @@ class TestMove(unittest.TestCase):
         self.assertTrue(check(self.layout, self.top, self.sidecar, T).clean)
 
     def test_failed_move_is_atomic_and_explicit_open_is_possible(self):
-        from route import NoRoute
-        from route.move import plan_move
+        from klayout_tools.route import NoRoute
+        from klayout_tools.route.move import plan_move
 
         for name, region in self.trunk.shapes.items():
             self.top.shapes(self.layout.layer(*T.layer(name))).insert(region)
@@ -62,8 +63,8 @@ class TestMove(unittest.TestCase):
         self.assertEqual(self.instance.cplx_trans, original)
 
     def test_blocked_placement_preserves_spacing_even_when_leaving_open(self):
-        from route import NoRoute
-        from route.move import plan_move
+        from klayout_tools.route import NoRoute
+        from klayout_tools.route.move import plan_move
 
         self.trunk.insert(self.layout, self.top, T)
         _box(self.layout, self.top, "met1", 0.55, 1.8, 1.15, 2.3)
@@ -74,9 +75,10 @@ class TestMove(unittest.TestCase):
 
     def test_replaces_safe_leaf_wires_when_the_old_landing_would_short(self):
         import klayout.db as db
-        from route import Router, net_terminals
-        from route.move import plan_move
-        from sdl import check, importer
+        from klayout_tools.route import Router, net_terminals
+        from klayout_tools.route.move import plan_move
+        from klayout_tools.core import props
+        from klayout_tools.schematic import check, importer
 
         layout, top = _cell()
         pad = layout.create_cell("two_contacts")
@@ -86,7 +88,7 @@ class TestMove(unittest.TestCase):
             pad.shapes(labels).insert(db.DText(name, 0.25, y + 0.25))
         for name, x in (("a", 0), ("b", 5000)):
             inst = top.insert(db.CellInstArray(pad.cell_index(), db.Trans(x, 0)))
-            inst.set_property(importer.PROP, importer.PREFIX + name)
+            inst.set_property(props.SDL_INSTANCE, importer.PREFIX + name)
         sidecar = {"ports": [], "instances": {
             name: {"kind": "block", "terminals": {"P": "P", "Q": "Q"}} for name in ("a", "b")}}
         router = Router(layout, top, T)

@@ -1,0 +1,31 @@
+# Signoff health of the reference designs (roadmap VER-8), from the receipts committed next to each GDS. No image:
+# it only reads the receipts and hashes the GDS and schematic files.
+#   --check   the table in designs/README.md matches the receipts
+#   --strict  every layout has a passing receipt whose GDS and schematic are unchanged since
+# A pull request that changes a reference layout or its schematic signs it off again in the image
+# (scripts/in_image.sh 'python3 tools/verify/audit.py run <design>/<pdk>') and commits the new receipt and table.
+name: signoff
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/signoff.yml'
+      - 'designs/**'
+      - 'python/klayout_tools/verify/receipt.py'
+      - 'tools/verify/audit.py'
+  push:
+    branches: [main]
+    paths:
+      - 'designs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  receipts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Receipts current and passing
+        run: python3 tools/verify/audit.py --check --strict

@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in klayout-tools does the wrong thing, fails or crashes
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got. Paste error messages and the KLayout console output.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce it
+      description: Steps from opening KLayout. Attach the smallest layout, schematic or netlist that shows it, if you can share it.
+    validations:
+      required: true
+  - type: dropdown
+    id: pdk
+    attributes:
+      label: PDK
+      options: [sky130A, gf180mcuD, IHP SG13G2, other or not PDK-specific]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Schematic-driven layout (import, rooms, ECO, connectivity)
+        - Routing
+        - Live DRC or LVS
+        - RTL blocks
+        - Power devices (PWR_FINGER, HW_FET) or power analysis
+        - CC_ARRAY or other generators
+        - Rule table
+        - Installation or menus
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: klayout-tools and klayout-magic-pcells (KLayout's Salt package manager shows both), KLayout (Help > About), and the IIC-OSIC-TOOLS image if you use it.
+      placeholder: |
+        klayout-tools 0.11.0, klayout-magic-pcells 0.6.3, KLayout 0.30.14, iic-osic-tools 2026.11
+    validations:
+      required: true

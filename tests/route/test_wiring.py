@@ -16,7 +16,9 @@ import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO, needs_klayout
 
-import pdk_rules  # noqa: E402
+from klayout_tools.core import sidecar  # noqa: E402
+
+from klayout_tools import pdk as pdk_rules  # noqa: E402
 
 PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
 HAVE_GF = HAVE_MAGIC and os.path.isdir(os.path.join(PDK_ROOT, "gf180mcuD", "libs.tech", "magic"))
@@ -37,13 +39,13 @@ def _box(ly, cell, layer, *xy):
 
 def _term(layer, x, y):
     import klayout.db as db
-    from sdl.terminals import Terminal
+    from klayout_tools.schematic.terminals import Terminal
     p = db.DPoint(x, y)
     return Terminal("t", "T", layer, p, db.DBox(p, p))
 
 
 def _joined(ly, top, terms):
-    import route
+    from klayout_tools import route
     rt = route.Router(ly, top, T)
     return len({rt._net(t).cluster_id for t in terms}) == 1
 
@@ -57,8 +59,8 @@ def _bends(path):
 class TestWiring(unittest.TestCase):
     def setUp(self):
         import klayout.db as db
-        import route
-        from route.interactive import Wiring
+        from klayout_tools import route
+        from klayout_tools.route.interactive import Wiring
         self.db, self.route, self.Wiring = db, route, Wiring
         self.ly, self.top = _cell()
         _box(self.ly, self.top, "met1", 0, 0, 0.5, 0.5)            # piece A
@@ -152,7 +154,7 @@ class TestWiring(unittest.TestCase):
         self.assertTrue(_joined(self.ly, self.top, self.terms["A"]))
 
     def test_maze_to_destination_places_only_the_waypoint_leg(self):
-        from route.branches import ownership
+        from klayout_tools.route.branches import ownership
 
         _box(self.ly, self.top, "met1", 2, -20, 2.5, 20)
         w = self.wiring()
@@ -252,7 +254,7 @@ class TestWiring(unittest.TestCase):
 
     def test_corners_and_layers(self):
         """Up to met2 at A (a via), a corner, then B on met1: the leg ends through a via down."""
-        from route.branches import ownership, removable_shapes
+        from klayout_tools.route.branches import ownership, removable_shapes
 
         w = self.wiring()
         self.assertTrue(w.layer(+1))
@@ -301,6 +303,67 @@ class TestWiring(unittest.TestCase):
         with self.assertRaises(self.route.NoRoute):
             self.wiring(10, 10)
 
+    def test_ensure_does_not_rebuild_past_span(self):
+        """Moving the cursor past SPAN around an unchanged anchor must not rebuild the grid on every move."""
+        w = self.wiring()
+        builds = []
+        orig = w._build
+
+        def spy(*args, **kw):
+            builds.append(args)
+            return orig(*args, **kw)
+
+        w._build = spy
+        for x in (50.0, 51.0, 52.0, 55.0):
+            w.preview(self.db.DPoint(x, 0.25))
+        # The window is already centered on self.point with half=SPAN, so no rebuilds occur.
+        self.assertEqual(len(builds), 0)
+
+    def test_adjacent_vias_blocked_within_cut_spacing(self):
+        """Lead-to-tail vias in one leg and layer changes after commit both enforce via cut spacing."""
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.5, 0.5)
+        _box(ly, top, "met1", 5, 0, 5.5, 0.5)
+        terms = {"A": [_term("met1", 0.25, 0.25), _term("met1", 5.25, 0.25)]}
+        w = self.Wiring(self.route.Router(ly, top, T), self.db.DPoint(0.25, 0.25), terms)
+        self.assertTrue(w.layer(+1))
+        leg1 = w.commit(self.db.DPoint(0.45, 0.25))
+        self.assertTrue(leg1.ok)
+        self.assertEqual(w.layer_name(), "met2")             # no illegal tail via dropped back onto met1
+        self.assertFalse(w.layer(-1))                        # cut keep-away updated by commit_leg
+        leg2 = w.commit(self.db.DPoint(5.25, 0.25))
+        self.assertTrue(leg2.ok and leg2.finish)
+        vias = self.db.Region(top.shapes(ly.layer(*T.layer("via")))).merged()
+        via_s = int(round(T.um("via_s") / ly.dbu))
+        self.assertEqual(vias.space_check(via_s, False, self.db.Metrics.Euclidian).count(), 0)
+
+    def test_blocked_lead_does_not_skip_layers(self):
+        """If the lead via stack at self.point is blocked, preview fails cleanly instead of skipping layers."""
+        w = self.wiring()
+        self.assertTrue(w.layer(+1))
+        y, x = w._index(w.point[1])
+        w.via[1][y, x] = True
+        leg = w.preview(self.db.DPoint(1.0, 0.25))
+        self.assertFalse(leg.ok)
+        self.assertEqual(len(leg.path), 1)
+        self.assertEqual(leg.path[0][0], 1)
+
+    def test_maze_to_bounded_when_continuation_blocked(self):
+        """Maze-to-destination shares an expansion budget across layers and returns cleanly when blocked."""
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.5, 0.5)
+        _box(ly, top, "met1", 6, 0, 6.5, 0.5)
+        for name in ("li", "met1", "met2", "met3"):
+            for xy in ((5, -1, 7.5, -0.6), (5, 1.1, 7.5, 1.5), (5, -1, 5.4, 1.5), (7.1, -1, 7.5, 1.5)):
+                _box(ly, top, name, *xy)
+        terms = {"A": [_term("met1", 0.25, 0.25), _term("met1", 6.25, 0.25)]}
+        w = self.Wiring(self.route.Router(ly, top, T), self.db.DPoint(0.25, 0.25), terms)
+        dest = w.destination_at(self.db.DPoint(6.25, 0.25))
+        preview = w.maze_to(self.db.DPoint(2.0, 0.25), dest)
+        self.assertIsNotNone(preview.first)
+        self.assertIsNone(preview.continuation)
+        self.assertTrue(preview.message)
+
 
 def wire_by_clicks(lay, pdk):
     """The flight lines of a placed design wired as a person would with the Route tool, shortest first: start on
@@ -308,9 +371,9 @@ def wire_by_clicks(lay, pdk):
     Returns ([(net, violations)], [(net, a, b)] not wired)."""
     import klayout.db as db
 
-    import route
-    from route.interactive import Wiring, landing
-    from sdl import check
+    from klayout_tools import route
+    from klayout_tools.route.interactive import Wiring, landing
+    from klayout_tools.schematic import check
     T_ = pdk_rules.get(pdk)
     ly, top, sc = lay.ly, lay.top, lay.sidecar
     wired, left, tried = [], [], set()
@@ -389,7 +452,7 @@ class _ByClicks:
         shutil.rmtree(cls.work, ignore_errors=True)
 
     def _drc(self):
-        from klayout_power_pcells import verify
+        from klayout_tools.verify import signoff as verify
         w = os.path.join(self.work, "drc")
         os.makedirs(w, exist_ok=True)
         if self.PDK == "sky130A":
@@ -408,9 +471,9 @@ class TestOtaSky130ByClicks(_ByClicks, unittest.TestCase):
     PDK = "sky130A"
 
     def test_all(self):
-        import route
-        from klayout_power_pcells import verify
-        from sdl import check, importer
+        from klayout_tools import route
+        from klayout_tools.verify import signoff as verify
+        from klayout_tools.schematic import check, importer
         self.assertEqual(self.left, [])
         self.assertEqual(len(self.wired), 17)
         self.assertEqual([w for w in self.wired if w[1]], [])
@@ -420,7 +483,7 @@ class TestOtaSky130ByClicks(_ByClicks, unittest.TestCase):
         rt = route.Router(lay.ly, lay.top, pdk_rules.get(self.PDK))
         route.label_ports(rt, route.net_terminals(lay.ly, lay.top, lay.sidecar, pdk_rules.get(self.PDK)), lay.PORTS)
         lay.ly.write(self.gds)
-        importer.write_sidecar(lay.sidecar, importer.sidecar_path(self.gds))
+        importer.write_sidecar(lay.sidecar, sidecar.path(self.gds))
         kl, mg = self._drc()
         self.assertFalse(kl, kl)
         self.assertEqual(mg, {})

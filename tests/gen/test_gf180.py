@@ -21,7 +21,7 @@ HAVE_GF = HAVE_KLAYOUT and shutil.which("magic") is not None and os.path.isfile(
 
 
 def _drc(ly, name, work):
-    from klayout_power_pcells import verify
+    from klayout_tools.verify import signoff as verify
     from tests.kmp import helper
     pdrc = helper("tests/parity/drc.py")
     gds = os.path.join(work, name + ".gds")
@@ -36,7 +36,7 @@ def _drc(ly, name, work):
 class TestGf180(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import klayout_gen
+        from klayout_tools import gen as klayout_gen
         klayout_gen.register()
         cls.work = tempfile.mkdtemp(prefix="gf_gen_")
 
@@ -69,7 +69,7 @@ class TestGf180(unittest.TestCase):
                 ly = db.Layout()
                 ly.dbu = 0.001
                 top = ly.create_cell(name)
-                c = ly.create_cell(pc, "gf180mcu_gen", params)
+                c = ly.create_cell(pc, "gf180mcu_tools", params)
                 top.insert(db.CellInstArray(c.cell_index(), db.Trans()))
                 kl, mg = _drc(ly, name, self.work)
                 self.assertEqual(kl, [])
@@ -77,7 +77,7 @@ class TestGf180(unittest.TestCase):
 
     def test_no_deep_nwell_yet(self):
         import klayout.db as db
-        from klayout_gen.guard_ring import RingError, ring
+        from klayout_tools.gen.guard_ring import RingError, ring
         with self.assertRaises(RingError):
             ring(db.DBox(0, 0, 5, 5), 0.001, kind="ntap", deep_nwell=True, pdk="gf180mcuD")
 

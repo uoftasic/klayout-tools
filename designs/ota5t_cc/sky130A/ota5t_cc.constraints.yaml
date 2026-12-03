@@ -1,0 +1,27 @@
+# Constraints (klayout-tools MAT-1): docs/guide/constraints.md
+# Pre-filled from ota5t_cc.sch by detection: check every entry.
+version: 1
+match:
+- name: pair_vinp_vinn
+  devices: [XM1, XM2]
+  style: common_centroid
+  note: 'detected: differential pair, sources on TAIL'
+- name: mirror_n1
+  devices: [XM3, XM4]
+  style: common_centroid
+  note: 'detected: current mirror, gates on N1, sources on VDD'
+symmetry:
+- name: core
+  axis: vertical
+  pairs:
+  - [XM1, XM2]
+  - [XM3, XM4]
+  note: 'detected: the differential pairs and two-device mirrors'
+  self: [XM5]
+net_classes:
+  power:
+    nets: [VSS, VDD]
+    note: 'detected: the nets the transistor bodies are on'
+  inputs:
+    nets: [VINP, VINN]
+    note: 'detected: the differential pairs'' gates'

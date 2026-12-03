@@ -1,0 +1,181 @@
+{
+ "format": "sdl1",
+ "instances": {
+  "XM1": {
+   "cell": "sky130_fd_pr__nfet_01v8",
+   "kind": "mos",
+   "library": "sky130_magic",
+   "model": "sky130_fd_pr__nfet_01v8",
+   "params": {
+    "l": 0.5,
+    "nf": 2,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "N1",
+    "G": "VINP",
+    "S": "TAIL"
+   }
+  },
+  "XM1+XM2": {
+   "cell": "CC_ARRAY",
+   "devices": {
+    "A": "XM1",
+    "B": "XM2"
+   },
+   "kind": "array",
+   "library": "sky130_tools",
+   "model": "CC_ARRAY",
+   "params": {
+    "array_ring": "auto",
+    "cols": 0,
+    "devices": "A:2,B:2",
+    "dummies": "ring",
+    "dummy_tie": "S",
+    "gap_x": 0.0,
+    "gap_y": 0.0,
+    "labels": true,
+    "override": "",
+    "route": "tracks",
+    "rows": 0,
+    "seed": 1,
+    "source": "common",
+    "style": "optimized",
+    "trunks": "over",
+    "unit": "sky130_magic/sky130_fd_pr__nfet_01v8",
+    "unit_params": "w=2 l=0.5 nf=1 guard=0",
+    "variation": ""
+   },
+   "terminals": {
+    "A_D": "N1",
+    "A_G": "VINP",
+    "B": "VSS",
+    "B_D": "VOUT",
+    "B_G": "VINN",
+    "S": "TAIL"
+   }
+  },
+  "XM2": {
+   "cell": "sky130_fd_pr__nfet_01v8",
+   "kind": "mos",
+   "library": "sky130_magic",
+   "model": "sky130_fd_pr__nfet_01v8",
+   "params": {
+    "l": 0.5,
+    "nf": 2,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "VOUT",
+    "G": "VINN",
+    "S": "TAIL"
+   }
+  },
+  "XM3": {
+   "cell": "sky130_fd_pr__pfet_01v8",
+   "kind": "mos",
+   "library": "sky130_magic",
+   "model": "sky130_fd_pr__pfet_01v8",
+   "params": {
+    "l": 1.0,
+    "nf": 2,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VDD",
+    "D": "N1",
+    "G": "N1",
+    "S": "VDD"
+   }
+  },
+  "XM3+XM4": {
+   "cell": "CC_ARRAY",
+   "devices": {
+    "A": "XM3",
+    "B": "XM4"
+   },
+   "kind": "array",
+   "library": "sky130_tools",
+   "model": "CC_ARRAY",
+   "params": {
+    "array_ring": "auto",
+    "cols": 0,
+    "devices": "A:2,B:2",
+    "dummies": "ring",
+    "dummy_tie": "S",
+    "gap_x": 0.0,
+    "gap_y": 0.0,
+    "labels": true,
+    "override": "",
+    "route": "tracks",
+    "rows": 0,
+    "seed": 1,
+    "source": "common",
+    "style": "optimized",
+    "trunks": "over",
+    "unit": "sky130_magic/sky130_fd_pr__pfet_01v8",
+    "unit_params": "w=2 l=1 nf=1 guard=0",
+    "variation": ""
+   },
+   "terminals": {
+    "A_D": "N1",
+    "A_G": "N1",
+    "B": "VDD",
+    "B_D": "VOUT",
+    "B_G": "N1",
+    "S": "VDD"
+   }
+  },
+  "XM4": {
+   "cell": "sky130_fd_pr__pfet_01v8",
+   "kind": "mos",
+   "library": "sky130_magic",
+   "model": "sky130_fd_pr__pfet_01v8",
+   "params": {
+    "l": 1.0,
+    "nf": 2,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VDD",
+    "D": "VOUT",
+    "G": "N1",
+    "S": "VDD"
+   }
+  },
+  "XM5": {
+   "cell": "sky130_fd_pr__nfet_01v8",
+   "kind": "mos",
+   "library": "sky130_magic",
+   "model": "sky130_fd_pr__nfet_01v8",
+   "params": {
+    "l": 2.0,
+    "nf": 2,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "TAIL",
+    "G": "VBIAS",
+    "S": "VSS"
+   }
+  }
+ },
+ "pdk": "sky130A",
+ "ports": [
+  "VINP",
+  "VINN",
+  "VBIAS",
+  "VOUT",
+  "VDD",
+  "VSS"
+ ],
+ "source": {
+  "netlist_sha256": "6f85e6aef2b7fc82374e67e7cc6c5bbd083f6bbf7f5b10e1bd34cee8b25104d8",
+  "path": "ota5t_cc.sch",
+  "sha256": "4c70cb6e07022ea4400128ecca4596daaedb699cf5d1f316bff85329bf172898"
+ },
+ "top": "ota5t_cc"
+}

@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "design": "ota_miller",
+  "pdk": "sky130A",
+  "top": "ota_miller",
+  "blackboxes": [],
+  "date": "2026-12-02T03:00:49Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/ota_miller/sky130A/ota_miller.gds",
+      "size": 429438,
+      "sha256": "e4ad799166a32bf2e79c49f7200c3d26e3be123826e0ac0958a0eb23b5da9a90"
+    },
+    "schematic": {
+      "path": "designs/ota_miller/sky130A/ota_miller.spice",
+      "size": 1109,
+      "sha256": "11d05267c602750fa43c5fc5e14ba2def1cffe9a620238fc1061fe921c753a8a"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "miller_input": "Match",
+        "miller_output": "Match",
+        "ota_miller": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "09b35c3e4b7072bb90008aa9e6c2033fa1d12878-dirty",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

@@ -31,8 +31,8 @@ class TestRCLine(unittest.TestCase):
         Elmore delay at the far end = R C / 2."""
         import numpy as np
         import klayout.db as db
-        from klayout_power_pcells import gate
-        from klayout_power_pcells.ron import Mesh
+        from klayout_tools.power.analysis import gate
+        from klayout_tools.power.analysis.ron import Mesh
         line = db.Region(db.Box(0, 0, 20000, 500))
         mesh = Mesh({"poly": line}, 0.05, 0.001, {"metals": gate.POLY, "cuts": []})
         pin = np.unique(np.concatenate(mesh.nodes_of([("poly", db.Region(db.Box(0, 0, 50, 500)))])))
@@ -49,14 +49,14 @@ class TestRCLine(unittest.TestCase):
 @needs
 class TestStraps(unittest.TestCase):
     def test_mesh_beats_frame(self):
-        from klayout_power_pcells import gate
-        from klayout_power_pcells.waffle import WaffleParams
+        from klayout_tools.power.analysis import gate
+        from klayout_tools.power.waffle import WaffleParams
         mesh = gate.gate_delay(WaffleParams(nx=3, ny=3, P=4.0, gate_strap="met1_mesh"))
         frame = gate.gate_delay(WaffleParams(nx=3, ny=3, P=4.0, gate_strap="frame_only"))
         self.assertLess(mesh["elmore_max_ps"], frame["elmore_max_ps"])
         self.assertEqual(mesh["channel_um2_unmeshed"], 0.0)
         # C_gate = W L C_ox
-        from klayout_power_pcells.waffle import build
+        from klayout_tools.power.waffle import build
         w = build(WaffleParams(nx=3, ny=3, P=4.0))
         c = w.report["W_total_um"] * w.report["L_um"] * gate.COX_FF_UM2 * 1e-3
         self.assertAlmostEqual(mesh["C_gate_pF"], c, delta=0.05 * c)
@@ -67,8 +67,8 @@ class TestStraps(unittest.TestCase):
 class TestNgspice(unittest.TestCase):
     def test_transient_matches_ngspice(self):
         import numpy as np
-        from klayout_power_pcells import gate
-        from klayout_power_pcells.waffle import WaffleParams
+        from klayout_tools.power.analysis import gate
+        from klayout_tools.power.waffle import WaffleParams
         net = gate.network(WaffleParams(nx=2, ny=2, P=4.0, gate_strap="frame_only"), pixel=0.1, r_drive=50.0)
         te = gate.elmore(net)
         t50, t90 = gate.step_response(net)

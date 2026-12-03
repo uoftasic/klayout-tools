@@ -11,7 +11,9 @@ gate terminal of every device:
   R_elmore  the Elmore-equivalent series resistance for equal gate
             capacitance per device: tau = R_elmore * C_gate,total
 
-Needs Magic and numpy.
+The cell is flattened first, keeping only its own labels (a hierarchical cell's
+inner labels would become ports and short the gate wiring). Needs Magic, numpy
+and the klayout module.
 """
 
 import argparse
@@ -26,7 +28,31 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
 
 
+def flat_copy(gds, top, out_dir):
+    """A flat copy of ``top`` with only its own labels. Labels inside called cells (Magic's device cells each
+    carry a G) would become ports too and short the gate wiring between them."""
+    import klayout.db as db
+    ly = db.Layout()
+    ly.read(gds)
+    cell = ly.cell(top)
+    if cell is None:
+        raise RuntimeError("no cell %s in %s" % (top, gds))
+    for ci in cell.called_cells():
+        c = ly.cell(ci)
+        for li in ly.layer_indexes():
+            shapes = c.shapes(li)
+            for s in list(shapes.each(db.Shapes.STexts)):
+                shapes.erase(s)
+    cell.flatten(-1, True)
+    path = os.path.join(out_dir, "flat.gds")
+    opts = db.SaveLayoutOptions()
+    opts.select_cell(cell.cell_index())
+    ly.write(path, opts)
+    return path
+
+
 def extract(gds, top, net, pdk, out_dir):
+    gds = flat_copy(gds, top, out_dir)
     env = dict(os.environ, KMP_GDS=os.path.abspath(gds), KMP_TOP=top, KMP_NET=net, KMP_OUT=out_dir)
     rc = os.path.join(PDK_ROOT, pdk, "libs.tech", "magic", pdk + ".magicrc")
     log = os.path.join(out_dir, "extresist.log")
@@ -40,7 +66,9 @@ def extract(gds, top, net, pdk, out_dir):
     return spice
 
 
-def analyse(spice, net="G"):
+def analyse(spice, net="G", terminal="gate"):
+    """The resistances from the pin of ``net`` to the devices' ``terminal`` on it: "gate" (a MOS's second
+    node) or "channel" (its first or third: drain or source, for the S and D nets of a power FET)."""
     def on_net(n):
         return n == net or n.startswith(net + ".")
     res, gates = [], []
@@ -50,8 +78,10 @@ def analyse(spice, net="G"):
             continue
         if t[0][0] in "Rr" and len(t) >= 4 and on_net(t[1]) and on_net(t[2]):
             res.append((t[1], t[2], float(t[3])))
-        elif t[0][0] in "Xx" and len(t) > 2 and on_net(t[2]):
+        elif t[0][0] in "Xx" and terminal == "gate" and len(t) > 2 and on_net(t[2]):
             gates.append(t[2])
+        elif t[0][0] in "Xx" and terminal == "channel" and len(t) > 3:
+            gates.extend(n for n in (t[1], t[3]) if on_net(n))
     if not gates:
         raise RuntimeError("no device gate on net %s in %s" % (net, spice))
     nodes = sorted({n for a, b, _ in res for n in (a, b)} | set(gates) | {net})
@@ -93,12 +123,14 @@ def main(argv=None):
     ap.add_argument("gds")
     ap.add_argument("cell")
     ap.add_argument("--net", default="G")
+    ap.add_argument("--channel", action="store_true",
+                    help="the devices' drain/source on the net (an S or D net) instead of their gates")
     ap.add_argument("--pdk", default="sky130A")
     ap.add_argument("--keep", help="directory for Magic's files (default: a temporary one)")
     a = ap.parse_args(argv)
     out = a.keep or tempfile.mkdtemp(prefix="gate_r_")
     os.makedirs(out, exist_ok=True)
-    r = analyse(extract(a.gds, a.cell, a.net, a.pdk, out), a.net)
+    r = analyse(extract(a.gds, a.cell, a.net, a.pdk, out), a.net, "channel" if a.channel else "gate")
     print("%s %s: %d devices, %d resistors; R_finger %.1f to %.1f ohm, R_short %.2f ohm, "
           "R_elmore %.2f ohm" % (a.cell, a.net, r["devices"], r["resistors"], r["r_finger_min"],
                                  r["r_finger_max"], r["r_short"], r["r_elmore"]))

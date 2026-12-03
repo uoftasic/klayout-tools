@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "design": "ota5t",
+  "pdk": "gf180mcuD",
+  "top": "ota5t",
+  "blackboxes": [],
+  "date": "2026-12-02T02:59:48Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/ota5t/gf180mcuD/ota5t.gds",
+      "size": 38678,
+      "sha256": "cbbdb1ead1d33b2ec8a3a1fe8742c7f489a0c07d69e6dd531963549fa4097561"
+    },
+    "schematic": {
+      "path": "designs/ota5t/gf180mcuD/ota5t.spice",
+      "size": 404,
+      "sha256": "1d0061bd3996bc5d81691289a4cd986fb62d341ce901e4f7486461c8235cae61"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "ota5t": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "09b35c3e4b7072bb90008aa9e6c2033fa1d12878",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

@@ -1,0 +1,267 @@
+"""Pick up, nudge, and place a linked device with its route extensions."""
+
+import time
+
+import pya
+
+from klayout_tools.schematic.importer import instances_by_name
+
+from .maze import NoRoute
+from .move import group_at, plan_move
+from .stubs import remove as remove_stubs
+
+TOOL = "klayout_tools_move_routed"
+ARROWS = {0x01000012: (-1, 0), 0x01000013: (0, 1), 0x01000014: (1, 0), 0x01000015: (0, -1)}
+ENTER = (0x01000004, 0x01000005)
+ESCAPE = 0x01000000
+# The preview plans the move on the UI thread (0.2-0.7 s on the Miller OTA, the most with wide wires), so it waits
+# for the cursor to rest: twice the last plan's time, between these bounds (ms). Plans are kept per offset.
+PREVIEW_MS, PREVIEW_MAX_MS = 130, 800
+CACHE = 64
+
+
+class MovePlugin(pya.Plugin):
+    mode = TOOL
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.mw = pya.Application.instance().main_window()
+        self.timer = pya.QTimer(self.mw)
+        self.timer.interval = PREVIEW_MS
+        self.timer.timeout = self.preview
+        self.markers = []
+        self.name = None
+        self.companions = []
+        self.dragging = False
+        self.plans = {}
+
+    def activated(self):
+        self.set_cursor(pya.Cursor.Cross)
+        self.mw.message("Move Routed: pick or drag a device", 10000)
+
+    def deactivated(self):
+        self.reset()
+
+    def reset(self):
+        self.timer.stop()
+        self.timer.interval = PREVIEW_MS
+        self.markers = []
+        self.name = None
+        self.companions = []
+        self.dragging = False
+        self.plans = {}
+
+    def drag_cancel(self):
+        self.reset()
+
+    def pick(self, at):
+        from .ui import _context
+
+        ctx = _context(self.view)
+        if ctx is None:
+            return False
+        layout, cell, sc, table = ctx
+        # wiring a design script or a hand drew has no branch tags: make it the router's first (one undo step)
+        from .ui import adopt_wiring
+        adopt_wiring(self.view, quiet=True)
+        picked = group_at(cell, sc, at)
+        if picked is None:
+            self.mw.message("Move Routed: click a linked device, or the guard ring around a group", 5000)
+            return False
+        self.name, self.companions, what = picked
+        instance = instances_by_name(cell)[self.name]
+        self.layout, self.cell, self.table = layout, cell, table
+        self.original = instance.cplx_trans
+        self.box = instance.dbbox()
+        for other in self.companions:
+            self.box += other.dbbox()
+        self.anchor = at
+        self.delta = pya.Vector()
+        self.step = max(1, round(table.grid / layout.dbu))
+        self.plans = {}
+        self._show()
+        self.mw.message("Move Routed: %s; click to drop; arrows: nudge; Enter: place; Esc: cancel" % what, 10000)
+        return True
+
+    def _show(self, plan=None, error=False):
+        self.markers = []
+        color = 0xff4936 if error else 0xffd000
+        marker = pya.Marker(self.view)
+        marker.set(self.box.moved(self.delta.to_dtype(self.layout.dbu)))
+        marker.frame_color = color
+        marker.dither_pattern = 0
+        self.markers.append(marker)
+        if plan:
+            for shape in plan.removed:
+                marker = pya.Marker(self.view)
+                marker.set(shape.polygon.to_dtype(self.layout.dbu))
+                marker.frame_color = 0xa0a0a0
+                marker.line_style = 2
+                marker.dither_pattern = 0
+                self.markers.append(marker)
+            for route in plan.routes:
+                for region in route.shapes.values():
+                    for polygon in region.each():
+                        marker = pya.Marker(self.view)
+                        marker.set(polygon.to_dtype(self.layout.dbu))
+                        marker.color = marker.frame_color = color
+                        marker.dither_pattern = 3
+                        self.markers.append(marker)
+
+    def _plan(self, leave_open=False):
+        from .ui import _context
+
+        ctx = _context(self.view)
+        if ctx is None or ctx[:2] != (self.layout, self.cell):
+            raise NoRoute("the active cell changed")
+        instance = instances_by_name(self.cell).get(self.name)
+        if instance is None or instance.cplx_trans != self.original:
+            raise NoRoute("the device changed. Pick it again")
+        key = (self.delta.x, self.delta.y, leave_open)
+        if key in self.plans:          # previews do not edit the layout, so a plan stays good until placed
+            plan = self.plans[key]
+            if isinstance(plan, NoRoute):
+                raise plan
+            return instance, plan
+        t0 = time.monotonic()
+        try:
+            plan = plan_move(self.layout, self.cell, ctx[2], ctx[3], self.name, self.delta, leave_open,
+                             companions=self.companions)
+        except NoRoute as error:
+            plan = error
+        spent = int((time.monotonic() - t0) * 1000)
+        self.timer.interval = max(PREVIEW_MS, min(PREVIEW_MAX_MS, 2 * spent))
+        if len(self.plans) >= CACHE:
+            self.plans.pop(next(iter(self.plans)))
+        self.plans[key] = plan
+        if isinstance(plan, NoRoute):
+            raise plan
+        return instance, plan
+
+    def preview(self):
+        self.timer.stop()
+        if self.view.destroyed():
+            self.reset()
+            return
+        if self.name is not None:
+            try:
+                _, plan = self._plan()
+            except NoRoute as error:
+                self._show(error=True)
+                self.mw.message("Move Routed: " + str(error), 5000)
+            else:
+                self._show(plan)
+
+    def place(self, leave_open=False):
+        from .ui import _recheck
+
+        self.timer.stop()
+        if self.view.destroyed():
+            self.reset()
+            return
+        if self.delta == pya.Vector():
+            self.reset()
+            return
+        try:
+            instance, plan = self._plan(leave_open)
+        except NoRoute as error:
+            self._show(error=True)
+            self.mw.message("Move Routed: %s. Adjust the placement or Esc to cancel" % error, 7000)
+            return
+        from .ui import _context
+        old_box = instance.dbbox()
+        for other in self.companions:
+            old_box += other.dbbox()
+        self.view.transaction("Move routed device")
+        try:
+            plan.insert(self.layout, self.cell, self.table, instance)
+            # the old wires' ends at the device's old place, and legs the reconnection made redundant (RTE-3)
+            window = old_box + old_box.moved(self.delta.to_dtype(self.layout.dbu))
+            for route in plan.routes:
+                for region in route.shapes.values():
+                    window += region.bbox().to_dtype(self.layout.dbu)
+            stubs = remove_stubs(self.layout, self.cell, _context(self.view)[2], self.table,
+                                 window=window.enlarged(2.0, 2.0))
+        finally:
+            self.view.commit()
+        self.reset()
+        _recheck()
+        if stubs:
+            self.mw.message("Move Routed: placed; %d dead-end shapes removed" % stubs, 5000)
+
+    def _move_to(self, p):
+        d = (p - self.anchor).to_itype(self.layout.dbu)
+        delta = pya.Vector(round(d.x / self.step) * self.step, round(d.y / self.step) * self.step)
+        if delta != self.delta:
+            self.delta = delta
+            self._show()
+            self.timer.start()
+
+    def mouse_button_pressed_event(self, p, buttons, prio):
+        if prio and self.name is None and buttons & pya.ButtonState.LeftButton:
+            self.dragging = self.pick(p)
+            return self.dragging
+        return False
+
+    def mouse_button_released_event(self, p, buttons, prio):
+        if prio and self.dragging:
+            self.dragging = False
+            self._move_to(p)
+            self.place()
+            return True
+        return False
+
+    def mouse_moved_event(self, p, buttons, prio):
+        if not prio:
+            return False
+        if self.name is not None:
+            self._move_to(p)
+            return True
+        return False
+
+    def mouse_click_event(self, p, buttons, prio):
+        if not prio:
+            return False
+        if buttons & pya.ButtonState.RightButton:
+            self.reset()
+            self.view.switch_mode("select")
+        elif buttons & pya.ButtonState.LeftButton:
+            if self.name is None:
+                self.pick(p)
+            else:
+                self._move_to(p)
+                self.place()
+        else:
+            return False
+        return True
+
+    def key_event(self, key, buttons):
+        if key == ESCAPE:
+            self.reset()
+            self.view.switch_mode("select")
+        elif self.name is not None and key in ARROWS:
+            x, y = ARROWS[key]
+            step = self.step * (10 if buttons & pya.ButtonState.ShiftKey else 1)
+            self.delta += pya.Vector(x * step, y * step)
+            self._show()
+            self.timer.start()           # held or repeated arrows: one plan once they stop
+        elif self.name is not None and key in ENTER:
+            self.place(leave_open=bool(buttons & pya.ButtonState.ShiftKey))
+        else:
+            return False
+        return True
+
+
+class MoveFactory(pya.PluginFactory):
+    def __init__(self, plugins):
+        super().__init__()
+        self.plugins = plugins
+        self.has_tool_entry = True
+        self.register(-998, TOOL, "Move Routed")
+
+    def create_plugin(self, manager, root, view):
+        self.plugins[:] = [p for p in self.plugins if p.view is not None and not p.view.destroyed()]
+        plugin = MovePlugin(view)
+        self.plugins.append(plugin)
+        return plugin

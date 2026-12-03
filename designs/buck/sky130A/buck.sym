@@ -1,0 +1,17 @@
+v {xschem version=3.4.4 file_version=1.2
+}
+G {}
+K {type=subcircuit
+format="@name @pinlist @symname"
+template="name=x1"
+}
+V {}
+S {}
+E {}
+P 4 5 -50 -40 50 -40 50 40 -50 40 -50 -40 {}
+T {@symname} -37 -12 0 0 0.2 0.2 {}
+B 5 -52.5 -12.5 -47.5 -7.5 {name=HSON dir=in}
+B 5 -52.5 7.5 -47.5 12.5 {name=LSON dir=in}
+B 5 47.5 -2.5 52.5 2.5 {name=SW dir=out}
+B 5 -2.5 -42.5 2.5 -37.5 {name=VIN dir=inout}
+B 5 -2.5 37.5 2.5 42.5 {name=PGND dir=inout}

@@ -32,12 +32,13 @@ sys.path.insert(0, os.path.join(REPO, "designs", "ota5t"))
 import klayout.db as db  # noqa: E402
 
 import layout as ota  # noqa: E402  (designs/ota5t/layout.py: the routing scheme)
-from sdl import importer, terminals  # noqa: E402
+from klayout_tools.core import sidecar  # noqa: E402
+from klayout_tools.schematic import importer, terminals  # noqa: E402
 
 PORTS = ("VREF", "VBIAS", "VOUT", "VIN", "VSS")
 
 # the pass device: one PWR_FINGER for the schematic's XMP (W=50 nf=10 m=8)
-OVERRIDES = {"XMP": {"library": "sky130_power", "cell": "PWR_FINGER", "kind": "labels",
+OVERRIDES = {"XMP": {"library": "sky130_tools", "cell": "PWR_FINGER", "kind": "labels",
                      "terminals": ["D", "G", "S", "B"],
                      "params": {"W": "W * m", "w_finger": "W / nf", "L": "L"},
                      "fixed": {"device": "pfet_01v8", "bus_metals": "met2,met3", "body_to_source": True}}}
@@ -66,7 +67,7 @@ class LdoLayout(ota.Layout):
     PROFILES = PROFILE
 
     def build(self, netlist, overrides=OVERRIDES):
-        from klayout_power_pcells import pcell
+        from klayout_tools.power import pcell
         if pcell.register() is None:
             raise RuntimeError("the sky130_power library is not available")
         super().build(netlist, overrides)
@@ -77,7 +78,7 @@ class LdoLayout(ota.Layout):
         return name, self.insts[name]
 
     def before_route(self):
-        from klayout_gen import guard_ring
+        from klayout_tools.gen import guard_ring
         res = [i for n, i in self.insts.items() if self.kind(n) == "res"]
         group = db.Region()
         for i in res:
@@ -88,10 +89,8 @@ class LdoLayout(ota.Layout):
             if not r.is_empty():
                 self.top.shapes(li).insert(r.bbox())
         kind, net = self.P["res_ring"]
-        cell = self.ly.create_cell("res_ring")
-        regs = guard_ring.draw(self.ly, cell, group.bbox().to_dtype(self.ly.dbu), label="", kind=kind, pdk=self.pdk,
-                               met1=True)
-        self.top.insert(db.CellInstArray(cell.cell_index(), db.Trans()))
+        _, regs = guard_ring.place(self.ly, self.top, group.bbox().to_dtype(self.ly.dbu), label="", kind=kind,
+                                   pdk=self.pdk, met1=True)
         # the resistors' psdm and the ring's in one region (psdm spacing between them otherwise)
         self.top.shapes(self.ly.layer(*self.T.layer("psdm"))).insert(regs["psdm"].bbox())
         self.res_ring = (net, regs["tap"].bbox().to_dtype(self.ly.dbu), guard_ring.min_width(guard_ring.PDKS[self.pdk]))
@@ -135,7 +134,7 @@ def main(argv=None):
     os.environ.setdefault("KMP_PDKS", pdk)
     lay = LdoLayout(pdk).build(os.path.join(HERE, pdk, "ldo.spice"))
     lay.ly.write(out)
-    importer.write_sidecar(lay.sidecar, importer.sidecar_path(out))
+    importer.write_sidecar(lay.sidecar, sidecar.path(out))
     print(out)
     return 0
 

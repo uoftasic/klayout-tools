@@ -1,0 +1,599 @@
+"""DRC and LVS of a hybrid-waffle GDS (spec section 8), with the PDK's tools:
+
+* KLayout DRC: the PDK's deck, ``sky130A_mr.drc`` with feol, beol and
+  offgrid on (floating_met and seal off), as klayout-magic-pcells' harness
+  runs it. Results come from the report database.
+* Magic DRC: ``drc(full)`` with ``drc catchup`` (without it batch Magic
+  reports nothing), on the cell and a 10 um margin.
+* LVS: Magic extraction (labels made ports), then netgen with the PDK's
+  setup against a schematic of one device of W = W_total, L = L. netgen
+  merges the parallel devices. Every extracted device is also checked
+  directly: model, L, S != D, gate on G, and the sum of W.
+
+Needs klayout, magic and netgen on PATH and the PDK under PDK_ROOT
+(the iic-osic-tools image has all of them).
+"""
+
+import collections
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+from klayout_tools.core import overlays
+
+PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
+
+KLAYOUT_FLAGS = {"feol": "true", "beol": "true", "offgrid": "true", "floating_met": "false",
+                 "seal": "false", "thr": "1"}
+
+MAGIC_DRC = r'''
+catch {crashbackups stop}
+drc off
+gds read {gds}
+load {top}
+select top cell
+box grow c 10um
+drc euclidean on
+drc style drc(full)
+drc check
+drc catchup
+set fh [open {out} w]
+foreach {{why boxes}} [drc listall why] {{
+    foreach b $boxes {{ puts $fh "[string map {{\t { } \n { }}} $why]" }}
+}}
+close $fh
+puts stdout "MDRC_DONE"
+quit -noprompt
+'''
+
+MAGIC_EXTRACT = r'''
+catch {{crashbackups stop}}
+drc off
+gds read {gds}
+load {top}
+select top cell
+port makeall
+cd {dir}
+extract no capacitance
+extract no coupling
+extract no resistance
+extract all
+ext2spice lvs
+ext2spice -o {top}.spice
+puts stdout "EXT_DONE"
+quit -noprompt
+'''
+
+
+# Lines Magic prints (mostly on stderr) when it could not read its input, while still exiting with 0 and
+# reaching the end of the script. Without this check, a misspelt top cell or a missing GDS reads as clean.
+MAGIC_FAILURES = re.compile(r"couldn't be read|Cannot open .* to read|Error parsing|[Nn]o such cell")
+
+
+def magic_failure(output):
+    """The first line of Magic's output that says an input was not read, or None (roadmap VER-7)."""
+    for line in output.splitlines():
+        if MAGIC_FAILURES.search(line):
+            return line.strip()
+    return None
+
+
+def _check_magic(p, what):
+    line = magic_failure(p.stdout + "\n" + p.stderr)
+    if line:
+        raise RuntimeError("%s: Magic reported %r" % (what, line))
+
+
+def tools():
+    """{tool: path or None} for what verification needs."""
+    return {t: shutil.which(t) for t in ("klayout", "magic", "netgen")}
+
+
+def _rc(pdk):
+    return os.path.join(PDK_ROOT, pdk, "libs.tech", "magic", pdk + ".magicrc")
+
+
+def pcell_error_count(gds, top):
+    """{"pcell_error": n} when PCells under ``top`` in ``gds`` failed to draw (``core.overlays.pcell_errors``),
+    else {}. Both DRC helpers add it, so a layout with a failed PCell is never DRC-clean."""
+    import klayout.db as db
+    ly = db.Layout()
+    ly.read(gds)
+    cell = ly.cell(top)
+    n = len(overlays.pcell_errors(ly, cell)) if cell is not None else 0
+    return {overlays.PCELL_ERROR_RULE: n} if n else {}
+
+
+def klayout_drc(gds, top, work, pdk="sky130A", timeout=3600, flags=None):
+    """{rule: count} from the PDK's KLayout deck, plus ``pcell_error`` for failed PCells. ``flags``: deck switches
+    over the defaults (``{"seal": "true"}`` for sky130A's seal ring checks)."""
+    work = os.path.abspath(work)
+    # the deck, its top-cell variable and its switches from the rule table (sky130A keeps KLAYOUT_FLAGS)
+    from klayout_tools import pdk as pdk_rules
+    rel, top_var, deck_flags = pdk_rules.get(pdk).drc_deck
+    deck = os.path.join(PDK_ROOT, pdk, rel)
+    report = os.path.join(work, "klayout.lyrdb")
+    cmd = ["klayout", "-b", "-r", deck, "-rd", "input=" + os.path.abspath(gds), "-rd", "%s=%s" % (top_var, top),
+           "-rd", "report=" + report]
+    for k, v in dict(KLAYOUT_FLAGS if pdk == "sky130A" else deck_flags, **(flags or {})).items():
+        cmd += ["-rd", "%s=%s" % (k, v)]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=work)
+    if not os.path.isfile(report):
+        raise RuntimeError("KLayout DRC wrote no report (status %d): %s" % (p.returncode, p.stdout[-500:]))
+    import klayout.db  # noqa: F401
+    import klayout.rdb as rdb
+    r = rdb.ReportDatabase("")
+    r.load(report)
+    out = collections.Counter()
+    for item in r.each_item():
+        out[r.category_by_id(item.category_id()).name()] += 1
+    out.update(pcell_error_count(gds, top))
+    return dict(out)
+
+
+def magic_drc(gds, top, work, pdk="sky130A", timeout=3600):
+    """{rule: count} from Magic's drc(full), plus ``pcell_error`` for failed PCells."""
+    work = os.path.abspath(work)
+    out = os.path.join(work, "magic_drc.txt")
+    tcl = os.path.join(work, "drc.tcl")
+    with open(tcl, "w") as f:
+        f.write(MAGIC_DRC.replace("{gds}", os.path.abspath(gds)).replace("{top}", top).replace("{out}", out)
+                .replace("{{", "{").replace("}}", "}"))
+    p = subprocess.run(["magic", "-dnull", "-noconsole", "-rcfile", _rc(pdk), tcl], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, timeout=timeout, cwd=work)
+    _check_magic(p, "Magic DRC did not read %s (%s)" % (top, gds))
+    if "MDRC_DONE" not in p.stdout:
+        raise RuntimeError("Magic DRC did not finish: %s" % p.stdout[-500:])
+    rules = collections.Counter()
+    with open(out, errors="replace") as f:
+        for line in f:
+            m = re.search(r"\(([^()]*)\)\s*$", line.strip())
+            rules[m.group(1) if m else line.strip()] += 1
+    rules.update(pcell_error_count(gds, top))
+    return dict(rules)
+
+
+def _um(value):
+    """A length from Magic's netlist in um: sky130 writes ``w=2`` (um, .option scale), gf180 ``w=2u``."""
+    v = value.strip().lower()
+    try:
+        return float(v)
+    except ValueError:
+        pass
+    for suffix, k in (("u", 1.0), ("n", 1e-3)):
+        if v.endswith(suffix):
+            return float(v[:-1]) * k
+    return float(v)
+
+
+def extract(gds, top, work, pdk="sky130A", timeout=3600):
+    """Path of the extracted SPICE netlist and its devices
+    [{d, g, s, b, model, w, l}] (lengths in um)."""
+    tcl = os.path.join(work, "extract.tcl")
+    with open(tcl, "w") as f:
+        f.write(MAGIC_EXTRACT.format(gds=os.path.abspath(gds), top=top, dir=work))
+    p = subprocess.run(["magic", "-dnull", "-noconsole", "-rcfile", _rc(pdk), tcl], stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, timeout=timeout, cwd=work)
+    spice = os.path.join(work, top + ".spice")
+    _check_magic(p, "Magic extraction did not read %s (%s)" % (top, gds))
+    if "EXT_DONE" not in p.stdout or not os.path.isfile(spice):
+        raise RuntimeError("Magic extraction failed: %s" % p.stdout[-500:])
+    devs = []
+    with open(spice) as f:
+        text = f.read().replace("\n+", " ")
+    for line in text.splitlines():
+        t = line.split()
+        if t and t[0][0] in "Xx" and len(t) > 5:
+            kv = dict(x.split("=", 1) for x in t if "=" in x)
+            plain = [x for x in t if "=" not in x]
+            if len(plain) < 6 or "fet" not in plain[5]:
+                continue                     # resistors, capacitors, subcircuit calls: not a MOS device
+            devs.append({"d": plain[1], "g": plain[2], "s": plain[3], "b": plain[4], "model": plain[5],
+                         "w": _um(kv.get("w", "nan")), "l": _um(kv.get("l", "nan"))})
+    return spice, devs
+
+
+def _rotated_copy(gds, top, out):
+    """``gds`` turned by 180 degrees (flattened), written to ``out``."""
+    import klayout.db as db
+    ly = db.Layout()
+    ly.read(gds)
+    cell = ly.cell(top)
+    cell.flatten(True)
+    cell.transform(db.Trans(db.Trans.R180))
+    ly.write(out)
+    return out
+
+
+def extract_ld(gds, top, work, model, pdk="sky130A"):
+    """Extraction of an extended-drain (LDMOS) FET, around a Magic limit.
+
+    Magic (8.3.685, sky130A tech) extracts an extended-drain device only
+    when its drift region lies west of a vertical gate or north of a
+    horizontal one; turned the other way (drift east or south) the same
+    gate comes out as a g5v0d10v5 of twice the length with S on both
+    sides. The PDK's own single-finger device does the same when mirrored.
+    A waffle has gates facing all four ways, so the cell is extracted as
+    drawn and turned by 180 degrees: each gate faces the working way in
+    exactly one of them. The devices of ``model`` from both are merged into
+    one netlist (net names come from the labels, which turn with the
+    shapes). Returns (spice, devices, {"as_drawn": n0, "turned": n1,
+    "other": [devices of another model in either]})."""
+    spice0, devs0 = extract(gds, top, work, pdk)
+    w1 = os.path.join(work, "r180")
+    os.makedirs(w1, exist_ok=True)
+    spice1, devs1 = extract(_rotated_copy(gds, top, os.path.join(w1, top + ".gds")), top, w1, pdk)
+    good0 = [d for d in devs0 if d["model"] == model]
+    good1 = [d for d in devs1 if d["model"] == model]
+    other = [d for d in devs0 + devs1 if d["model"] != model]
+    with open(spice0) as f:
+        lines0 = f.read().replace("\n+", " ").splitlines()
+    with open(spice1) as f:
+        lines1 = f.read().replace("\n+", " ").splitlines()
+
+    def is_dev(ln):
+        t = ln.split()
+        return bool(t) and t[0][0] in "Xx" and len(t) > 5
+
+    def keep(ln):
+        return [x for x in ln.split() if "=" not in x][5] == model
+    out = []
+    for ln in lines0:
+        if is_dev(ln) and not keep(ln):
+            continue
+        if ln.strip().lower().startswith(".ends"):
+            out += ["XR" + l1.split(None, 1)[0][1:] + " " + l1.split(None, 1)[1]
+                    for l1 in lines1 if is_dev(l1) and keep(l1)]
+        out.append(ln)
+    merged = os.path.join(work, top + "_merged.spice")
+    with open(merged, "w") as f:
+        f.write("\n".join(out) + "\n")
+    return merged, good0 + good1, {"as_drawn": len(good0), "turned": len(good1), "other": other}
+
+
+# The PDKs' own KLayout LVS decks, run directly (their run_lvs.py wrappers
+# need docopt and pass the same -rd variables). Settings each deck needs for
+# a schematic written the way xschem writes it (docs/guide/lvs.md):
+#   sky130A: xschem keeps the X prefix of the device subcircuits, which the
+#     deck turns into devices only with convert_subckts=true; W and L come
+#     without units (the models set .option scale=1e-6). Diodes come as
+#     area=1e12 perim=4e6 (1e-12 um2, 1e-6 um: Magic's units) where the deck
+#     reads only A and P, unscaled, in um2 and um, and MOM capacitors (cap_vpp)
+#     only as C elements, not X: the copy translates both.
+#   gf180mcuD: xschem's lvs_format writes M elements with units (W=1u), and
+#     bipolar transistors as subcircuits (XQ1) where the deck reads only Q
+#     elements: the copy drops the X.
+# Both: schematic_simplify=true, or the deck combines parallel devices on
+# the layout side only. gf180mcuD also needs combine=true, or a multi-finger
+# device stays one device per finger on the layout side.
+KLAYOUT_LVS = {
+    "sky130A": {"deck": ("libs.tech", "klayout", "lvs", "sky130.lvs"), "top": "top_cell",
+                "flags": {"convert_subckts": "true", "schematic_simplify": "true"}, "scale": "1e-6"},
+    "gf180mcuD": {"deck": ("libs.tech", "klayout", "tech", "lvs", "gf180mcu.lvs"), "top": "topcell",
+                  "flags": {"variant": "D", "schematic_simplify": "true", "combine": "true"}, "scale": None},
+}
+
+
+def _for_deck(text, pdk):
+    """The schematic as the PDK's KLayout deck reads it (see KLAYOUT_LVS)."""
+    if pdk == "sky130A":
+        return _diode_params(text)
+    if pdk == "gf180mcuD":
+        # xschem writes the bipolar transistors as subcircuits (XQ1 C B E S npn_...); the deck builds them only
+        # from Q elements
+        return re.sub(r"^[xX](?=[qQ]\S*\s.*\s(?:npn|pnp)_\S+)", "", text, flags=re.M)
+    return text
+
+
+def _diode_params(text):
+    """xschem's sky130A lines rewritten as the KLayout deck reads them: diodes' ``area=``/``perim=`` in Magic's units
+    (1e-12 um2, 1e-6 um) as ``A=`` in um2 and ``P=`` in um; MOM capacitors (``XC1 ... sky130_fd_pr__cap_vpp_*``)
+    without the X, as the deck builds them only from C elements."""
+    def fix(m):
+        line = m.group(0)
+        if "cap_vpp" in line.lower():                       # the deck reads MOM capacitors only as C elements
+            return line[1:] if line[1:2].upper() == "C" else "C" + line[1:]
+        if "diode" not in line.lower():
+            return line
+        line = re.sub(r"\barea\s*=\s*(\S+)", lambda a: "A=%.12g" % (float(a.group(1)) * 1e-12), line, flags=re.I)
+        return re.sub(r"\bperim\s*=\s*(\S+)", lambda a: "P=%.12g" % (float(a.group(1)) * 1e-6), line, flags=re.I)
+    return re.sub(r"^[xX]\S*\s.*$", fix, text, flags=re.M)
+
+
+def _sky130_mim_for_deck(text):
+    """Give the deck's MIM and varactor classes the plate (gate) area and perimeter from xschem."""
+    models = {"sky130_fd_pr__cap_mim_m3_1": "sky130_fd_pr__model__cap_mim",
+              "sky130_fd_pr__cap_mim_m3_2": "sky130_fd_pr__model__cap_mim_m4"}
+    pattern = r"^x(\S+[ \t]+\S+[ \t]+\S+)[ \t]+(" + "|".join(models) + r")[ \t]+([^\n]+)"
+    classes = set()
+
+    def convert(match):
+        element, model, parameters = match.groups()
+        params = dict(re.findall(r"\b(\w+)\s*=\s*(\S+)", parameters.lower()))
+        try:
+            width, length = _um(params["w"]), _um(params["l"])
+            count = float(params.get("m", "1"))
+        except (KeyError, ValueError):
+            return match.group(0)
+        target = models[model.lower()]
+        classes.add(target.upper())
+        return f"C{element} {target} A={count * width * length:.12g} P={2 * count * (width + length):.12g}"
+
+    text = re.sub(pattern, convert, text, flags=re.I | re.M)
+
+    # varactors: the deck compares their gate area and perimeter too; xschem gives W, L and m
+    def varactor(match):
+        head, model, parameters = match.groups()
+        params = dict(re.findall(r"\b(\w+)\s*=\s*(\S+)", parameters.lower()))
+        try:
+            width, length = _um(params["w"]), _um(params["l"])
+            count = float(params.get("m", "1"))
+        except (KeyError, ValueError):
+            return match.group(0)
+        classes.add(model.upper())
+        # a C element, as the deck reads MIM capacitors: as a subcircuit line it is never matched
+        return f"C{head} {model} A={count * width * length:.12g} P={2 * count * (width + length):.12g}"
+
+    text = re.sub(r"^x(\S+(?:[ \t]+\S+){3})[ \t]+(sky130_fd_pr__cap_var_[lh]vt)[ \t]+([^\n]+)", varactor, text,
+                  flags=re.I | re.M)
+    return text, sorted(classes)
+
+
+def _sky130_lvs_deck(deck, work, top, blackboxes, mim_classes):
+    if any(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is None or name.lower() == top.lower()
+           for name in blackboxes):
+        raise ValueError("Expected macro circuit names other than the top circuit")
+    with open(deck) as f:
+        script = f.read()
+    anchor = "\nalign\n"
+    if script.count(anchor) != 1:
+        raise RuntimeError("Couldn't locate the sky130A deck's LVS alignment step")
+    additions = []
+    for name in mim_classes:
+        additions.extend((f'cap = schematic.device_class_by_name("{name}")',
+                          'cap.enable_parameter("C", false)', 'cap.enable_parameter("A", true)',
+                          'cap.enable_parameter("P", true)'))
+    for name in blackboxes:
+        additions.extend((f'netlist.blank_circuit("{name}")', f'schematic.blank_circuit("{name.upper()}")'))
+    deck = os.path.abspath(os.path.join(work, "sky130_compare.lvs"))
+    with open(deck, "w") as f:
+        f.write(script.replace(anchor, "\n" + "\n".join(additions) + "\n" + anchor + DROP_DUMMIES))
+    return deck
+
+
+# Dummy transistors (source, gate and drain on one net: off, only load on that net), such as a CC_ARRAY's
+# dummy units, are left out of both netlists before they are compared, as Calibre's shorted-device filter does:
+# a schematic doesn't draw a matched array's dummies.
+DROP_DUMMIES = """
+[netlist, schematic].each do |nl|
+  nl.each_circuit do |c|
+    c.each_device.to_a.each do |d|
+      dc = d.device_class
+      names = dc.terminal_definitions.collect { |t| t.name }
+      next unless (["S", "G", "D"] - names).empty?
+      nets = ["S", "G", "D"].collect { |t| d.net_for_terminal(dc.terminal_id(t)) }
+      next if nets.any? { |n| n.nil? }
+      c.remove_device(d) if nets.collect { |n| n.expanded_name }.uniq.size == 1
+    end
+  end
+end
+"""
+
+
+def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeout=3600, *, blackboxes=()):
+    """(matched, info) of the PDK's KLayout LVS deck: ``gds``/``top`` against
+    the SPICE file ``schematic`` (a .subckt named like ``top``).
+
+    ``substrate`` names the substrate net (``lvs_sub``) when the schematic
+    connects bulks to a net that is not a pin, e.g. Magic's ``VSUBS``. On
+    sky130A, a schematic without ``.option scale`` gets ``scale=1e-6``
+    prepended in a copy; the copy also has the device lines the deck reads
+    differently from xschem rewritten (``_for_deck``). ``info``: ``report`` (.lvsdb), ``extracted``
+    (netlist), ``circuits`` ({layout circuit: status}) and ``log``.
+    On sky130A, ``blackboxes`` names already verified macros to compare by
+    interface. The deck still extracts the full layout before blanking them.
+    """
+    job = klayout_lvs_job(gds, top, schematic, work, pdk, substrate, blackboxes=blackboxes)
+    p = subprocess.run(job["cmd"], capture_output=True, text=True, timeout=timeout, cwd=job["cwd"])
+    log = p.stdout + p.stderr
+    if not os.path.isfile(job["report"]):
+        raise RuntimeError("KLayout LVS wrote no report (status %d): %s" % (p.returncode, log[-800:]))
+    matched, circuits, _ = klayout_lvs_read(job["report"], top, blackboxes)
+    return matched, {"report": job["report"], "extracted": job["extracted"], "circuits": circuits, "log": log}
+
+
+def klayout_lvs_job(gds, top, schematic, work, pdk="sky130A", substrate=None, *, blackboxes=()):
+    """What ``klayout_lvs`` runs, without running it (a GUI starts ``cmd`` in the background):
+    {"cmd": [argv], "cwd", "report" (.lvsdb), "extracted"}. Writes the deck-ready schematic copy."""
+    cfg = KLAYOUT_LVS[pdk]
+    work = os.path.abspath(work)
+    os.makedirs(work, exist_ok=True)
+    sch = os.path.abspath(schematic)
+    with open(sch) as f:
+        text = f.read()
+    fixed = _for_deck(text, pdk)
+    mim_classes = []
+    if pdk == "sky130A":
+        fixed, mim_classes = _sky130_mim_for_deck(fixed)
+    if cfg["scale"] and not re.search(r"^\s*\.options?\s+.*\bscale\s*=", text, re.I | re.M):
+        fixed = ".option scale=%s\n%s" % (cfg["scale"], fixed)
+    if fixed != text:
+        sch = os.path.join(work, "schematic_scaled.spice")
+        with open(sch, "w") as f:
+            f.write(fixed)
+    report = os.path.join(work, top + ".lvsdb")
+    extracted = os.path.join(work, top + "_extracted.cir")
+    for p in (report, extracted):
+        if os.path.exists(p):
+            os.remove(p)
+    rd = {"input": os.path.abspath(gds), cfg["top"]: top, "report": report, "schematic": sch,
+          "target_netlist": extracted, "run_mode": "deep"}
+    rd.update(cfg["flags"])
+    if substrate:
+        rd["lvs_sub"] = substrate
+    deck = os.path.join(PDK_ROOT, pdk, *cfg["deck"])
+    if blackboxes and pdk != "sky130A":
+        raise ValueError("Black-box KLayout LVS is supported on sky130A")
+    if pdk == "sky130A":
+        deck = _sky130_lvs_deck(deck, work, top, blackboxes, mim_classes)
+    cmd = ["klayout", "-b", "-r", deck]
+    for k, v in rd.items():
+        cmd += ["-rd", "%s=%s" % (k, v)]
+    return {"cmd": cmd, "cwd": work, "report": report, "extracted": extracted}
+
+
+def klayout_lvs_read(report, top, blackboxes=()):
+    """(matched, {layout circuit: status}, LayoutVsSchematic) of a KLayout LVS report (.lvsdb)."""
+    import klayout.db as db
+    lvs = db.LayoutVsSchematic()
+    lvs.read(report)
+    circuits = {}
+    for cp in lvs.xref().each_circuit_pair():
+        a, b = cp.first(), cp.second()
+        circuits[(a or b).name] = str(cp.status())
+    good = {"Match", "MatchWithWarning", "Skipped"}
+    matched = bool(circuits) and all(s.split(".")[-1] in good for s in circuits.values())
+    if blackboxes:
+        matched = matched and circuits.get(top) in {"Match", "MatchWithWarning"}
+    for name in blackboxes:
+        circuit = lvs.netlist().circuit_by_name(name)
+        pins = list(lvs.xref().each_pin_pair(circuit)) if circuit else []
+        matched = matched and circuits.get(name) == "Match" and bool(pins) and all(
+            pair.first() and pair.second() and pair.first().name().lower() == pair.second().name().lower()
+            for pair in pins
+        )
+    return matched, circuits, lvs
+
+
+def _blank_spice_subckts(text, names):
+    """Remove the selected circuit bodies, preserving their extracted pin order."""
+    names = {name.lower() for name in names}
+    found = set()
+    out = []
+    body = False
+    for line in re.sub(r"\n[ \t]*\+", " ", text).splitlines(keepends=True):
+        tokens = line.lower().split()
+        directive = tokens[0] if tokens else ""
+        if directive == ".subckt" and tokens[1] in names:
+            found.add(tokens[1])
+            out.append(line)
+            body = True
+        elif directive == ".ends":
+            out.append(line)
+            body = False
+        elif not body:
+            out.append(line)
+    if found != names:
+        raise ValueError(f"Missing black-box circuits: {', '.join(sorted(names - found))}")
+    return "".join(out)
+
+
+def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, blackboxes=()):
+    """Extract the GDS with Magic and compare its top circuit to the schematic."""
+    if any(name.lower() == top.lower() for name in blackboxes):
+        raise ValueError("Expected macro circuit names other than the top circuit")
+    work = os.path.abspath(work)
+    os.makedirs(work, exist_ok=True)
+    schematic = os.path.abspath(schematic)
+    extracted, _ = extract(gds, top, work, pdk=pdk, timeout=timeout)
+    options = []
+    if blackboxes:
+        for path, name in ((extracted, "layout"), (schematic, "schematic")):
+            with open(path) as f:
+                blank = _blank_spice_subckts(f.read(), blackboxes)
+            output = os.path.join(work, name + "_blackbox.spice")
+            with open(output, "w") as f:
+                f.write(blank)
+        extracted = os.path.join(work, "layout_blackbox.spice")
+        schematic = os.path.join(work, "schematic_blackbox.spice")
+        options.append("-blackbox")
+    setup = os.path.join(PDK_ROOT, pdk, "libs.tech", "netgen", f"{pdk}_setup.tcl")
+    report = os.path.join(work, "netgen.log")
+    if os.path.exists(report):
+        os.remove(report)
+    cmd = ["netgen", "-batch", "lvs", f"{extracted} {top}", f"{schematic} {top}", setup, report, *options]
+    proc = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=timeout)
+    if proc.returncode or not os.path.isfile(report):
+        raise RuntimeError(f"netgen wrote no successful report: {(proc.stdout + proc.stderr)[-800:]}")
+    with open(report) as f:
+        matched = re.search(r"^Final result:\s+Circuits match uniquely\.", f.read(), flags=re.M) is not None
+    return matched, report
+
+
+def netgen_lvs(spice, top, model, w_total, l, work, pdk="sky130A", timeout=3600, body="B"):
+    """(matched, text) of netgen against one device of W = w_total, its body
+    on ``body`` (B, its own pin, or S with taps in the source squares)."""
+    sch = os.path.join(work, "reference.spice")
+    pins = "S D G" if body == "S" else "S D G %s" % body
+    with open(sch, "w") as f:
+        f.write(".subckt %s %s\nXM1 D G S %s %s w=%g l=%g\n.ends\n" % (top, pins, body, model, w_total, l))
+    rep = os.path.join(work, "lvs.out")
+    setup = os.path.join(PDK_ROOT, pdk, "libs.tech", "netgen", pdk + "_setup.tcl")
+    p = subprocess.run(["netgen", "-batch", "lvs", "%s %s" % (spice, top), "%s %s" % (sch, top), setup, rep],
+                       capture_output=True, text=True, timeout=timeout, cwd=work)
+    text = p.stdout
+    if os.path.isfile(rep):
+        with open(rep) as f:
+            text = f.read() + text
+    return "Circuits match uniquely" in text, text
+
+
+def verify(gds, report, top="HW_FET", pdk="sky130A", lvs=True, work=None):
+    """Run everything on ``gds`` (drawn with ``report``, a Waffle report).
+    Returns {"klayout": {...}, "magic": {...}, "devices": ..., "lvs": bool,
+    "problems": [...]}."""
+    own = work is None
+    work = work or tempfile.mkdtemp(prefix="hw_verify_")
+    try:
+        res = {"klayout": klayout_drc(gds, top, work, pdk), "magic": magic_drc(gds, top, work, pdk)}
+        probs = []
+        if res["klayout"]:
+            probs.append("KLayout DRC: %s" % res["klayout"])
+        if res["magic"]:
+            probs.append("Magic DRC: %s" % res["magic"])
+        if lvs:
+            if report.get("ld"):
+                spice, devs, how = extract_ld(gds, top, work, report["model"], pdk)
+                res["ld_extraction"] = {k: (len(v) if k == "other" else v) for k, v in how.items()}
+                # every gate must extract right in exactly one orientation
+                if len(how["other"]) != report["n_gates"]:
+                    probs.append("orientation split: %d + %d right, %d other (expected %d other)"
+                                 % (how["as_drawn"], how["turned"], len(how["other"]), report["n_gates"]))
+            else:
+                spice, devs = extract(gds, top, work, pdk)
+            res["devices"] = len(devs)
+            models = {d["model"] for d in devs}
+            if len(devs) != report["n_gates"]:
+                probs.append("extracted %d devices, drew %d gates" % (len(devs), report["n_gates"]))
+            if models != {report["model"]}:
+                probs.append("models %s, expected %s" % (sorted(models), report["model"]))
+            if any(abs(d["l"] - report["L_um"]) > 0.0051 for d in devs):
+                probs.append("a device's L differs from %.3f" % report["L_um"])
+            if any(d["s"] == d["d"] for d in devs):
+                probs.append("a device has S and D on one net")
+            if any(d["g"] != "G" for d in devs):
+                probs.append("a gate is not on G")
+            body = report.get("body")
+            joined = report.get("sd_joined", report.get("bus", "L_buses") == "L_buses")
+            if body and joined and any(d["b"] != body for d in devs):
+                probs.append("a device's body is not on %s: %s" % (body, sorted({d["b"] for d in devs})))
+            w_sum = sum(d["w"] for d in devs)
+            res["W_extracted_um"] = round(w_sum, 4)
+            if abs(w_sum - report["W_total_um"]) > 0.001 * max(1, report["n_gates"]):
+                probs.append("extracted W %.3f, drew %.3f" % (w_sum, report["W_total_um"]))
+            if joined:
+                ok, text = netgen_lvs(spice, top, report["model"], report["W_total_um"], report["L_um"], work, pdk,
+                                      body=report.get("body") or "B")
+                res["lvs"] = ok
+                if not ok:
+                    final = [ln.strip() for ln in text.splitlines() if "Final result" in ln or "match" in ln]
+                    probs.append("netgen: %s" % (" | ".join(final[-3:]) or "no result"))
+            else:
+                res["lvs"] = None      # stripes are separate nets until the top level joins them
+        res["problems"] = probs
+        return res
+    finally:
+        if own:
+            shutil.rmtree(work, ignore_errors=True)

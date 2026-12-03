@@ -1,4 +1,4 @@
-"""The sky130_power library's HW_FET PCell.
+"""The sky130_tools (HW_FET, PWR_FINGER) library's HW_FET PCell.
 
 Needs the klayout Python module; DRC/LVS of a placed instance also magic,
 netgen and sky130A, and the macro test the klayout binary. Run from the
@@ -28,7 +28,7 @@ CASES = [
 
 
 def _gen_params(pc):
-    from klayout_power_pcells.pcell import params_of_values
+    from klayout_tools.power.pcell import params_of_values
     return params_of_values(pc)
 
 
@@ -37,7 +37,7 @@ class PCellTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        import klayout_power_pcells as kpp
+        from klayout_tools import power as kpp
         cls.kpp = kpp
         cls.lib = kpp.register()
         cls.tmp = tempfile.mkdtemp(prefix="hw_pcell_")
@@ -50,7 +50,7 @@ class PCellTest(unittest.TestCase):
         ly = db.Layout()
         ly.dbu = 0.001
         top = ly.create_cell("TOP")
-        var = ly.create_cell("HW_FET", "sky130_power", params)
+        var = ly.create_cell("HW_FET", "sky130_tools", params)
         self.assertIsNotNone(var)
         self.assertTrue(var.is_pcell_variant())
         top.insert(db.CellInstArray(var.cell_index(), db.Trans()))
@@ -63,7 +63,7 @@ class PCellTest(unittest.TestCase):
         self.assertIn("HW_FET", self.lib.layout().pcell_names())
 
     def test_same_geometry_as_generator(self):
-        from klayout_power_pcells.waffle import write_gds
+        from klayout_tools.power.waffle import write_gds
         for k, pc in enumerate(CASES):
             with self.subTest(case=pc):
                 pfile = os.path.join(self.tmp, "pc%d.gds" % k)
@@ -83,8 +83,8 @@ class PCellTest(unittest.TestCase):
     @unittest.skipUnless(all(shutil.which(t) for t in ("klayout", "magic", "netgen"))
                          and os.path.isdir("/foss/pdks/sky130A"), "needs klayout, magic, netgen, sky130A")
     def test_placed_instance_verifies(self):
-        from klayout_power_pcells.verify import verify
-        from klayout_power_pcells.waffle import build
+        from klayout_tools.verify.signoff import verify
+        from klayout_tools.power.waffle import build
         path = os.path.join(self.tmp, "placed.gds")
         ly, top, var = self._place(CASES[0], path)
         top.flatten(-1, True)
@@ -116,7 +116,7 @@ class PCellTest(unittest.TestCase):
 
     def test_refused_parameters_draw_error_marker(self):
         ly = db.Layout()
-        var = ly.create_cell("HW_FET", "sky130_power", {"P": 0.5})
+        var = ly.create_cell("HW_FET", "sky130_tools", {"P": 0.5})
         li = ly.find_layer(255, 0)
         self.assertIsNotNone(li)
         texts = [s.text_string for s in var.shapes(li).each() if s.is_text()]
@@ -132,7 +132,7 @@ class PCellTest(unittest.TestCase):
                 import pya
                 ly = pya.Layout()
                 top = ly.create_cell("TOP")
-                c = ly.create_cell("HW_FET", "sky130_power", {"nx": 2, "ny": 2})
+                c = ly.create_cell("HW_FET", "sky130_tools", {"nx": 2, "ny": 2})
                 assert c is not None and c.is_pcell_variant(), c
                 assert ly.find_layer(255, 0) is None or c.shapes(ly.find_layer(255, 0)).is_empty()
                 top.insert(pya.CellInstArray(c.cell_index(), pya.Trans()))
@@ -142,7 +142,7 @@ class PCellTest(unittest.TestCase):
         from tests import kmp
         # as Salt does: klayout-magic-pcells' autorun macro first (priority 0), then ours
         cmd = ["klayout", "-b", "-rm", os.path.join(kmp.KMP_REPO, "pymacros", "klayout_magic_pcells.lym"),
-               "-rm", os.path.join(REPO, "pymacros", "klayout_power_pcells.lym"), "-r", script]
+               "-rm", os.path.join(REPO, "pymacros", "klayout_tools.lym"), "-r", script]
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
         self.assertIn("BATCH_OK", p.stdout, p.stdout + p.stderr)
         self.assertTrue(os.path.isfile(out))

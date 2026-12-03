@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "design": "ldo",
+  "pdk": "sky130A",
+  "top": "ldo",
+  "blackboxes": [],
+  "date": "2026-12-02T03:00:04Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/ldo/sky130A/ldo.gds",
+      "size": 438952,
+      "sha256": "d982ae9b9eff364ef5a3576a5b8240e3a641a270a5de3295af9e5b182abe9e27"
+    },
+    "schematic": {
+      "path": "designs/ldo/sky130A/ldo.spice",
+      "size": 692,
+      "sha256": "8d03dde2957fdd9f4fe77b99239bb6e0fda6cf20477d9219847556c6cd1a5feb"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "ldo": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "09b35c3e4b7072bb90008aa9e6c2033fa1d12878",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "design": "ota5t",
+  "pdk": "sky130A",
+  "top": "ota5t",
+  "blackboxes": [],
+  "date": "2026-12-02T02:59:34Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/ota5t/sky130A/ota5t.gds",
+      "size": 39234,
+      "sha256": "76cc07bfa2245fd99a8223517324a12707c65a75dd62d252afe58ade31597922"
+    },
+    "schematic": {
+      "path": "designs/ota5t/sky130A/ota5t.spice",
+      "size": 467,
+      "sha256": "c225d3c62a5348643f8284c5124d3f042ffd270194cba4c623b85a820d79dcae"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "ota5t": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "09b35c3e4b7072bb90008aa9e6c2033fa1d12878",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

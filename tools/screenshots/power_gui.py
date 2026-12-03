@@ -1,5 +1,5 @@
 # KLayout macro that drives the GUI with the sky130_power library and takes
-# the screenshots of docs/guide-power.md. Run by tools/screenshots/power_shots.sh
+# the screenshots of docs/guide/power-library.md. Run by tools/screenshots/power_shots.sh
 # under Xvfb as
 #
 #   klayout -e -rm tools/screenshots/power_gui.py
@@ -259,7 +259,7 @@ def libs_grab():
 def libs_choose():
     cb = find1(dock("libs_dock_widget"), name="library_selection")
     cb.hidePopup()
-    i = [n for n in range(cb.count) if cb.itemText(n).startswith("sky130_power")][0]
+    i = [n for n in range(cb.count) if cb.itemText(n).startswith("sky130_tools")][0]
     cb.setCurrentIndex(i - 1)
     cb.setFocus()
     key(cb, pya.Qt.Key_Down)
@@ -268,7 +268,7 @@ def libs_choose():
 
 def hw_tool():
     mode("instance")
-    a.set_config("edit-inst-lib-name", "sky130_power")
+    a.set_config("edit-inst-lib-name", "sky130_tools")
     a.set_config("edit-inst-cell-name", "HW_FET")
     a.commit_config()
     docks_wide(cells=90, libs=110)

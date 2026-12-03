@@ -85,7 +85,7 @@ def new_layout():
 
 def cc_tool():
     mw().menu().action("edit_menu.mode_menu.instance").trigger()
-    a.set_config("edit-inst-lib-name", "centroid")
+    a.set_config("edit-inst-lib-name", "sky130_tools")
     a.set_config("edit-inst-cell-name", "CC_ARRAY")
     a.commit_config()
 

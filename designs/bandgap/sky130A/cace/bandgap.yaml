@@ -1,0 +1,136 @@
+#--------------------------------------------------------------
+# CACE datasheet of the bandgap reference design (roadmap SIM-2)
+#   cd designs/bandgap/sky130A && cace cace/bandgap.yaml
+#--------------------------------------------------------------
+
+name:           bandgap
+description:    Bandgap voltage reference (bandgap core and 5T OTA as blocks)
+PDK:            sky130A
+
+cace_format:    5.2
+
+authorship:
+  designer:         klayout-tools
+  license:          Apache 2.0
+
+paths:
+  root:             ..
+  schematic:        .
+  layout:           .
+  netlist:          cace_netlist
+  documentation:    cace_docs
+
+pins:
+  VDD:
+    description: Supply
+    type: power
+    direction: inout
+    Vmin: 1.7
+    Vmax: 1.9
+  VSS:
+    description: Ground
+    type: ground
+    direction: inout
+  VREF:
+    description: Reference output
+    type: signal
+    direction: output
+
+default_conditions:
+  vdd:
+    description: Supply voltage
+    display: Vdd
+    unit: V
+    typical: 1.8
+  cl:
+    description: Output load
+    display: CLoad
+    unit: pF
+    typical: 1
+  corner:
+    description: Process corner
+    display: Corner
+    typical: tt
+  temperature:
+    description: Ambient temperature
+    display: Temp
+    unit: °C
+    typical: 27
+
+parameters:
+  vref:
+    display: Reference after start-up
+    description: VREF 130 us after VDD ramps up in 10 us, and how much it still moves from 80 to 150 us
+    spec:
+      vref:
+        display: VREF
+        unit: V
+        minimum:
+          value: 1.15
+        typical:
+          value: any
+        maximum:
+          value: 1.25
+      ripple:
+        display: VREF settling (80-150 us, p-p)
+        unit: V
+        maximum:
+          value: 0.001
+    tool:
+      ngspice:
+        template: vref.sch
+        format: ascii
+        suffix: .data
+        variables: [vref, ripple]
+    plot:
+      vref_vs_temp:
+        type: xyplot
+        xaxis: temperature
+        yaxis: vref
+      vref_vs_corner:
+        type: xyplot
+        xaxis: corner
+        yaxis: vref
+    conditions:
+      corner:
+        enumerate: [ss, tt, ff, sf, fs]
+      vdd:
+        minimum: 1.7
+        typical: 1.8
+        maximum: 1.9
+      temperature:
+        enumerate: [-40, 0, 27, 85, 125]
+
+  vref_mc:
+    description: VREF after start-up, Monte Carlo (mismatch and process)
+    display: VREF MC
+    unit: V
+    spec:
+      vref:
+        minimum:
+          value: 1.1
+        typical:
+          value: any
+        maximum:
+          value: 1.3
+    tool:
+      ngspice:
+        template: vref_mc.sch
+        collate: iterations
+        format: ascii
+        suffix: .data
+        variables: [vref, null]
+    plot:
+      vref_mc:
+        type: histogram
+        xaxis: vref
+    conditions:
+      iterations:
+        description: Monte Carlo iterations
+        display: Iterations
+        minimum: 1
+        maximum: 20
+        step: linear
+        stepsize: 1
+      corner:
+        typical: mc

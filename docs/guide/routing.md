@@ -1,0 +1,366 @@
+# Click-and-route (`python/klayout_tools/route`)
+
+Wires drawn by hand that follow the cursor (Altium-style), and a router that draws one
+connection at a time. The router uses the shared rule table (`klayout_tools.pdk`) for width, spacing, and via enclosures.
+Each placed leg or automatic route is one undo step.
+
+## In KLayout
+
+The layout needs its schematic link (klayout-tools > Import schematic, see [schematic.md](schematic.md)), with Check
+connectivity or Live connectivity drawing the flight lines. Pick **Route** in the toolbar. The other routing tools
+are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Route** folder.
+
+**Wiring by hand** (Altium-style, `route/interactive.py`):
+
+| Do | What happens |
+|---|---|
+| Click on metal | A wire starts there, on that piece's net and layer (the highest routing layer under the cursor) |
+| Move | The wire follows the cursor from the last corner with one 90° bend, in the layer's colour. If neither bend is legal it goes round the obstacle on the same layer; if there is no way, it stops at the wall and turns red. A cursor over a wall snaps to the nearest legal place |
+| Hold Ctrl while moving the cursor | Previews a maze route from the last corner to the cursor. The route can change layers to get around obstacles. The search is bounded to keep it interactive. |
+| Ctrl+click while wiring | Commits the maze leg as one undo step. A red preview means the leg cannot be committed. |
+| Click | Fixes the corner: that leg is inserted (one undo step) |
+| Click another point on the same net | Ends the wire at the nearest legal landing on the clicked track or pad, through a via stack if needed. This includes metal already electrically connected to the starting point. |
+| `1` `2` `3` (`0`: li) | The next leg on that metal, through the via stack at the last corner (refused where a via would break a rule) |
+| `/` or `B` | The bend the other way round |
+| `[` `]` | The wire one step narrower or wider (see [Wire width](#wire-width)) |
+| Backspace | Takes the last leg back |
+| Right click | Ends the wire (the legs stay), staying in Route for the next one |
+| Esc | Ends the wire and returns to Select, as KLayout's own drawing tools do (it is Edit > Cancel) |
+
+**Routing by the router:**
+
+| Do | What happens |
+|---|---|
+| Hold Ctrl over a flight line | Shows the wire and via shapes with both chosen landing points marked |
+| Ctrl+click a flight line | Checks and commits the preview as one undo step. If the path changed, shows the new path for another click. |
+| Shift+click a flight line | Routes every flight line of its net, shortest first |
+| Route all flight lines (Ctrl+Alt+R) | Every flight line of every net, shortest first |
+| Maze to destination | Lock a destination for the active wire and maze-route through cursor waypoints |
+| Unroute branch | Enter Unroute mode, then click a wire or via in the active cell to remove its branch in one undo step; Shift+click removes its whole net |
+| Unroute connection | The same Unroute mode, but a click removes only the stretch between the wire's two nearest junctions, whatever order its branches were drawn in (see [Unroute a connection](#unroute-a-connection)) |
+| Unroute shorted nets | Remove the routing of every net Check connectivity finds shorted: the rip-up after an ECO |
+| Remove stubs | Remove router-drawn metal and vias that connect nothing (dead ends); Ctrl+click in Unroute for the ones near the click |
+| Make wiring editable | Give wiring the Route tool didn't draw (a design script's, or drawn by hand) branch tags, so moves and unrouting work on it |
+| Reconnect floating rings | Route every guard ring the connectivity check finds floating back to the body net of the devices inside it ([generators.md](generators.md#guard_ring)) |
+| Move with routing | Enter Move Routed mode to nudge or drag a linked device and reconnect its routing |
+| Label ports | A label (and pin) for each schematic port on its net's metal, so LVS sees the ports |
+
+`tests/gui` checks the Route keys against KLayout's default shortcuts. Completed wires and automatic routes
+refresh SDL connectivity. The router reports residual rule-table violations, and the full PDK decks cover
+additional rules.
+
+## Routing order
+
+**klayout-tools > More tools > Route > Routing order...** sets which nets **Route all flight lines** routes
+first. The link's nets are listed on the left; the priority groups on the right, like a layer list. Select nets
+and press **Top priority →** (a new group 1), **New group below →**, or **Add to group →** (the group selected on
+the right); **Move group up** and **down** reorder; **← Unassign** sends nets (or a whole group) back. Route all
+routes group 1's flight lines first, then group 2's, and so on, then the nets in no group; within a group, the
+shortest flight line first, as without groups. The groups are stored in the link (`route_priority`), so they
+apply to every later Route all; `maze.route_opens(..., priority=[[...], ...])` overrides them in a script.
+
+## Wire width
+
+Every wire is drawn at its layer's minimum width unless a route width is set (RTE-11). In **Route**, `]` and `[`
+step it up and down the ladder 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 7.5, 10, 15, 20 µm (below 0.3 comes the
+minimum again); **klayout-tools > More tools > Route > Route width...** sets any value, 0 for the minimum. The
+status bar shows the width. It applies to the wire being drawn (the next leg; legs already placed keep theirs),
+to Ctrl+click and Shift+click on a flight line, and to **Route all flight lines**.
+
+What changes with the width:
+
+* The width is snapped up to twice the manufacturing grid, so both edges stay on it, and a layer whose minimum
+  is wider keeps its minimum (met3 on sky130A is 0.3 µm).
+* Free nodes, landings and the clean-up are sized from the wire. A wire as wide as the layer's wide-metal
+  threshold (3.5 µm on sky130A, 10.5 µm on gf180mcuD) keeps the wide spacing from everything.
+* A layer change is a via array: the most cuts that fit inside the narrower of the two wires with the cut's
+  enclosure (VIA_STACK's fit), at the cut spacing; from 4 × 4 cuts on gf180mcuD at the array spacing (`V1.2b`,
+  0.36 µm), or fewer cuts at the normal spacing when those are more.
+* Width checks still use the layer's minimum.
+* The width is kept on the branch's shapes (GDS property 127, `core.props.ROUTE_WIDTH`), so **Move with
+  routing** joins a net again at the widest width its branches were routed at.
+
+```python
+router = route.Router(layout, cell, table, width=1.0)          # every route 1 um wide
+r = router.route(a, b, "VDD", insert=True, width=2.0)          # or one route
+done, failed = route.route_opens(layout, cell, sidecar, table, nets=["VDD", "VSS"], width=1.5)
+```
+
+Checked (`tests/route/test_width.py`): wires drawn at their width, 3 × 3 cuts for a 1 µm met1-met2 change,
+cuts enclosed by both metals, a 4 µm wire 0.28 µm from a thin wire of another net (sky130A's wide spacing),
+the width on the branch and in hand wiring. Routes at 0.6, 1 and 2.5 µm through two layer changes are clean in
+the PDK's KLayout deck and in Magic on sky130A and gf180mcuD (the 2.5 µm one on gf180mcuD broke `V1.2b` and
+`V2.2b` until the array spacing was in the rule table).
+
+## Maze routing to a destination
+
+**Maze to destination** previews two maze-routed legs around a movable waypoint. The first runs from
+the last fixed point to the cursor. The second runs from the cursor to a locked same-net pad or track.
+Each waypoint click places the first leg and moves the start of the next preview to the new fixed point.
+
+### Interaction
+
+1. In **Route**, click the starting copper and add any manual corners. Invoke **Maze to destination**
+   to arm destination picking. Click a same-net pad or track to lock it. A click on another net or
+   empty canvas leaves destination picking active. Find the action under **klayout-tools > More tools > Route**.
+2. Move the cursor to steer the junction between the two legs. The first leg has a stronger outline,
+   and the continuation has a lighter outline. Markers show the junction and landing.
+   Click a waypoint to commit the first leg, including its vias, as one undo step. Keep the destination
+   locked and recalculate both legs as the cursor moves from the new fixed point.
+3. Click the locked pad or landing area to place the remaining leg and finish. A waypoint leg that reaches
+   the destination also finishes the wire and clears the preview. Route is ready for the next wire.
+   Esc or right-click cancels the maze interaction. If a leg is blocked or reaches the search limit,
+   the status message reports why. A legal first leg can still be placed when the continuation is blocked.
+
+### How the two legs are routed
+
+Destination picking stays inside the active `Wiring` session. The search runs from the last fixed point
+to a legal grid node near the cursor, then from that node to legal landings near the locked copper.
+Both previews share the junction's point and layer. The continuation accounts for the provisional
+first leg's wires and cuts. The search tries nearby junctions on allowed routing layers within grid-size
+and expansion limits.
+
+The first leg is cleaned and checked independently so it can be committed on its own. Before committing
+a maze click, Route checks against the current geometry. A changed preview at the same cursor position
+requires another click. Each committed leg belongs to the active branch. Undo takes back one click at a
+time, and Unroute branch removes the branch.
+
+**Workflow follow-up.** The two-leg route and automatic finish work in hands-on use. Revisit the click
+sequence and preview feedback after further use.
+
+## How it routes
+
+`route.Router(layout, cell, table)` extracts the layout (`schematic.check.extract`). For a connection, the metal of the
+two pieces is where the route may start and end, and every other shape on a routing layer is an obstacle.
+
+* **Grid.** Nodes every 0.05 um in a window around the connection (3 um margin, widened to 9 and 24 um when
+  nothing is found), one plane per routing layer: li, met1, met2, met3 on sky130A (li only to reach li-only
+  terminals such as Magic's guard rings: it costs 4 per um), metal1 to metal3 on gf180mcuD.
+* **Legal nodes.** A wire is a square of its layer's minimum width moved from node to node. A node is free when it
+  is outside every obstacle grown by half the wire and then by the spacing (the wide-metal spacing next to shapes
+  wider than the rule's threshold) with round corners: the distance is Euclidean, as the decks measure it, so a
+  wire on free nodes keeps spacing and may pass a corner diagonally as close as the rule allows. (Square growth,
+  the first version, forbade up to 41 % more at corners: on gf180mcuD, with metal1 spacing 0.23, that left no
+  landing at all on a gate contact pad next to its source and drain.) A via node also needs its pads (the larger
+  enclosure on all sides) to keep spacing on both layers, and its cut the cut spacing. Two free neighbours are
+  joined safely: the pitch is smaller than every grown obstacle, and the wire's squares overlap from node to
+  node.
+* **Search.** A* from the start piece to the goal piece. Cost per um: 1 in a layer's preferred direction (met2
+  vertical, met3 horizontal), 3 across it, 1.5 on met1 either way; 1 per via.
+* **Landing.** A route starts and ends where its wire fits inside the metal it lands on, so the two meet without
+  a neck. On metal narrower than the wire it may overhang, and the neck that leaves is filled.
+* **Clean-up.** Gaps narrower than the spacing between the new metal and the net's own are filled (including
+  corner-to-corner gaps, where the fill keeps spacing to every other net). The window is then checked for width and
+  space (Euclidean, as the decks measure) before and after. If anything is new, the search runs again with the
+  wire kept away from it, up to three times; whatever remains is in `Route.violations`.
+
+```python
+import route
+router = route.Router(layout, cell, klayout_tools.pdk.get("sky130A"))
+r = router.route(term_a, term_b, "VOUT", insert=True)            # a flight line's two terminals
+r = router.route_to(ring_term, terms["VSS"], "VSS", insert=True)  # to the nearest piece of the net
+done, failed = route.route_opens(layout, cell, sidecar, table)    # every flight line, shortest first
+route.label_ports(router, route.net_terminals(layout, cell, sidecar, table), ports)
+```
+
+## Tested on
+
+`tests/route/test_designs.py` builds each reference design from its placement only (its `layout.py`, with the
+script router off), routes every flight line, ties the guard rings that are not schematic devices to their nets
+with `route_to` (one click each), and labels the ports. All four come out with no opens or shorts, clean in the
+PDK's KLayout deck and in Magic, and matching in KLayout LVS and netgen:
+
+| Design | Connections | Time to route |
+|---|---|---|
+| 5T OTA, sky130A | 17 | 0.7 s |
+| 5T OTA, gf180mcuD | 17 + 3 ring ties | 0.6 s |
+| LDO, sky130A (PWR_FINGER pass device, poly divider) | 24 + 1 ring tie | 5 s |
+| Buck power stage, sky130A (two PWR_FINGER switches, drivers) | 66 | 32 s |
+
+`tests/route/test_maze.py` checks the engine on small hand-drawn cells. `tests/route/test_wiring.py` checks hand
+wiring: the L, the bend flip, the detour, layer changes, finishing through vias, taking a leg back; and the sky130A
+OTA wired entirely by clicks (start on one end of each flight line, click the other end, going up a layer or
+clicking one corner first when that does not reach): all 17 connections, clean in both DRCs, matching in both LVS
+engines. On gf180mcuD the same greedy clicking wires 16 of 17 legally and leaves TAIL with no way in (its wider
+metal1 spacing; a person would take a different path or Ctrl+click first). `tests/gui` runs the tool under Xvfb:
+a Ctrl+click routes one flight line and undo takes it back, a wire drawn by hand closes a cut track, Route all
+closes every open.
+
+## Why not klink's router
+
+[klayout-klink](https://github.com/klinkdev2026/klayout-klink) (Apache-2.0, alpha, read at `34fd8d8`) carries two
+FlexDR-style detailed routers (`routing/backends/flexdr`, `pnr_multilayer`). They route many nets at once on
+uniform tracks, with an optional Rust kernel, and their own notes say spacing, parallel-run and min-area rules are
+not modelled yet ("DRC stays OUT"). Click-and-route needs the opposite: one connection at a time, from off-grid
+analog terminals (Magic's S/D strips, gate bars, PWR_FINGER buses), legal against our rule table at every step.
+A small maze router on the rule table was less work than adapting it.
+
+## Small metal
+
+A pad no wire landed on can stay under its layer's minimum area: Magic's gate contacts are such pads until
+something lands on them, and gf180mcuD's `pfet_03v3` keeps two (one alone breaks its implant rules), so a route
+uses one and leaves the other. klayout-tools > More tools > Route > **Grow small metal to minimum area**
+(`route.fix_min_area`) first tries a full-edge extension on each side. On a rectangular pad, it also tries
+sliding a minimum-width extension along the edge. It accepts connected metal that reaches the required area,
+preserves spacing, width and notch rules, and clears existing cuts that belong to other pieces. The added
+metal is drawn in the top cell in one undo step. Pads with no room are reported.
+
+**Route all flight lines** does the same in its undo step once no flight line is left, and says how many pads it
+grew. It doesn't happen earlier, at import: the grown metal sits in the top cell and would stay behind when a
+device is moved. Nor in the PCell: klayout-magic-pcells' geometry stays as Magic draws it. On the hierarchical
+inverter as imported, before any routing, the decks report `m1.6` (sky130A, 8 in the KLayout deck, 24 in
+Magic's `met1.6`) and `M1.3` (gf180mcuD, 6 in each); Grow small metal clears all of them in both decks on both
+PDKs, with nothing left without room (Nov 29, 2026).
+
+## Not yet
+
+These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
+
+* Speed (RTE-13, partly done): searches are bounded (`maze.MAX_CELLS` grid cells, `maze.MAX_EXPAND` steps shared
+  across a connection's windows and retries), Ctrl-hover previews are capped and a failed one isn't retried on
+  every move, and a plain hover over a spot no wire can reach fails at once. A profile of what else grows with
+  the design (S-17) comes next.
+* One width for every net a route or Route all touches. Next: width per net class from the constraint file
+  (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
+* Differential and paired routing, symmetric routes.
+* Long connections across big designs are slow (the buck's 66 connections take 32 s); the grid could be
+  non-uniform (shape edges and track lines only).
+
+## Flight lines to pin access
+
+SDL uses points inside device geometry to identify extracted nets. A MOS gate is probed on the channel,
+while the flight line uses a separate canvas endpoint. Displayed access uses explicit pins backed by
+routing metal, existing tracks in the parent cell, and connected pads or tracks on geometrically probed
+devices. The live check uses the distance between the closest candidate centres to build the spanning tree.
+When a piece has no candidate wide enough for a wire, the line ends at its electrical probe and SDL
+marks the missing access in orange.
+
+Ctrl-hover and click use the displayed lines for hit testing. Preview, click, and Route all start their
+search near the displayed endpoints and expand the search window when needed. The router can land on
+another pad of the same extracted piece within the window. The preview highlights the actual landings.
+
+## Unroute and drag
+
+### Unroute branch
+
+Choose **Unroute branch** in **klayout-tools > More tools > Route** or the sidebar's Route folder, then click a visible
+wire or via to remove its branch.
+Each click removes the branch's wires, via cuts, and pads together and refreshes the flight lines.
+KLayout Undo restores it. Press Esc or right-click to return to Select. Branch ownership is written on
+shapes created by manual wiring and automatic routing and survives GDS and OASIS save and reopen.
+
+If a later branch touches metal that this branch added beyond existing copper, remove the attached branch
+first. This keeps the shared trunk in place while its branches are in use. For earlier or imported layouts
+with untracked metal, use KLayout's normal selection and delete tools.
+
+### Unroute a connection
+
+**klayout-tools > More tools > Route > Unroute connection** (RTE-12) enters Unroute mode for connections: a click
+on a routed wire removes the stretch between its two nearest junctions, so it works where Unroute branch refuses
+because a later branch landed on the one clicked. A **junction** is a tee, a via onto routing that runs on both
+ways, or where the wire lands on metal the router didn't draw (a device or block pin, a hand-drawn wire) or on a
+port label. The removal runs on both sides of the click, through layer changes along the way; a via left joining
+routing on one layer only goes too, its pad on that layer stays. What stays keeps its branch tags and width, and
+pieces left under the minimum area are grown. One undo step. Clicking right where the wire lands on a pin is
+refused (click the wire away from it). Shift+click and Ctrl+click keep their meaning (whole net, stubs).
+
+`route.unroute.connection` works on the geometry, not the tags: the clicked wire's routing is cut into pieces
+wherever other metal touches it, the cuts of a via together with their pads are one node, and pieces are pruned
+from the click outwards until a junction. Checked (`tests/route/test_unroute_connection.py`): a plain connection, a
+branch off a trunk, one side of a tee whatever the drawing order, a layer change along the way, a via onto a
+trunk, the tags kept; on the routed 5T OTA, each unrouted connection opens only its net, shorts nothing, and Route
+all closes it again.
+
+### Unroute a whole net, and the rip-up after an ECO
+
+**Shift+click** in Unroute removes every branch of the clicked wire's net in one undo step. The net comes from
+connectivity (the same extraction as Check connectivity), since a branch's tag doesn't name its net: the
+branches on an extracted net holding one of the schematic net's terminals. If the wire is shorted to another
+net, that net's branches go too. Branches go newest first; one that another net's later branch landed on stays,
+and the message says so.
+
+### Remove stubs
+
+**klayout-tools > More tools > Route > Remove stubs** (also in the sidebar's Route folder) removes dead-end
+routing in the whole cell, by the same rules as after a move: router-drawn shapes whose removal leaves every
+terminal connected as before. In the **Unroute** tool, **Ctrl+click** does the same within 5 µm of the click.
+Use it on stubs Unroute branch refuses because a later branch lands on them. Metal drawn by hand (without the
+Route tool) is never touched.
+
+**klayout-tools > More tools > Route > Unroute shorted nets** is the rip-up after **Update from schematic (ECO)**:
+a terminal that moved to another net leaves the old routing joining two nets, which Check connectivity reports as
+a short. It removes the routing of every shorted net, so **Route all flight lines** can route them again
+(`tests/route/test_nets.py`).
+
+### Move Routed
+
+Choose **Move with routing** in **klayout-tools > More tools > Route** or the sidebar's Route folder.
+Drag a linked device, or click it once and move the cursor to preview its new placement. What is picked up:
+
+| Click on | Moves |
+|---|---|
+| A device alone in its guard ring | The device and its ring |
+| A guard ring (or other cell) around several devices, outside them | The ring, every device and cell inside it |
+| A device that shares its ring with others | The device alone, inside the ring |
+
+The status bar names what was picked.
+
+Moves (and Unroute branch, Remove stubs) work on wiring the router owns. Wiring drawn by a design script or by
+hand has no owner, so the first pick in Move with routing **makes it editable** (one undo step of its own):
+in each connected piece of wiring, the shapes on its highest metal become one branch (the trunk) and each piece
+hanging off it a later branch, as the router would have drawn them (`route.branches.adopt`). **klayout-tools >
+More tools > Route > Make wiring editable** does the same on demand. The reference designs are stored with
+their wiring adopted (`tools/route/adopt_designs.py`, rerun after regenerating a design).
+
+A move also keeps every contact and via in the window on both of its metals; a body contact that would be left
+half off the li of a moved sky130A device makes the move refuse (rather than break `ct.4`). Click to drop.
+Use the arrow keys to nudge the preview by one manufacturing-grid step, Shift+arrow for ten, and Enter
+to place. Esc or right-click cancels the pending move.
+
+**After the drop,** the router-drawn metal and vias that connect nothing any more are removed in the same
+undo step: the ends of the old wires at the device's old place, and legs the reconnection made redundant
+(`route.stubs`). A shape goes only if every schematic terminal and port stays connected exactly as before,
+cuts go before metal, a pad under a remaining via stays, and a removal that would add a width or spacing
+error (a notch between two pieces of the net that stay) is skipped; small leftovers are grown to the minimum
+area. A port label resting on the device's own metal (Label ports puts it there when the net needs no
+wire, such as a bias gate) moves with the device.
+
+If neither extending nor replacing branches works, the move **cuts the device's own routing away** around
+its old and new places and joins each of its nets again from the moved pins. That is what gf180mcuD needs:
+a device's metal1 is its contact layer there, so the old landings sit right on it and would short or crowd
+its other terminals. Port labels on the cut routing are placed again as Label ports does. Guard rings and
+other cells that are not schematic devices count as members of the net they are tied to, so their tie wires
+are kept or rejoined, never left floating. Besides the routing metals, a move must add no spacing error on
+diffusion, taps, implants, wells or poly, and no n+/p+ implant overlap (a device pushed against its ring's
+tap is refused).
+
+Checked (`tests/route/test_stubs.py`): on the sky130A 5T OTA routed by Route all, moves of each of the five
+devices by 1 to 2 µm leave no dead ends and pass KLayout DRC, Magic DRC and KLayout LVS (before, every move
+left 4 to 13 dead-end shapes and the tail device could not be moved). On the gf180mcuD OTA inside its guard
+rings, 20 of 30 small moves (0.3 or 0.5 µm, each device, each direction) are accepted when the devices are picked
+as Move with routing picks them (M5, alone in its ring, moves with the ring), all clean in both DRC decks and LVS
+(before: 2; 14 moving every device on its own). The others are refused with the reason: a device of the input
+pair pushed against the edge of the ring it shares (metal1 spacing), or onto another net's wires, where the
+router reports the net that has no room. In KLayout (`tests/gui/test_move_undo_gui.py`): two moves are two
+undo steps, and a blocked move (a device dropped onto another) changes nothing, adds no undo step and keeps the
+device picked.
+
+The preview first tries extensions to the device's owned routing. If that fails, it can replace attached
+leaf branches while keeping shared trunks. Replacement copper is shown in yellow and the old branches
+to be removed in gray. The router checks the result on a copy of the layout, and a blocked drop leaves
+the preview pending. Shift+Enter explicitly places a device with open connections if the placement itself
+passes the overlap, routing spacing, and short checks. A successful placement and its route changes are
+one undo step. Full PDK decks cover additional placement rules and can flag moves that pass the preview.
+Whole-net unroute, trimming obsolete wire stubs, and ECO rip-up are follow-ups.
+
+### Editing regression checks
+
+The headless tests cover waypoint insertion, pad completion, blocked continuations, branch ownership,
+and blocked moves. The KLayout GUI test exercises the menu actions and restores geometry after Undo.
+From the repository root in the test container:
+
+```sh
+PDK=sky130A KMP_PDK=sky130A QT_QPA_PLATFORM=offscreen \
+  python3 -m unittest -v tests.route.test_wiring.TestWiring \
+  tests.route.test_maze tests.route.test_move tests.gui.test_sdl_gui
+```

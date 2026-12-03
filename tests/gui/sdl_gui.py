@@ -9,7 +9,7 @@ import json
 import os
 import traceback
 import time
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pya
 
@@ -30,22 +30,103 @@ def run():
     try:
         mw = app.main_window()
         menu = mw.menu()
-        notes["menu"] = [mw.menu().action(i).title for i in menu.items("tools_menu.sdl")] \
-            if menu.is_valid("tools_menu.sdl") else []
-        from sdl import ui
+        # PLT-2: one top-level klayout-tools menu, built from the action IDs (workbench.menu)
+        def items(path):
+            return [[menu.action(i).title, items(i)] if menu.is_menu(i) else menu.action(i).title
+                    for i in menu.items(path)]
+
+        notes["menu"] = items("klayout_tools") if menu.is_valid("klayout_tools") else []
+        notes["old_menus"] = [p for p in ("tools_menu.sdl", "tools_menu.live_verify", "tools_menu.layout_sidebar",
+                                          "tools_menu.insert_cc_array", "klayout_tools.generators") if menu.is_valid(p)]
+        # only the Route tool has a toolbar button of ours
+        from klayout_tools.route import ui as rui_modes, move_ui
+        from klayout_tools.rtl import ui as rtl_modes
+        ours = {rui_modes.TOOL: "Route", rui_modes.UNROUTE_TOOL: "Unroute", move_ui.TOOL: "Move Routed",
+                rtl_modes.MODE: "RTL Pins", rtl_modes.RESIZE_MODE: "Resize RTL Room"}
+        notes["toolbar"] = sorted(ours[m] for m in ours if menu.is_valid("@toolbar." + m)
+                                  and menu.action("@toolbar." + m).visible)
+        from klayout_tools.schematic import ui
         u = ui._instance
-        notes["rtl_menu"] = [menu.action(item).title for item in menu.items(ui.RTL_MENU)]
-        from sdl import sidebar
+        from klayout_tools.workbench import sidebar
+        from klayout_tools.core import actions
         panel = sidebar._instance
         notes["installed"] = u is not None
+        notes["actions"] = actions.ids()
         mw.load_layout(GDS, 0)
         v = mw.current_view()
         cv = v.active_cellview()
         res = u.check()
         notes["clean"] = {"clean": res.clean, "summary": res.summary(), "markers": len(u.markers)}
-        menu.action("tools_menu.layout_sidebar").trigger()
+        # VER-4: on-demand LVS in the background, against the linked schematic
+        from klayout_tools.workbench import lvs as lvs_run
+        assert lvs_run.run(v) is not None
+        deadline = time.monotonic() + 300
+        while lvs_run.result(v, cv)["status"] == "running" and time.monotonic() < deadline:
+            pya.QApplication.processEvents()
+            time.sleep(0.05)
+        got = lvs_run.result(v, cv)
+        notes["lvs"] = {"status": got["status"], "matched": got.get("matched"), "message": got["message"],
+                        "browser": v.num_l2ndbs() > 0}
+        # PWR-5: the power ERC on the routed OTA finds nothing
+        from klayout_tools.workbench import erc as erc_run
+        notes["erc"] = erc_run.run(v)
+        # PLT-6: density here, Magic's antenna check in the background, both in the marker browser
+        from klayout_tools.workbench import tapeout_checks
+        assert tapeout_checks.run(v) is not None
+        deadline = time.monotonic() + 300
+        while tapeout_checks._state["proc"] is not None and time.monotonic() < deadline:
+            pya.QApplication.processEvents()
+            time.sleep(0.05)
+        last = tapeout_checks.last() or {}
+        notes["tapeout_checks"] = {"error": last.get("error"),
+                                   "antenna_ok": last["antenna"].ok if last.get("antenna") else None,
+                                   "windows": last["density"].checked_windows if last.get("density") else None,
+                                   "rdbs": sorted(v.rdb(i).description for i in range(v.num_rdbs()))}
+        # PLT-6: Save tapeout GDS with fill: the fill engine in the background, the fill cell placed in the copy
+        filled = os.path.join(os.path.dirname(OUT), "ota_filled.gds")
+        assert tapeout_checks.save_filled(v, filled) is not None
+        deadline = time.monotonic() + 600
+        while tapeout_checks._state["fill_proc"] is not None and time.monotonic() < deadline:
+            pya.QApplication.processEvents()
+            time.sleep(0.05)
+        got = tapeout_checks._state["last_fill"] or {"error": "no result"}
+        check = pya.Layout()
+        if os.path.isfile(filled):
+            check.read(filled)
+        notes["save_filled"] = {"error": got.get("error"), "written": os.path.isfile(filled),
+                                "shapes": sum(got["fill"].shapes.values()) if got.get("fill") else 0,
+                                "has_fill_cell": check.cell(cv.cell.name + "_FILL") is not None}
+        # PLT-6: Draw fill keepout adds 255/40 to the overlay group, selects it and starts the box tool; one undo
+        # takes the layer back
+        ki = tapeout_checks.draw_keepout(v)
+        cur = v.current_layer.current()
+        from klayout_tools.workbench import layer_panel
+        grouped = any(o.key == "fill_keepout" for _, o in layer_panel.present(v))
+        notes["keepout"] = {"layer": [cur.source_layer, cur.source_datatype], "mode": v.mode_name(),
+                            "grouped": grouped}
+        mw.cm_undo()
+        notes["keepout"]["undone"] = cv.layout().find_layer(255, 40) is None
+        v.switch_mode("select")
+        assert ki == cv.index()
+        # VER-5: kpex in the background, against the linked schematic (C mode: the quick one)
+        from klayout_tools.workbench import pex as pex_run
+        job = pex_run.run(v, mode="C")
+        assert job is not None and "--schematic" in job["cmd"]
+        deadline = time.monotonic() + 600
+        while pex_run.result(v, cv)["status"] == "running" and time.monotonic() < deadline:
+            pya.QApplication.processEvents()
+            time.sleep(0.05)
+        got = pex_run.result(v, cv)
+        notes["pex"] = {"status": got["status"], "message": got["message"],
+                        "netlist": os.path.basename(got.get("netlist") or ""),
+                        "nets": "C " in (got.get("report") or "")}
+        actions.trigger("workbench.sidebar")
         assert panel.dock.isVisible()
-        assert [panel.tabs.tabText(i) for i in range(3)] == ["Schematic", "Route", "Verify"]
+        assert [panel.tabs.tabText(i) for i in range(3)] == ["Rooms", "Opens", "Issues"]
+        notes["sidebar_tools"] = {panel.folders[name].text(0): [panel.tools.topLevelItem(i).child(j).data(0, sidebar.ROLE)
+                                  for j in range(panel.tools.topLevelItem(i).childCount())]
+                                  for i, name in enumerate(panel.folders)}
+        notes["rtl_folder_hidden"] = panel.folders["rtl"].isHidden()
         assert "ota5t.spice" in panel.header.text and "Up to date" in panel.header.text
         source = u.session.schematic(cv.layout(), GDS, cv.cell)
         with open(source, "a") as f:
@@ -126,12 +207,28 @@ def run():
         panel.toggle()
         v.zoom_box(before_zoom)
         notes["live_first_poll"] = True
-        menu.action("tools_menu.sdl.sdl_live").trigger()
+        actions.trigger("schematic.live")
         rdbs = [v.rdb(i).description for i in range(v.num_rdbs())]
         notes["cut"] = {"clean": res.clean, "opens": sorted(res.opens), "markers": len(u.markers), "rdbs": rdbs}
+        # Show connectivity off: no flight lines, though the check still runs; on again: the last result drawn
+        shown_before = len(u.markers)
+        actions.trigger("schematic.show")
+        hidden = (len(u.markers), len(u.check(show_browser=False).opens) > 0, len(u.markers))
+        actions.trigger("schematic.show")
+        notes["show_conn"] = {"hidden": hidden == (0, True, 0), "back": len(u.markers) == shown_before}
+        # SCH-7: each flight line carries its net's name, the same size on screen at any zoom
+        size = u.label_size
+        box = v.box()
+        v.zoom_box(box.enlarged(-box.width() / 4, -box.height() / 4))
+        notes["labels"] = {"nets": sorted({n for _, n, _ in u.net_labels}),
+                           "lines": sum(len(x) for x in res.opens.values()), "count": len(u.net_labels),
+                           "zoom_ratio": size / u.label_size}
+        v.zoom_box(box)
+        pieces = u.locate_open(sorted(res.opens)[0])           # VER-3: each piece of the open net outlined
+        notes["locate_open"] = [len(pieces), len(u.short_markers) > 0]
         # click-and-route: a click on the middle of one flight line routes it (one undo step); undo brings the
         # open back; "Route all flight lines" routes the rest
-        from route import ui as rui
+        from klayout_tools.route import ui as rui
         # every tool stays active once picked: KLayout calls drag_cancel on all plugins when the
         # mode changes, so a plugin that switches mode there makes Instance, Polygon, ... unusable
         notes["modes_bounced"] = {}
@@ -145,7 +242,7 @@ def run():
         net, lines = sorted(res.opens.items())[0]
         p, q = lines[0]
         n0 = sum(len(x) for x in res.opens.values())
-        import pdk_rules
+        from klayout_tools import pdk as pdk_rules
         plugin = rui.plugin_of(v)
         at = pya.DPoint((p.x + q.x) / 2, (p.y + q.y) / 2)
         plugin.mouse_moved_event(at, pya.ButtonState.ControlKey, True)
@@ -162,7 +259,7 @@ def run():
         v.switch_mode("select")
         n1 = sum(len(x) for x in u.last.opens.values())
         v.object_selection = []
-        menu.action("tools_menu.sdl.unroute_branch").trigger()
+        actions.trigger("route.unroute_branch")
         assert v.mode_name() == rui.UNROUTE_TOOL
         unroute = rui.plugin_of(v, rui.UNROUTE_TOOL)
         assert sum(len(lines) for lines in u.last.opens.values()) == n1
@@ -181,7 +278,7 @@ def run():
         assert sum(len(lines) for lines in u.last.opens.values()) == n1
         mw.cm_undo()
         assert any(node.visible and node.layer_index() in route_layers for node in v.each_layer())
-        menu.action("tools_menu.sdl.unroute_branch").trigger()
+        actions.trigger("route.unroute_branch")
         unroute.mouse_click_event(shown.landings[0], pya.ButtonState.LeftButton, True)
         assert sum(len(lines) for lines in u.last.opens.values()) == n0
         assert v.mode_name() == rui.UNROUTE_TOOL
@@ -192,20 +289,35 @@ def run():
         for name, reg in shown.shapes.items():
             restored = pya.Region(cv.cell.shapes(ly.layer(*table.layer(name))))
             assert (restored ^ (before[name] + reg)).is_empty()
+        # Shift+click: the whole net of that wire (RTE-5), one undo step
+        actions.trigger("route.unroute_branch")
+        unroute.mouse_click_event(shown.landings[0], pya.ButtonState.LeftButton | pya.ButtonState.ShiftKey, True)
+        assert sum(len(lines) for lines in u.last.opens.values()) >= n0
+        menu.action("edit_menu.cancel").trigger()
+        mw.cm_undo()
+        assert sum(len(lines) for lines in u.check(show_browser=False).opens.values()) == n1
         mw.cm_undo()
         n2 = sum(len(x) for x in u.check(show_browser=False).opens.values())
-        # the tool's keys are free in KLayout's own shortcut table
-        bound = {}
+        # the tool's keys are free in KLayout's own shortcut table while the Route tool is active (KLayout's
+        # defaults bind 0 and 1 to hierarchy depths: the tool borrows them), and given back afterwards
+        def shortcuts():
+            bound = {}
 
-        def walk(path):
-            for it in menu.items(path):
-                a = menu.action(it)
-                if a.effective_shortcut():
-                    bound[a.effective_shortcut()] = it
-                if menu.is_menu(it):
-                    walk(it)
-        walk("")
+            def walk(path):
+                for it in menu.items(path):
+                    a = menu.action(it)
+                    if a.effective_shortcut():
+                        bound[a.effective_shortcut()] = it
+                    if menu.is_menu(it):
+                        walk(it)
+            walk("")
+            return bound
+        outside = shortcuts()
+        v.switch_mode(rui.TOOL)
+        bound = shortcuts()
+        v.switch_mode("select")
         notes["key_clashes"] = {k: bound[k] for k in rui.KEYS_USED if k in bound}
+        assert shortcuts() == outside
         # wiring by hand with the plugin KLayout made for the Route mode: on one half of a cut track, move over the
         # gap (the wire follows), click the other half
         v.switch_mode(rui.TOOL)
@@ -215,7 +327,7 @@ def run():
         lines0 = sum(len(x) for x in u.check(show_browser=False).opens.values())
         waypoint = pya.DPoint(c, y)
         pl.mouse_click_event(left, pya.ButtonState.LeftButton, True)
-        menu.action("tools_menu.sdl.maze_destination").trigger()
+        actions.trigger("route.maze_destination")
         pl.mouse_click_event(right, pya.ButtonState.LeftButton, True)
         pl.mouse_moved_event(waypoint, 0, True)
         draft = pl.destination_preview[1]
@@ -256,16 +368,21 @@ def run():
                          "done": done, "lines": [lines0, lines1], "right": right_click,
                          "esc": [began, pl.wiring is None, v.mode_name() != rui.TOOL]}
         panel.refresh()
-        panel.route_all_button.click()
+        panel._tool_clicked(panel.tool_items["route.all"])
         with patch.object(panel, "_trigger", wraps=panel._trigger) as trigger:
-            panel.ports_button.click()
-            trigger.assert_called_once_with(rui.actions["route_ports"])
+            panel._tool_clicked(panel.tool_items["route.label_ports"])
+            trigger.assert_called_once_with(actions.get("route.label_ports"))
+        from klayout_tools import pdk as pdk_rules
+        from klayout_tools.route import maze
+        small = maze.fix_min_area(maze.Router(cv.layout(), cv.cell, pdk_rules.get("sky130A")), insert=False)
         notes["route"] = {"lines": [n0, n1, n2], "clicked": n0 - n1, "net": net,
-                          "after_all": u.last.summary(), "clean": u.last.clean}
+                          "after_all": u.last.summary(), "clean": u.last.clean,
+                          "small_left": [len(small[0]), len(small[1])]}
         # Move a small routed device with arrow nudging and a drag, then undo both.
-        from route import Router, net_terminals
-        from route.move_ui import TOOL as MOVE_TOOL
-        from sdl import importer
+        from klayout_tools.route import Router, net_terminals
+        from klayout_tools.route.move_ui import TOOL as MOVE_TOOL
+        from klayout_tools.core import props
+        from klayout_tools.schematic import importer
         mw.create_layout(1)
         mv = mw.current_view()
         mcv = mv.active_cellview()
@@ -280,7 +397,7 @@ def run():
         sc = {"instances": {}, "ports": []}
         for name, x in (("a", 0), ("b", 5000)):
             inst = mt.insert(pya.CellInstArray(pad.cell_index(), pya.Trans(x, 0)))
-            inst.set_property(importer.PROP, importer.PREFIX + name)
+            inst.set_property(props.SDL_INSTANCE, importer.PREFIX + name)
             sc["instances"][name] = {"kind": "block", "terminals": {"P": "N"}}
         u.session._store(mly, mt.name, sc, None, "sky130A")
         a, b = net_terminals(mly, mt, sc, table)["N"]
@@ -289,7 +406,7 @@ def run():
             return importer.instances_by_name(mt)["a"].cplx_trans.disp.y
 
         mv.zoom_box(pya.DBox(-1, -1, 7, 4))
-        menu.action("tools_menu.sdl.move_routed").trigger()
+        actions.trigger("route.move_routed")
         move = rui.plugin_of(mv, MOVE_TOOL)
         assert mv.mode_name() == MOVE_TOOL
         move.mouse_click_event(a.at, pya.ButtonState.LeftButton, True)
@@ -327,7 +444,7 @@ def run():
         cell = cv2.layout().create_cell("top")
         cv2.cell = cell
         u.session.import_netlist(cv2.layout(), cell, chain, pdk="sky130A")
-        from sdl import importer, rooms
+        from klayout_tools.schematic import importer, rooms
         have = rooms.read(cv2.layout(), cell)
         panel.toggle()
         assert panel.tabs.currentIndex == 1 and panel.room_list.count == 2 and panel.open_list.count == 0
@@ -336,8 +453,8 @@ def run():
         assert u._room_of_selection(v2, cv2) == "x1"
         panel.toggle()
         notes["sidebar"] = True
-        room_action = menu.action("tools_menu.sdl.sdl_room_outlines")
-        panel.toggles[2][0].click()
+        room_action = actions.get("rooms.outlines")
+        panel._tool_clicked(panel.tool_items["rooms.outlines"])
         assert room_action.is_checked()
         assert u.show_rooms and not u.live and len(u.room_markers) == 10
         initial = u.room_overlay[-1]
@@ -354,9 +471,20 @@ def run():
         assert moved[0][2].contains(device.dbbox().p2) and moved[0][3] == "outside"
         assert moved[1] == initial[1]
         assert rooms.read(cv2.layout(), cell)["x1"]["box"] == have["x1"]["box"]
+        # Fit room to devices: x1's room grows round the moved device; undo gives the old room back
+        fit = u.fit_rooms("x1")
+        grown = rooms.read(cv2.layout(), cell)["x1"]["box"]
+        notes["fit_room"] = fit["fitted"] == ["x1"] and grown.contains(device.dbbox().p2) and \
+            grown != have["x1"]["box"]
+        mw.cm_undo()
+        notes["fit_room"] = notes["fit_room"] and rooms.read(cv2.layout(), cell)["x1"]["box"] == have["x1"]["box"]
         device.dcplx_trans = transform
         u._tick()
         assert u.room_overlay[-1] == initial
+        from klayout_tools.workbench import overlay_view
+        overlay_view.tick()                         # the view's overlay layout (PLT-5), as its timer would
+        assert v2.active_cellview().layout() == cv2.layout()          # the design stays the active layout
+        have = rooms.read(cv2.layout(), cell)       # the rooms now live in the view's overlay layout
         n_sel = u.select_room("x1")
         annotation = [obj.shape for obj in v2.each_object_selected() if not obj.is_cell_inst()]
         assert have["x1"]["shape"] in annotation and have["x1"]["text"] in annotation
@@ -376,13 +504,13 @@ def run():
         assert not u.room_markers
         room_action.trigger()
         panel.refresh()
-        assert not panel.toggles[2][0].isChecked()
+        assert panel.tool_items["rooms.outlines"].checkState(0) == pya.Qt.Unchecked
         assert not u.show_rooms and not u.room_markers
         notes["room_overlay"] = True
         notes["block"] = {"cell": made["cell"] if made else None, "replaced": made["replaced"] if made else [],
                           "instances": sorted([n, s["kind"]] for n, s in
                                               u.session.link(cv2.layout(), None, cell)["sidecar"]["instances"].items())}
-        from live_verify import deck, ui as drc_ui
+        from klayout_tools.verify import deck, ui as drc_ui
         drc = drc_ui._instance
 
         def wait_for_deck():
@@ -401,19 +529,19 @@ def run():
         shapes.insert(pya.DBox(x, 0, x + 1, 1))
         shapes.insert(pya.DBox(x + 1.1, 0, x + 2, 1))
         v2.commit()
-        panel.check_button.click()
+        panel.run("schematic.check")
         check_window = pya.DBox(x - 1, -1, x + 4, 2)
         v2.zoom_box(check_window)
         pya.QApplication.processEvents()
-        panel.drc_button.click()
+        panel.run("verify.drc_visible")
         wait_for_deck()
         all_rows = panel.entries["issues"]
         drc_rows = [row for row in all_rows if row[0].startswith(("Quick DRC", "PDK deck"))]
         connectivity_rows = [row for row in all_rows if row not in drc_rows]
         assert connectivity_rows
         assert any(title.startswith("Quick DRC") and "met1 space" in title for title, _ in drc_rows)
-        for index, expected in ((1, connectivity_rows), (2, drc_rows)):
-            panel.issue_filter.setCurrentIndex(index)
+        for name, expected in (("Connectivity", connectivity_rows), ("DRC", drc_rows)):
+            panel.issue_filter.setCurrentIndex(panel.issue_filter.findText(name))
             assert panel.entries["issues"] == expected and panel.issue_list.count == len(expected)
             before_zoom = v2.box()
             panel.issue_list.setCurrentRow(0)
@@ -429,21 +557,21 @@ def run():
         with patch.object(worker, "failed", True):
             missing_executable = os.path.join(os.path.dirname(OUT), "missing-klayout")
             with patch.object(deck, "command", return_value=[missing_executable]):
-                panel.drc_button.click()
+                panel.run("verify.drc_visible")
                 wait_for_deck()
             assert panel.status.text == "PDK deck failed to start"
             assert drc.known[key][1] == original_markers
             with patch.object(deck, "command", return_value=["/bin/true"]):
-                panel.drc_button.click()
+                panel.run("verify.drc_visible")
                 wait_for_deck()
             assert panel.status.text == "PDK deck produced no report"
-            panel.drc_button.click()
+            panel.run("verify.drc_visible")
             assert panel.status.text == "PDK deck running in a fresh process"
             wait_for_deck()
         assert key not in drc.deck_notice and "results" in panel.status.text
         # Rechecking edited geometry preserves the old deck rows and the
         # selected violation through the quick-check and final refreshes.
-        panel.issue_filter.setCurrentIndex(2)
+        panel.issue_filter.setCurrentIndex(panel.issue_filter.findText("DRC"))
         deck_row = next(row for row in panel.entries["issues"] if row[0].startswith("PDK deck"))
         panel.issue_list.setCurrentRow(panel.entries["issues"].index(deck_row))
         v2.transaction("Add another DRC spacing error")
@@ -465,9 +593,9 @@ def run():
         assert panel.entries["issues"][panel.issue_list.currentRow] == deck_row
         assert v2.box() == viewport
         panel.toggle()
-        from sdl import rtl, rtl_ui
+        from klayout_tools.rtl import blocks as rtl, ui as rtl_ui
         from pathlib import Path
-        demo = Path(rtl.__file__).resolve().parents[2] / "designs/rtl_box/sky130A/rtl_box.sch"
+        demo = Path(rtl.__file__).resolve().parents[3] / "designs/rtl_box/sky130A/rtl_box.sch"
         mw.create_layout(1)
         rv = mw.current_view()
         rcv = rv.active_cellview()
@@ -476,15 +604,35 @@ def run():
         rcv.cell = rtop
         u.session.import_netlist(rly, rtop, str(demo), pdk="sky130A")
         rsc = u.session.link(rly, cell=rtop)["sidecar"]
+        overlay_view.tick()                         # rooms and pin plans move into the view's overlay layout
+        assert rv.cellviews() == 2 and rv.active_cellview().layout() == rly
+        # the rooms on 255/20 (in the overlay layout) are in the Overlays group, not loose in the layer list (A2)
+        from klayout_tools.workbench import layer_panel
+        layer_panel.refresh()
+        tops, it = [], rv.begin_layers()
+        while not it.at_end():
+            node = it.current()
+            tops.append((node.name or node.source, layer_panel.child_names(it) if node.has_children() else None))
+            it.next_sibling(1)
+        notes["overlay_panel"] = {"group": [c for n, c in tops if n == layer_panel.GROUP],
+                                  "loose": [n for n, c in tops if c is None and n.startswith("255/")]}
         box, inst, _ = rtl.room_instance(rly, rtop, rsc, "x1")
+        # as in a real session, the overlay tick has run before the first edit (making the overlay layout
+        # ends the undo history)
+        from klayout_tools.core import overlay_store as ostore
+        deadline = time.monotonic() + 10
+        while ostore.cellview_index(rv, rly) is None and time.monotonic() < deadline:
+            pya.QApplication.processEvents()
+            time.sleep(0.05)
+        assert ostore.cellview_index(rv, rly) is not None
         if not panel.dock.isVisible():
             panel.toggle()
         panel.tabs.setCurrentIndex(0)
         panel.refresh()
-        assert not panel.rtl_controls.isVisible()
+        assert panel.folders["rtl"].isHidden()
         panel.room_list.setCurrentRow(0)
-        assert panel.rtl_controls.isVisible()
-        panel.rtl_buttons["sdl_rtl_resize"].click()
+        assert not panel.folders["rtl"].isHidden()
+        panel._tool_clicked(panel.tool_items["rtl.resize"])
         assert rv.mode_name() == rtl_ui.RESIZE_MODE
         resize = rtl_ui.ResizeTool(u.rtl, rv)
         corner = pya.DPoint(box.left, box.bottom)
@@ -502,9 +650,36 @@ def run():
         with patch.object(pya.QDialog, "exec_", return_value=1):
             settings = u.rtl.settings_dialog("x1")
         assert settings and settings["clock"] == "clk" and settings["library"] == rtl.SCL
+        assert settings["input_delay"] == 2 and "load" not in settings and "port_timing" not in settings, settings
+        # Exercise the comparison action, including a failed estimate and an unavailable library.
+        hvl, hdll, hs = ("sky130_fd_sc_hvl", "sky130_fd_sc_hdll", "sky130_fd_sc_hs")
+        installed = {rtl.SCL: [], hdll: ["libs.ref/sky130_fd_sc_hdll/techlef/sky130_fd_sc_hdll__nom.tlef", "lef/*.lef"],
+                     hs: [], hvl: []}
+        estimate = {"area": 120, "core_area": 240, "config": {"PLACE_SITE": "unithd"}}
+        panel.room_list.setCurrentRow(0)
+        with patch.object(rtl, "libraries", return_value=installed), \
+                patch.object(rtl, "launch", side_effect=[Mock(**{"poll.return_value": 0}),
+                                                        Mock(**{"poll.return_value": 1}),
+                                                        Mock(**{"poll.return_value": 0})]) as launch, \
+                patch.object(rtl, "read_estimate", return_value=estimate), \
+                patch.object(u.rtl, "_show_text") as comparison:
+            panel._tool_clicked(panel.tool_items["rtl.compare_libraries"])
+            for _ in range(3):
+                u.rtl.poll()
+            assert [args.args[1:] for args in launch.call_args_list] == [
+                (name, "OpenROAD.Floorplan") for name in (rtl.SCL, hs, hvl)]
+            comparison.assert_called_once()
+            report = comparison.call_args.args[1]
+            assert report.count("50.0%") == 2 and "Failed:" in report, report
+            assert "hdll__nom.tlef\nlef/*.lef" in report and "['" not in report, report
+            assert not u.rtl.jobs and rsc["instances"]["x1"]["rtl"]["settings"] == settings
+        notes["rtl_library_comparison"] = True
         u.rtl.status()
         assert u.rtl.panel.isVisible()
         u.rtl.panel.hide()
+        with patch.object(u.rtl, "_show_text") as shown:            # RTL-8: the run history opens for the room
+            u.rtl.run_history("x1")
+        assert shown.call_args[0][0] == "RTL run history: x1", shown.call_args
         assert hasattr(pya.InputDialog, "ask_string")
         with patch.object(pya.InputDialog, "ask_item", return_value="Bus or ordered group…"), \
                 patch.object(pya.InputDialog, "ask_string", side_effect=["thermometer_in[14:0],clk", "3"]):
@@ -519,10 +694,20 @@ def run():
         assert u.select_room("x1") >= 3
         clk_pin = rtl.planned_pins(rly, inst)["clk"][1]
         with patch.object(pya.InputDialog, "ask_item", return_value="code[3] · Unplaced") as choose_pin:
-            panel.rtl_buttons["sdl_rtl_preflight"].click()
+            panel._tool_clicked(panel.tool_items["rtl.check_pins"])
             assert choose_pin.call_count == 1
         assert rv.mode_name() == rtl_ui.MODE and u.rtl.arm[4] == ["code[3]"]
-        assert tool.mouse_click_event(pya.DPoint(box.left + 28.75, box.top), pya.ButtonState.LeftButton, True)
+
+        def settle():
+            for _ in range(5):
+                pya.QApplication.processEvents()
+        # placing the pin the check asked for brings the check back (other code bits are still unplaced)
+        with patch.object(pya.InputDialog, "ask_item", return_value=None) as again, \
+                patch.object(pya.MessageBox, "info") as ready:
+            assert tool.mouse_click_event(pya.DPoint(box.left + 28.75, box.top), pya.ButtonState.LeftButton, True)
+            settle()
+            assert again.call_count == 1 and "need attention" in again.call_args[0][1], (again.call_count, again.call_args_list)
+            assert ready.call_count == 0 and u.rtl.resume is None
         taller = pya.DBox(box.left, box.bottom, box.right, box.top + 2)
         rv.transaction("Resize RTL preflight test")
         rtl.resize(rly, rtop, rsc, "x1", taller, table.grid)
@@ -532,7 +717,13 @@ def run():
             assert u.rtl.harden("x1", settings) is None
             launch.assert_not_called()
         assert rv.mode_name() == rtl_ui.MODE and u.rtl.arm[4] == ["code[3]"]
-        assert tool.mouse_click_event(pya.DPoint(box.left + 28.75, taller.top), pya.ButtonState.LeftButton, True)
+        # placed from Harden's check: back to the check (other bits still unplaced), no run started
+        with patch.object(pya.InputDialog, "ask_item", return_value=None) as again, \
+                patch.object(rtl, "launch") as launch:
+            assert tool.mouse_click_event(pya.DPoint(box.left + 28.75, taller.top), pya.ButtonState.LeftButton, True)
+            settle()
+            assert again.call_count == 1 and "need attention" in again.call_args[0][1], again.call_args
+            launch.assert_not_called()
         assert dict((name, status) for name, status, _ in
                     rtl.pin_preflight(rly, rtop, rsc, "x1", rtl.io_tracks()))["code[3]"] == "Ready"
         assert rtl.planned_pins(rly, inst)["clk"][1] == clk_pin
@@ -542,28 +733,71 @@ def run():
         rtl.place_pins(rly, rtop, rsc, table, "x1", rtl.expand_ports("code[3:0]"),
                        pya.DPoint(box.left + 28.75, box.top), 4)
         rv.commit()
+        def code_rects():
+            return {n: rect.moved(inst.dtrans.disp) for n, (_, rect, _) in rtl.planned_pins(rly, inst).items()
+                    if n.startswith("code[")}
+        before_flip = code_rects()
+        def pick_flip(title, prompt, choices, index):
+            action = "Flip code to opposite edge"
+            assert action in choices
+            return action
+        with patch.object(pya.InputDialog, "ask_item", side_effect=pick_flip):
+            u.rtl.place("x1")
+        after_flip = code_rects()
+        assert len(after_flip) == 4
+        for name, rect in after_flip.items():
+            assert abs(rect.bottom - box.bottom) < 1e-6 and rect.center().x == before_flip[name].center().x
+        assert rtl.planned_pins(rly, inst)["clk"][1] == clk_pin
+        mw.cm_undo()
+        assert code_rects() == before_flip
         rv.transaction("Resize RTL output bus edge")
         rtl.resize(rly, rtop, rsc, "x1", taller, table.grid)
         rv.commit()
         group = "Move pins to resized top edge (4)"
         assert u.select_room("x1") >= 3
-        with patch.object(pya.InputDialog, "ask_item", side_effect=[group, "Cancel"]):
-            menu.action(ui.RTL_MENU + ".sdl_rtl_preflight").trigger()
+        # a cancelled repair goes back to the list; closing the list ends the check
+        with patch.object(pya.InputDialog, "ask_item", side_effect=[group, "Cancel", None]) as steps:
+            actions.trigger("rtl.check_pins")
+            assert steps.call_count == 3
         tracks = rtl.io_tracks()
         assert len(rtl.edge_repairs(rly, rtop, rsc, "x1", tracks)["top"]) == 4
         assert u.select_room("x1") >= 3
-        with patch.object(pya.InputDialog, "ask_item", side_effect=[group, "Apply"]):
-            menu.action(ui.RTL_MENU + ".sdl_rtl_preflight").trigger()
+        # from Harden: the repair goes straight back to the check, every pin is ready, so it offers to harden
+        with patch.object(pya.InputDialog, "ask_item", side_effect=[group, "Apply", "Not now"]) as steps, \
+                patch.object(rtl, "launch") as launch:
+            assert u.rtl.harden("x1", settings) is None
+            assert steps.call_args[0][2] == ["Harden now", "Not now"], steps.call_args
+            launch.assert_not_called()
         audit = rtl.pin_preflight(rly, rtop, rsc, "x1", tracks)
         assert all(status == "Ready" for _, status, _ in audit), audit
         assert rtl.planned_pins(rly, inst)["clk"][1] == clk_pin
         mw.cm_undo()
         assert len(rtl.edge_repairs(rly, rtop, rsc, "x1", tracks)["top"]) == 4
-        mw.cm_undo()
-        mw.cm_undo()
-        mw.cm_undo()
-        assert not rtl.planned_pins(rly, inst)
+        counts = []
+        for _ in range(3):
+            mw.cm_undo()
+            counts.append(len(rtl.planned_pins(rly, inst)))
+        assert not rtl.planned_pins(rly, inst), counts
         notes["rtl_pin_tool"] = True
+        # a failed run: the error dialog says what went wrong in plain words (rtl.explain_failure)
+        import pathlib
+        import tempfile
+        import types
+        failed = pathlib.Path(tempfile.mkdtemp(prefix="rtl_fail_"))
+        with open(os.path.join(os.environ["SDL_GUI_REPO"], "rtl", "logs", "utilization.log")) as f:
+            (failed / "run.log").write_text(f.read())
+        shown = {}
+        original_exec = pya.QMessageBox.exec_
+        pya.QMessageBox.exec_ = lambda box: shown.update(text=box.text, info=box.informativeText,
+                                                         details=box.detailedText) or 0
+        try:
+            u.rtl._show_failure(types.SimpleNamespace(work=failed, path="x1"), 2)
+        finally:
+            pya.QMessageBox.exec_ = original_exec
+        assert shown["text"] == "The logic does not fit: it needs 122.188% of the room's core area.", shown
+        assert "bigger" in shown["info"] and "GPL-0301" in shown["details"], shown
+        assert u.rtl.reason(failed) == "The logic does not fit: it needs 122.188% of the room's core area"
+        notes["rtl_failure_dialog"] = True
         if os.environ.get("SDL_GUI_RTL_HARDEN") or os.environ.get("SDL_GUI_RTL_ESTIMATE"):
             estimate = u.rtl._start("x1", settings, "estimate")
             assert estimate is not None
@@ -619,24 +853,168 @@ def run():
         fresh = mw.current_view().active_cellview()
         fresh.cell = fresh.layout().create_cell("bandgap")
         with patch.object(pya.FileDialog, "ask_open_file_name", return_value=str(bandgap.with_suffix(".sch"))), \
+                patch.object(pya.InputDialog, "ask_item", return_value="Park in rows"), \
                 patch.object(pya.MessageBox, "info"):
-            panel.import_button.click()
+            panel.run("schematic.import")
         panel.refresh()
         assert "bandgap.sch" in panel.header.text
         assert [path for _, path in panel.entries["rooms"]] == expected
         notes["bandgap_sidebar"] = True
 
+        from klayout_tools.schematic import well_groups
+        group_cv = mw.create_layout("sky130A", 1)
+        group_layout = group_cv.layout()
+        group_top = group_layout.create_cell("WELL_GROUP_TEST")
+        group_cv.cell = group_top
+        source = demo.parents[2] / "ota5t/sky130A/ota5t.spice"
+        u.session.import_netlist(group_layout, group_top, source, pdk="sky130A")
+        group_link = u.session.link(group_layout, cell=group_top)["sidecar"]
+        with patch.object(u, "_selected_names", return_value=["XM3", "XM4"]), patch.object(u, "_error") as error:
+            panel.run("rooms.well_group")
+            assert not error.called, error.call_args
+        current, stale = well_groups.state(group_top, group_link)
+        assert not stale and len(current) == 1 and set(current[0][1]) == {"XM3", "XM4"}
+        mw.cm_undo()
+        assert well_groups.state(group_top, group_link) == ([], [])
+        notes["well_group_undo"] = True
+
+        from klayout_tools.schematic import importer as sdl_importer
+        before = {n: i.trans for n, i in sdl_importer.instances_by_name(group_top).items()}
+        with patch.object(u, "_selected_names", return_value=["XM1", "XM2", "XM5"]), \
+                patch.object(pya.InputDialog, "ask_item", return_value="Place by connectivity"), \
+                patch.object(u, "_error") as error:
+            panel.run("rooms.place_again")
+            assert not error.called, error.call_args
+        after = {n: i.trans for n, i in sdl_importer.instances_by_name(group_top).items()}
+        assert after != before and {n for n in after if after[n] != before[n]} <= {"XM1", "XM2", "XM5"}, after
+        mw.cm_undo()
+        assert {n: i.trans for n, i in sdl_importer.instances_by_name(group_top).items()} == before
+        notes["place_again_undo"] = True
+
+        # Device setup: detected groups to the constraint file next to the (copied) schematic, a kind changed
+        import shutil
+        import tempfile
+        setup_dir = tempfile.mkdtemp(prefix="setup_gui_")
+        setup_src = os.path.join(setup_dir, "ota5t.spice")
+        shutil.copy(str(source), setup_src)
+        setup_cv = mw.create_layout("sky130A", 1)
+        setup_top = setup_cv.layout().create_cell("SETUP_TEST")
+        setup_cv.cell = setup_top
+        u.session.import_netlist(setup_cv.layout(), setup_top, setup_src, pdk="sky130A")
+        with patch.object(u, "_error") as error:
+            u.device_setup(exec_dialog=False)
+            assert not error.called, error.call_args
+            w = u.setup_widgets
+            w["detect"]()
+            detected = w["groups"].rowCount >= 2
+            kinds = w["kinds"].rowCount == len(w["combos"]) > 0
+            combo = w["combos"]["XM5"]
+            combo.setCurrentIndex(combo.findText("finger"))
+            rows = w["groups"].rowCount
+            w["groups"].setCurrentCell(rows - 1, 1)
+            w["remove"]()
+            removed = w["groups"].rowCount == rows - 1
+            out = w["accept"]()
+            assert not error.called, error.call_args
+        # Routing order: two nets made priority 1, one more priority 2 below, then moved up; stored in the link
+        from klayout_tools.route import ui as order_ui
+        order_ui.routing_order(mw.current_view(), exec_dialog=False)
+        ow = order_ui._order_widgets
+        for i in range(2):
+            ow["pool"].item(i).setSelected(True)
+        ow["new_group"](0)
+        ow["pool"].clearSelection()
+        ow["pool"].item(0).setSelected(True)
+        ow["new_group"](-1)
+        ow["tree"].topLevelItem(1).setSelected(True)
+        ow["move"](-1)
+        saved = ow["accept"]()
+        setup_link = u.session.link(setup_cv.layout(), cell=setup_top)["sidecar"]
+        notes["routing_order"] = bool(saved) and len(saved) == 2 and [len(g) for g in saved] == [1, 2] \
+            and setup_link.get("route_priority") == saved
+        # Show device names: one label per linked instance, redrawn when one moves; Show in layout selects devices
+        u.a_names.checked = True
+        u.toggle_names()
+        u._tick()
+        count = len(u.name_markers)
+        names_ok = count == len(sdl_importer.instances_by_name(setup_top))
+        first = sdl_importer.instances_by_name(setup_top)["XM1"]
+        first.dtrans = pya.DTrans(first.dtrans.disp + pya.DVector(50, 0))
+        before_key = u.name_overlay
+        u._tick()
+        follow = u.name_overlay != before_key and len(u.name_markers) == count
+        shown = u._show_devices(mw.current_view(), setup_cv, ["XM1", "xm2"])
+        u.a_names.checked = False
+        u.toggle_names()
+        notes["names"] = {"labels": names_ok, "follow": follow, "shown": shown, "off": u.name_markers == []}
+        mw.current_view().clear_object_selection()
+
+        # Metal mesh over a selected box on the OTA: kept clear of the devices' met1, one undo step
+        from klayout_tools.workbench import generators
+        mesh_view = mw.current_view()
+        mesh_cv = mesh_view.active_cellview()
+        mesh_ly, mesh_top = mesh_cv.layout(), mesh_cv.cell
+        box = mesh_top.dbbox()
+        m1 = mesh_ly.layer(68, 20)
+        before_m1 = pya.Region(mesh_top.begin_shapes_rec(m1)).merged()      # a copy: the region reads live
+        mcell, mrep = generators.mesh_over(mesh_view, "VSS", generators.parse_layers(generators.DEFAULT_LAYERS),
+                                           outline=box)
+        mine = pya.Region(mcell.shapes(m1))
+        notes["metal_mesh"] = {"made": mrep["cuts"].get("via", 0) > 0 and not mine.is_empty(),
+                               "kept_away": (mine.sized(130) & before_m1).is_empty()}
+        # edit it: select the instance, the form comes filled in, a wider pitch draws fewer strips
+        minst = next(i for i in mesh_top.each_inst() if i.cell.name == mcell.name)
+        sel = pya.ObjectInstPath()
+        sel.cv_index, sel.top = mesh_cv.index(), mesh_top.cell_index()
+        sel.append_path(pya.InstElement.new(minst))
+        mesh_view.object_selection = [sel]
+        found = generators.selected_mesh(mesh_view)
+        dlg, read, widgets = generators.mesh_dialog(generators.params_of(mcell), exec_dialog=False)
+        widgets["layers"].text = "met1 h 1 8, met2 v 1 8"
+        values = read()
+        dlg._destroy()
+        pieces = mrep["layers"]["met1"]["pieces"]
+        ecell, erep = generators.edit_mesh(mesh_view, found, **values)
+        mine = pya.Region(ecell.shapes(m1))
+        notes["metal_mesh"]["edited"] = {
+            "found": found is not None and found.cell.name == mcell.name,
+            "prefilled": values["net"] == "VSS" and values["avoid"] is True,
+            "fewer": erep["layers"]["met1"]["pieces"] < pieces,
+            "kept_away": (mine.sized(130) & before_m1).is_empty(),
+            "stored": generators.params_of(ecell)["layers"][0] == ("met1", "h", 1.0, 8.0)}
+        mesh_view.clear_object_selection()
+        mw.cm_undo()
+        notes["metal_mesh"]["edit_undone"] = generators.params_of(mcell)["layers"][0][3] == 4.0
+        mw.cm_undo()
+        notes["metal_mesh"]["undone"] = not any(c.name.startswith("MESH_") for c in mesh_ly.each_cell())
+        # Via wall around the selected instances: a VIA_WALL PCell outside their outline
+        devices = pya.DBox()
+        for inst in mesh_top.each_inst():
+            devices += inst.dbbox()
+        winst, wrep = generators.wall_around(mesh_view, "VSS", outline=devices)
+        notes["via_wall"] = {"made": winst.cell.basic_name() == "VIA_WALL" and wrep["cuts"].get("via3", 0) > 0,
+                             "outside": not winst.dbbox().empty() and
+                             not pya.Region(winst.cell.begin_shapes_rec(m1)).merged().is_empty() and
+                             (pya.Region(winst.cell.begin_shapes_rec(m1)).merged() &
+                              pya.Region(devices.to_itype(mesh_ly.dbu))).is_empty()}
+        mw.cm_undo()
+        notes["via_wall"]["undone"] = not any(c.basic_name() == "VIA_WALL" for c in mesh_ly.each_cell()
+                                               if c.is_proxy() and c.parent_cells() > 0)
+        notes["device_setup"] = {
+            "detected": detected and removed, "file": os.path.isfile(os.path.join(setup_dir, "ota5t.constraints.yaml")),
+            "kinds": kinds,
+            "redrawn": out is not None and sdl_importer.instances_by_name(setup_top)["XM5"].cell.basic_name()
+            == "PWR_FINGER"}
+
         ccview = mw.create_layout("sky130A", 1)
         ccview.cell = ccview.layout().create_cell("CC_PLACEMENT")
         cc_layout_view = mw.current_view()
         cc_layout_view.zoom_box(pya.DBox(-10, -10, 10, 10))
-        from klayout_centroid import ui as centroid_ui
-        menu.action(centroid_ui.MENU).trigger()
-        [array] = list(ccview.cell.each_inst())
+        # what a drag from the library browser does: CC_ARRAY with the library's default parameters
+        variant = ccview.layout().create_cell("CC_ARRAY", "sky130_tools", {})
+        array = ccview.cell.insert(pya.DCellInstArray(variant.cell_index(), pya.DTrans()))
         assert array.cell.is_pcell_variant() and array.cell.child_instances() == 24
         assert array.pcell_parameters_by_name()["unit"].startswith("sky130_magic/")
-        [selected] = cc_layout_view.object_selection
-        assert selected.inst() == array
         mismatch = "area=1 avt=3 abeta=1"
         array.change_pcell_parameter("variation", mismatch)
         assert array.pcell_parameters_by_name()["variation"] == mismatch
@@ -647,6 +1025,11 @@ def run():
         notes["error"] = traceback.format_exc()
         finish(1)
 
+
+# The "working" popups let queued events run while they paint, so another plugin's question (the image's
+# LayerShortcutsPlugin asks about shortcut conflicts) can come up mid-test with nobody to answer: say No.
+_no = patch.object(pya.QMessageBox, "question", side_effect=lambda *a, **k: pya.QMessageBox.No)
+_no.start()
 
 t = pya.QTimer(app.main_window())
 t.singleShot = True

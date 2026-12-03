@@ -1,0 +1,167 @@
+#--------------------------------------------------------------
+# CACE datasheet of the two-stage Miller OTA reference design (roadmap SIM-2)
+#   cd designs/ota_miller/sky130A && cace cace/ota_miller.yaml
+#--------------------------------------------------------------
+
+name:           ota_miller
+description:    Two-stage Miller-compensated OTA (input and output stages as blocks)
+PDK:            sky130A
+
+cace_format:    5.2
+
+authorship:
+  designer:         klayout-tools
+  license:          Apache 2.0
+
+paths:
+  root:             ..
+  schematic:        .
+  layout:           .
+  netlist:          cace_netlist
+  documentation:    cace_docs
+
+pins:
+  VINP:
+    description: Non-inverting input
+    type: signal
+    direction: input
+  VINN:
+    description: Inverting input
+    type: signal
+    direction: input
+  VBIAS:
+    description: Tail current bias (gate voltage)
+    type: signal
+    direction: input
+  VOUT:
+    description: Output
+    type: signal
+    direction: output
+  VDD:
+    description: Positive supply
+    type: power
+    direction: inout
+    Vmin: 1.7
+    Vmax: 1.9
+  VSS:
+    description: Ground
+    type: ground
+    direction: inout
+
+default_conditions:
+  vdd:
+    description: Supply voltage
+    display: Vdd
+    unit: V
+    typical: 1.8
+  vcm:
+    description: Input common-mode voltage
+    display: Vcm
+    unit: V
+    typical: 0.9
+  vbias:
+    description: Tail bias gate voltage
+    display: Vbias
+    unit: V
+    typical: 0.8
+  cl:
+    description: Output load
+    display: CLoad
+    unit: pF
+    typical: 1
+  corner:
+    description: Process corner
+    display: Corner
+    typical: tt
+  temperature:
+    description: Ambient temperature
+    display: Temp
+    unit: °C
+    typical: 27
+
+parameters:
+  ac_params:
+    display: Open-loop AC
+    spec:
+      a0:
+        display: DC gain
+        description: Open-loop gain at 1 Hz
+        unit: V/V
+        minimum:
+          value: 1000
+        typical:
+          value: any
+      ugf:
+        display: Unity-gain frequency
+        description: Where the open-loop gain falls to 1
+        unit: Hz
+        minimum:
+          value: 1e6
+        typical:
+          value: any
+      pm:
+        display: Phase margin
+        description: Phase margin at the unity-gain frequency
+        unit: °
+        minimum:
+          value: 45
+        typical:
+          value: any
+    tool:
+      ngspice:
+        template: ac.sch
+        format: ascii
+        suffix: .data
+        variables: [a0, ugf, pm]
+    plot:
+      gain_vs_temp:
+        type: xyplot
+        xaxis: temperature
+        yaxis: a0
+      ugf_vs_corner:
+        type: xyplot
+        xaxis: corner
+        yaxis: ugf
+    conditions:
+      corner:
+        enumerate: [ss, tt, ff]
+      vdd:
+        minimum: 1.7
+        typical: 1.8
+        maximum: 1.9
+      temperature:
+        minimum: -40
+        typical: 27
+        maximum: 130
+
+  gain_mc:
+    description: DC gain, Monte Carlo (mismatch and process)
+    display: DC gain MC
+    unit: V/V
+    spec:
+      a0:
+        minimum:
+          value: 1000
+        typical:
+          value: any
+    tool:
+      ngspice:
+        template: ac_mc.sch
+        collate: iterations
+        format: ascii
+        suffix: .data
+        variables: [a0, null, null]
+    plot:
+      gain_mc:
+        type: histogram
+        xaxis: a0
+    conditions:
+      iterations:
+        description: Monte Carlo iterations
+        display: Iterations
+        minimum: 1
+        maximum: 20
+        step: linear
+        stepsize: 1
+      corner:
+        typical: mc

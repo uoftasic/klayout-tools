@@ -16,6 +16,8 @@ import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO
 
+from klayout_tools.core import sidecar  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
 
@@ -29,35 +31,95 @@ class TestSdlGui(unittest.TestCase):
             src = os.path.join(REPO, "designs", "ota5t", "sky130A")
             gds = os.path.join(work, "ota5t.gds")
             shutil.copy(os.path.join(src, "ota5t.gds"), gds)
-            shutil.copy(os.path.join(src, "ota5t.gds.sdl.json"), gds + ".sdl.json")
+            shutil.copy(os.path.join(src, "ota5t.gds.kt.json"), sidecar.path(gds))
             shutil.copy(os.path.join(src, "ota5t.spice"), os.path.join(work, "ota5t.spice"))
             out = os.path.join(work, "out.json")
-            env = dict(os.environ, SDL_GUI_OUT=out, SDL_GUI_GDS=gds, PDK="sky130A")
-            p = subprocess.run(["xvfb-run", "-a", "klayout", "-e", "-rm", os.path.join(HERE, "sdl_gui.py")],
+            env = dict(os.environ, SDL_GUI_OUT=out, SDL_GUI_GDS=gds, PDK="sky130A",
+                       SDL_GUI_REPO=os.path.join(REPO, "tests"))
+            p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "sdl_gui.py")],
                                env=env, capture_output=True, text=True, timeout=300)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])
             with open(out) as f:
                 notes = json.load(f)
             self.assertNotIn("error", notes, notes.get("error"))
-            self.assertEqual(notes["menu"], ["Import schematic...", "Check connectivity", "Live connectivity",
-                                             "Update from schematic (ECO)...", "Save schematic link",
-                                             "Clear flight lines", "Show room outlines", "Select room", "Copy room...",
-                                             "Make block from room", "RTL blocks",
-                                             "Route all flight lines", "Maze to Destination", "Unroute Branch",
-                                             "Move with Routing", "Label ports",
-                                             "Grow small metal to minimum area"])
-            self.assertEqual(notes["rtl_menu"], [
-                "Resize RTL room...", "RTL block settings...", "Estimate RTL fit and preview PDN...",
-                "Preview generated RTL PDN...", "Suggest RTL size...", "Find verified RTL size...",
-                "Apply RTL size suggestion...", "Place RTL pins...", "Check RTL pins...",
-                "Harden RTL block...", "RTL hardening status",
+            route = ["Route tool", "Route all flight lines", "Route width...", "Routing order...", "Maze to destination", "Unroute branch", "Unroute connection",
+                     "Unroute shorted nets", "Remove stubs", "Reconnect floating rings", "Make wiring editable",
+                     "Move with routing", "Label ports",
+                     "Grow small metal to minimum area"]
+            folders = [
+                ["Schematic", ["Import schematic...", "Update from schematic (ECO)...", "Check connectivity",
+                               "Live connectivity", "Show connectivity", "Clear flight lines", "Show selection in xschem", "Follow xschem selection",
+                               "Device setup…", "Show device names"]],
+                ["Matched arrays", ["Make matched array from selection", "Make matched arrays from constraints",
+                                    "Split matched array"]],
+                ["Rooms", ["Select room", "Show room outlines", "Copy room...", "Make block from room",
+                           "Generate shared well and taps…", "Place again…",
+                           "Fit room to devices"]],
+                ["RTL block", ["Resize RTL room...", "RTL block settings...", "Set up RTL power grid...", "Estimate RTL fit and preview PDN...",
+                               "Compare RTL library fit...", "Preview generated RTL PDN...", "Suggest RTL size...",
+                               "Find verified RTL size...", "Shrink hardened RTL room...",
+                               "Apply RTL size suggestion...", "Place RTL pins...", "Check RTL pins...",
+                               "Harden RTL block...", "RTL hardening status", "RTL run history...", "Open hardened block in OpenROAD"]],
+                ["Route", route],
+                ["Verify", ["DRC visible area", "Live DRC", "Clear live DRC markers", "Locate short", "Locate open",
+                            "Run LVS (KLayout deck)", "Power ERC", "Tapeout checks (density, antenna)",
+                            "Draw fill keepout"]],
+                ["Generators", ["Metal mesh over selection (or edit selected mesh)...", "Via wall around selection..."]],
+                ["Extract and save", ["Extract parasitics (kpex)...", "Save tapeout GDS...",
+                                      "Save tapeout GDS with fill..."]],
+            ]
+            self.assertEqual(notes["menu"], [
+                "Import schematic...", "Update from schematic (ECO)...", "Check connectivity",
+                "Route all flight lines", "Label ports", "Live connectivity", "Show connectivity", "Live DRC", "Run LVS (KLayout deck)",
+                "Save tapeout GDS...", "", ["More tools", folders], "Layout sidebar", "Check installation...",
             ])
+            # the sidebar's tree has the same folders and tools (workbench.menu.FOLDERS); RTL only for an RTL room
+            self.assertEqual([[k, len(v)] for k, v in notes["sidebar_tools"].items()],
+                             [[title, len(ids)] for title, ids in folders])
+            self.assertTrue(notes["rtl_folder_hidden"])
+            self.assertEqual(notes["toolbar"], ["Route"])
+            self.assertEqual(notes["old_menus"], [])
+            # every menu action is registered by ID (core.actions); the sidebar and this test use the IDs
+            self.assertEqual(notes["actions"], sorted([
+                "schematic.import", "schematic.check", "schematic.locate_short", "schematic.locate_open", "schematic.live", "schematic.eco",
+                "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup", "schematic.names", "schematic.show", "rooms.outlines", "rooms.select", "rooms.copy", "rooms.make_block",
+                "rooms.well_group", "rooms.place_again", "rooms.fit",
+                "matching.make_array", "matching.from_constraints", "matching.split_array",
+                "rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",
+                "rtl.preview_pdn", "rtl.suggest", "rtl.search_size", "rtl.shrink",
+                "rtl.apply_size", "rtl.place_pins", "rtl.check_pins", "rtl.harden", "rtl.status", "rtl.history", "rtl.open_openroad",
+                "route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed",
+                "route.label_ports", "route.grow_small_metal",
+                "verify.drc_visible", "verify.drc_live", "verify.drc_clear", "verify.save_tapeout", "verify.lvs",
+                "verify.pex", "verify.erc", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
+                "gen.metal_mesh", "gen.via_wall",
+            ]))
             self.assertTrue(notes["clean"]["clean"], notes["clean"])
+            self.assertEqual(notes["lvs"], {"status": "done", "matched": True, "message": "LVS: match", "browser": True})
+            self.assertEqual(notes["erc"], [])
+            tc = notes["tapeout_checks"]                                # PLT-6
+            self.assertIsNone(tc["error"], tc)
+            self.assertTrue(tc["antenna_ok"], tc)
+            self.assertFalse(tc["windows"])                             # the OTA is smaller than one window
+            self.assertTrue({"Density", "Antenna"} <= set(tc["rdbs"]), tc)
+            sf = notes["save_filled"]                                   # PLT-6: fill in the background
+            self.assertIsNone(sf["error"], sf)
+            self.assertTrue(sf["written"] and sf["shapes"] > 0 and sf["has_fill_cell"], sf)
+            self.assertEqual(notes["keepout"], {"layer": [255, 40], "mode": "box", "grouped": True, "undone": True})
+            self.assertEqual((notes["pex"]["status"], notes["pex"]["netlist"], notes["pex"]["nets"]),
+                             ("done", "ota5t_C.spice", True), notes["pex"])
             self.assertEqual(notes["clean"]["markers"], 0)
             self.assertFalse(notes["cut"]["clean"])
             self.assertTrue(notes["cut"]["opens"])
             self.assertGreater(notes["cut"]["markers"], 0)
+            self.assertEqual(notes["show_conn"], {"hidden": True, "back": True})
+            labels = notes["labels"]                                 # SCH-7: a net name on every flight line
+            self.assertEqual(labels["nets"], notes["cut"]["opens"])
+            self.assertEqual(labels["count"], labels["lines"])
+            self.assertAlmostEqual(labels["zoom_ratio"], 2.0, places=2)   # zoomed in 2x: half the height in um
             self.assertIn("SDL connectivity", notes["cut"]["rdbs"])
+            self.assertGreaterEqual(notes["locate_open"][0], 2)
+            self.assertTrue(notes["locate_open"][1])
             self.assertEqual(notes["modes_bounced"], {})           # no plugin throws other tools back to Select
             self.assertTrue(notes["route_tool"])
             self.assertEqual(notes["route_plugin"], "RoutePlugin")
@@ -66,6 +128,8 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(n1, n0 - 1)                    # the click routed one flight line
             self.assertEqual(n2, n0)                        # and undo took it back
             self.assertTrue(notes["route"]["clean"], notes["route"]["after_all"])
+            self.assertEqual(notes["route"]["small_left"], [0, 0])
+            self.assertEqual(notes["overlay_panel"], {"group": [["Rooms  255/20"]], "loose": []})     # Route all grew the unrouted pads (RTE-8)
             wire = notes["wire"]
             self.assertTrue(wire["started"])
             self.assertGreater(wire["markers"], 0)                 # the preview follows the cursor
@@ -80,11 +144,23 @@ class TestSdlGui(unittest.TestCase):
             self.assertTrue(rooms["same"])                         # x2 arranged as x1, relative to its room
             self.assertTrue(notes["room_overlay"])
             self.assertTrue(notes["rtl_pin_tool"])
+            self.assertTrue(notes["rtl_library_comparison"])
+            self.assertTrue(notes["rtl_failure_dialog"])
             if os.environ.get("SDL_GUI_RTL_HARDEN"):
                 self.assertIn("x1 hardened", notes["rtl_harden"])
             self.assertTrue(notes["sidebar"])
             self.assertTrue(notes["bandgap_sidebar"])
-            self.assertTrue(notes["cc_array_placement"])
+            self.assertTrue(notes["well_group_undo"])
+            self.assertTrue(notes["place_again_undo"])
+            self.assertTrue(notes["routing_order"])
+            self.assertEqual(notes["names"], {"labels": True, "follow": True, "shown": ["XM1", "XM2"], "off": True})
+            self.assertTrue(notes["fit_room"])
+            self.assertEqual(notes["metal_mesh"], {"made": True, "kept_away": True, "undone": True, "edit_undone": True,
+                                                   "edited": {"found": True, "prefilled": True, "fewer": True,
+                                                              "kept_away": True, "stored": True}})
+            self.assertEqual(notes["via_wall"], {"made": True, "outside": True, "undone": True})
+            self.assertEqual(notes["device_setup"], {"detected": True, "file": True, "kinds": True, "redrawn": True})
+            self.assertTrue(notes["cc_array_placement"])          # CC_ARRAY by drag, with its defaults
             self.assertEqual(notes["block"]["cell"], "inv")         # x1's room made into a block cell, placed
             self.assertEqual(notes["block"]["replaced"], ["x1", "x2"])     # for both rooms
             self.assertEqual(notes["block"]["instances"], [["x1", "block"], ["x2", "block"]])

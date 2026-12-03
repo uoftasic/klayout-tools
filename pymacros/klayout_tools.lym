@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<klayout-macro>
+ <description>klayout-tools: the sky130_tools and gf180mcu_tools libraries and the klayout-tools menu</description>
+ <version/>
+ <category>pymacros</category>
+ <prolog/>
+ <epilog/>
+ <doc/>
+ <autorun>true</autorun>
+ <autorun-early>false</autorun-early>
+ <priority>5</priority>
+ <shortcut/>
+ <show-in-menu>false</show-in-menu>
+ <group-name/>
+ <menu-path/>
+ <interpreter>python</interpreter>
+ <dsl-interpreter-name/>
+ <text>import os
+import sys
+
+# The package's python/ folder is on sys.path when it is installed as a Salt
+# package; this covers "klayout -b -rm &lt;checkout&gt;/pymacros/klayout_tools.lym".
+_py = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "python")
+if _py not in sys.path:
+    sys.path.insert(0, _py)
+
+from klayout_tools import libraries
+libraries.register()
+
+import pya
+_mw = pya.Application.instance().main_window()
+if _mw is not None:
+    from klayout_tools.workbench import menu
+    menu.install()
+    # a PDK's *_magic library registered after this macro fills in CC_ARRAY's unit list
+    _late = pya.QTimer(_mw)
+    _late.singleShot = True
+    _late.interval = 0
+    _late.timeout = lambda: libraries.register()
+    _late.start()
+</text>
+</klayout-macro>

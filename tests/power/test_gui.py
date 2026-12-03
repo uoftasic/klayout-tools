@@ -1,4 +1,4 @@
-"""The sky130_power library in KLayout's GUI (under Xvfb): runs
+"""The sky130_tools (HW_FET, PWR_FINGER) library in KLayout's GUI (under Xvfb): runs
 tools/screenshots/power_shots.sh and checks what its sessions saw.
 
 Needs xvfb-run and the klayout binary, and this repository linked into
@@ -34,7 +34,7 @@ class Gui(unittest.TestCase):
             defunct = json.load(open(os.path.join(out, "notes-defunct.json")))
         finally:
             shutil.rmtree(out, ignore_errors=True)
-        self.assertTrue(any(l.startswith("sky130_power") for l in main["libraries"]))
+        self.assertTrue(any(l.startswith("sky130_tools") for l in main["libraries"]))
         self.assertEqual(main["form_fields"], ["L", "N", "P", "bottom_net", "bus", "bus_w", "device", "gate_strap", "info", "limits",
                                                "nx", "ny", "runner_style", "runner_w", "runners", "tap_w"])
         # the 10 x 10 default: body taps in the source squares, no warning
@@ -60,7 +60,7 @@ class Gui(unittest.TestCase):
         self.assertIn("pfet_01v8 5x5", r["title"])
         (d,) = defunct["reopened"]
         self.assertFalse(d["live"])
-        self.assertEqual(d["title"], "<defunct>sky130_power.HW_FET")
+        self.assertEqual(d["title"], "<defunct>sky130_tools.HW_FET")
         self.assertEqual(d["bbox"], r["bbox"])
 
 if __name__ == "__main__":

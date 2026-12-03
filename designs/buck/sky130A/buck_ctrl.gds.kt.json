@@ -1,0 +1,494 @@
+{
+ "cells": {
+  "buck": {
+   "format": "sdl1",
+   "instances": {
+    "XMHN1": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 1,
+      "w": 1.0
+     },
+     "terminals": {
+      "B": "PGND",
+      "D": "H1",
+      "G": "HSON",
+      "S": "PGND"
+     }
+    },
+    "XMHN2": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 2,
+      "w": 3.0
+     },
+     "terminals": {
+      "B": "PGND",
+      "D": "H2",
+      "G": "H1",
+      "S": "PGND"
+     }
+    },
+    "XMHN3": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 6,
+      "w": 6.0
+     },
+     "terminals": {
+      "B": "PGND",
+      "D": "PGH",
+      "G": "H2",
+      "S": "PGND"
+     }
+    },
+    "XMHP1": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 1,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "VIN",
+      "D": "H1",
+      "G": "HSON",
+      "S": "VIN"
+     }
+    },
+    "XMHP2": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 4,
+      "w": 3.0
+     },
+     "terminals": {
+      "B": "VIN",
+      "D": "H2",
+      "G": "H1",
+      "S": "VIN"
+     }
+    },
+    "XMHP3": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 12,
+      "w": 6.0
+     },
+     "terminals": {
+      "B": "VIN",
+      "D": "PGH",
+      "G": "H2",
+      "S": "VIN"
+     }
+    },
+    "XMLN1": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 1,
+      "w": 2.0
+     },
+     "terminals": {
+      "B": "PGND",
+      "D": "L1",
+      "G": "LSON",
+      "S": "PGND"
+     }
+    },
+    "XMLN2": {
+     "cell": "sky130_fd_pr__nfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 4,
+      "w": 5.0
+     },
+     "terminals": {
+      "B": "PGND",
+      "D": "NGL",
+      "G": "L1",
+      "S": "PGND"
+     }
+    },
+    "XMLP1": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 1,
+      "w": 4.0
+     },
+     "terminals": {
+      "B": "VIN",
+      "D": "L1",
+      "G": "LSON",
+      "S": "VIN"
+     }
+    },
+    "XMLP2": {
+     "cell": "sky130_fd_pr__pfet_01v8",
+     "kind": "mos",
+     "library": "sky130_magic",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "l": 0.15,
+      "nf": 8,
+      "w": 5.0
+     },
+     "terminals": {
+      "B": "VIN",
+      "D": "NGL",
+      "G": "L1",
+      "S": "VIN"
+     }
+    },
+    "XMNL": {
+     "cell": "PWR_FINGER",
+     "kind": "labels",
+     "library": "sky130_tools",
+     "model": "sky130_fd_pr__nfet_01v8",
+     "params": {
+      "L": 0.15,
+      "W": 1000.0,
+      "body_to_source": true,
+      "bus_metals": "met2,met3",
+      "device": "nfet_01v8",
+      "w_finger": 5.0
+     },
+     "terminals": {
+      "B": "PGND",
+      "D": "SW",
+      "G": "NGL",
+      "S": "PGND"
+     }
+    },
+    "XMPH": {
+     "cell": "PWR_FINGER",
+     "kind": "labels",
+     "library": "sky130_tools",
+     "model": "sky130_fd_pr__pfet_01v8",
+     "params": {
+      "L": 0.15,
+      "W": 2000.0,
+      "body_to_source": true,
+      "bus_metals": "met2,met3",
+      "device": "pfet_01v8",
+      "w_finger": 5.0
+     },
+     "terminals": {
+      "B": "VIN",
+      "D": "SW",
+      "G": "PGH",
+      "S": "VIN"
+     }
+    }
+   },
+   "overrides": {
+    "XMNL": {
+     "cell": "PWR_FINGER",
+     "fixed": {
+      "body_to_source": true,
+      "bus_metals": "met2,met3",
+      "device": "nfet_01v8"
+     },
+     "kind": "labels",
+     "library": "sky130_tools",
+     "params": {
+      "L": "L",
+      "W": "W * m",
+      "w_finger": "W / nf"
+     },
+     "terminals": [
+      "D",
+      "G",
+      "S",
+      "B"
+     ]
+    },
+    "XMPH": {
+     "cell": "PWR_FINGER",
+     "fixed": {
+      "body_to_source": true,
+      "bus_metals": "met2,met3",
+      "device": "pfet_01v8"
+     },
+     "kind": "labels",
+     "library": "sky130_tools",
+     "params": {
+      "L": "L",
+      "W": "W * m",
+      "w_finger": "W / nf"
+     },
+     "terminals": [
+      "D",
+      "G",
+      "S",
+      "B"
+     ]
+    }
+   },
+   "pdk": "sky130A",
+   "ports": [
+    "HSON",
+    "LSON",
+    "SW",
+    "VIN",
+    "PGND"
+   ],
+   "source": {
+    "path": "buck.spice",
+    "sha256": "9c13e26b48bf28eabb6bf79d93695e515b064e2b3853538f1b48354463a77b24"
+   },
+   "top": "buck"
+  },
+  "buck_ctrl": {
+   "format": "sdl1",
+   "hierarchy": {
+    "xstage": "buck"
+   },
+   "instances": {
+    "x1": {
+     "cell": "pwm_dt$rtl",
+     "kind": "block",
+     "library": "",
+     "model": "pwm_dt",
+     "params": {},
+     "rtl": {
+      "block": "buck_ctrl.blocks/pwm_dt.gds",
+      "directions": {
+       "clk": "INPUT",
+       "duty[0]": "INPUT",
+       "duty[1]": "INPUT",
+       "duty[2]": "INPUT",
+       "duty[3]": "INPUT",
+       "hs_on": "OUTPUT",
+       "ls_on": "OUTPUT",
+       "rst_n": "INPUT"
+      },
+      "run": "buck_ctrl.gds.kt/rtl_5ncy5arr",
+      "settings": {
+       "clock": "clk",
+       "extra": {
+        "CLOCK_WIRE_RC_LAYERS": [
+         "met4"
+        ],
+        "RT_MAX_LAYER": "met4"
+       },
+       "input_delay": 2.0,
+       "library": "sky130_fd_sc_hd",
+       "output_delay": 2.0,
+       "period": 20.0,
+       "reserve": 15.0,
+       "target": 45.0
+      },
+      "source": "pwm_dt.v"
+     },
+     "terminals": {
+      "VGND": "PGND",
+      "VPWR": "DVDD",
+      "clk": "CLK",
+      "duty[0]": "DUTY[0]",
+      "duty[1]": "DUTY[1]",
+      "duty[2]": "DUTY[2]",
+      "duty[3]": "DUTY[3]",
+      "hs_on": "HS_ON",
+      "ls_on": "LS_ON",
+      "rst_n": "RST_N"
+     }
+    },
+    "xstage": {
+     "cell": "buck",
+     "kind": "block",
+     "library": "",
+     "model": "buck",
+     "params": {},
+     "terminals": {
+      "HSON": "HS_ON",
+      "LSON": "LS_ON",
+      "PGND": "PGND",
+      "SW": "SW",
+      "VIN": "VIN"
+     }
+    }
+   },
+   "overlay": {
+    "buck_ctrl": {
+     "255/20": [
+      {
+       "box": [
+        -110.0,
+        -30.0,
+        -60.0,
+        20.0
+       ],
+       "props": {
+        "4": "x1"
+       }
+      },
+      {
+       "at": [
+        -109.9,
+        -29.9
+       ],
+       "text": "x1 (pwm_dt)"
+      }
+     ]
+    },
+    "pwm_dt$rtl": {
+     "255/21": [
+      {
+       "box": [
+        0.0,
+        32.83,
+        0.8,
+        33.13
+       ],
+       "props": {
+        "2": "met3 clk",
+        "5": "left"
+       }
+      },
+      {
+       "box": [
+        0.0,
+        43.03,
+        0.8,
+        43.33
+       ],
+       "props": {
+        "2": "met3 duty[0]",
+        "5": "left"
+       }
+      },
+      {
+       "box": [
+        0.0,
+        40.99,
+        0.8,
+        41.29
+       ],
+       "props": {
+        "2": "met3 duty[1]",
+        "5": "left"
+       }
+      },
+      {
+       "box": [
+        0.0,
+        38.95,
+        0.8,
+        39.25
+       ],
+       "props": {
+        "2": "met3 duty[2]",
+        "5": "left"
+       }
+      },
+      {
+       "box": [
+        0.0,
+        36.91,
+        0.8,
+        37.21
+       ],
+       "props": {
+        "2": "met3 duty[3]",
+        "5": "left"
+       }
+      },
+      {
+       "box": [
+        49.2,
+        31.47,
+        50.0,
+        31.77
+       ],
+       "props": {
+        "2": "met3 hs_on",
+        "5": "right"
+       }
+      },
+      {
+       "box": [
+        49.2,
+        34.19,
+        50.0,
+        34.49
+       ],
+       "props": {
+        "2": "met3 ls_on",
+        "5": "right"
+       }
+      },
+      {
+       "box": [
+        0.0,
+        34.87,
+        0.8,
+        35.17
+       ],
+       "props": {
+        "2": "met3 rst_n",
+        "5": "left"
+       }
+      }
+     ]
+    }
+   },
+   "pdk": "sky130A",
+   "ports": [
+    "CLK",
+    "RST_N",
+    "DUTY[3]",
+    "DUTY[2]",
+    "DUTY[1]",
+    "DUTY[0]",
+    "SW",
+    "VIN",
+    "DVDD",
+    "PGND"
+   ],
+   "rooms": [
+    "x1"
+   ],
+   "source": {
+    "netlist_sha256": "9beffd3a2384b140ce887817785ab1c2378b86c3d1023a0255427fccbe0e4ca9",
+    "path": "buck_ctrl.sch",
+    "sha256": "5411cebc07a16f72fbb30222730d37dc3c13183a79f8bf577fb81a26be15afbb"
+   },
+   "top": "buck_ctrl"
+  }
+ },
+ "format": "sdl2"
+}

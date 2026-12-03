@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "design": "ota5t_cc",
+  "pdk": "sky130A",
+  "top": "ota5t_cc",
+  "blackboxes": [],
+  "date": "2026-12-02T02:59:55Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/ota5t_cc/sky130A/ota5t_cc.gds",
+      "size": 79480,
+      "sha256": "a70c804bd8de31866686421c605350c64b40ca2db9aa2a9f927d333d576bf233"
+    },
+    "schematic": {
+      "path": "designs/ota5t_cc/sky130A/ota5t_cc.spice",
+      "size": 476,
+      "sha256": "6f85e6aef2b7fc82374e67e7cc6c5bbd083f6bbf7f5b10e1bd34cee8b25104d8"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "ota5t_cc": "Match"
+      }
+    },
+    "netgen": {
+      "skipped": "the layout's dummy devices are dropped only by the KLayout deck"
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "09b35c3e4b7072bb90008aa9e6c2033fa1d12878",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

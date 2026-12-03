@@ -1,0 +1,159 @@
+"""METAL_MESH (GEN-1): strips, via arrays at the crossings, keep-outs, slots, floating pieces; DRC-clean in
+KLayout and Magic on sky130A and gf180mcuD, and one net.
+
+    python3 -m unittest tests.gen.test_metal_mesh
+"""
+
+import os
+import shutil
+import tempfile
+import unittest
+
+from tests.power._util import HAVE_KLAYOUT, HAVE_MAGIC
+
+needs_klayout = unittest.skipUnless(HAVE_KLAYOUT, "the klayout Python module is not installed")
+PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
+HAVE_GF = HAVE_MAGIC and os.path.isfile(os.path.join(PDK_ROOT, "gf180mcuD", "libs.tech", "klayout", "tech", "drc",
+                                                     "gf180mcu.drc"))
+
+
+def _L():
+    import klayout.db as db
+    return db.DPolygon([db.DPoint(0, 0), db.DPoint(40, 0), db.DPoint(40, 15), db.DPoint(18, 15),
+                        db.DPoint(18, 30), db.DPoint(0, 30)])
+
+
+@needs_klayout
+class TestGeometry(unittest.TestCase):
+    def test_strips_cuts_and_keepout(self):
+        import klayout.db as db
+        from klayout_tools.gen import metal_mesh as mm
+        keep = db.DBox(5, 5, 9, 9)
+        regs, rep = mm.mesh(_L(), keepouts=[keep], label="VSS")
+        outline = db.Region(_L().to_itype(0.001))
+        for m in ("met1", "met2"):
+            self.assertTrue((regs[m] - outline).is_empty())                   # inside the outline
+            gap = db.Region(keep.to_itype(0.001)).sized(140 - 1)              # met1/met2 space 0.14
+            self.assertTrue((regs[m] & gap).is_empty(), m)
+        # every cut sits in a crossing, with the 0.085 enclosure of both metals
+        cross = regs["met1"] & regs["met2"]
+        self.assertTrue((regs["via"].sized(85) - cross).is_empty())
+        self.assertGreater(rep["cuts"]["via"], 40)
+        self.assertEqual(rep["dropped"], {})
+        self.assertTrue(0.2 < rep["layers"]["met1"]["density"] < 0.3)
+
+    def test_slots_skip_level_and_floating(self):
+        import klayout.db as db
+        from klayout_tools.gen import metal_mesh as mm
+        regs, rep = mm.mesh(db.DBox(0, 0, 30, 30), [("met1", "h", 5.0, 8.0), ("met3", "v", 1.0, 3.0)],
+                            slot_above=2.9)
+        widths = {p.bbox().height() for p in regs["met1"].each()}
+        self.assertLessEqual(max(widths), 2900)                                # slotted: no wide metal
+        self.assertIn("met2", regs)                                            # pads between met1 and met3
+        self.assertTrue((regs["met2"] - (regs["met1"] & regs["met3"])).is_empty())
+        self.assertTrue(rep["cuts"]["via"] and rep["cuts"]["via2"])
+        # a keep-out across the whole width cuts the vertical strips' lower ends off: with no horizontal strip
+        # below it they would float, and are dropped
+        regs, rep = mm.mesh(db.DBox(0, 0, 20, 20), [("met1", "h", 1.0, 10.0), ("met2", "v", 1.0, 4.0)],
+                            keepouts=[db.DBox(-1, 2, 21, 4)])
+        self.assertEqual(rep["dropped"].get("met2", 0) + rep["dropped"].get("met1", 0) > 0, True)
+        self.assertTrue((regs["met2"] & db.Region(db.Box(0, 0, 20000, 2000))).is_empty())
+
+    def test_refusals(self):
+        import klayout.db as db
+        from klayout_tools.gen import metal_mesh as mm
+        for layers in ([("met1", "h", 0.1, 4.0)], [("met1", "h", 1.0, 1.1)], [("met9", "h", 1.0, 4.0)],
+                       [("met1", "x", 1.0, 4.0)], [("met1", "h", 1.0, 4.0), ("met1", "v", 1.0, 4.0)]):
+            with self.assertRaises(mm.MeshError):
+                mm.mesh(db.DBox(0, 0, 10, 10), layers)
+        with self.assertRaises(mm.MeshError):
+            mm.mesh(db.DBox(0, 0, 0.1, 0.1))
+        # 60 % of met1 is above sky130A's 60 % maximum
+        _, rep = mm.mesh(db.DBox(0, 0, 50, 50), [("met1", "h", 3.0, 4.0), ("met2", "v", 1.0, 4.0)])
+        self.assertFalse(rep["density_ok"])
+
+
+def _check(test, pdk, cases, work, pcell="METAL_MESH"):
+    import klayout.db as db
+    from klayout_tools import gen as klayout_gen
+    from klayout_tools.verify import signoff as verify
+    klayout_gen.register()
+    lib = "sky130_tools" if pdk == "sky130A" else "gf180mcu_tools"
+    for name, params in cases.items():
+        with test.subTest(pdk=pdk, case=name):
+            ly = db.Layout()
+            ly.dbu = 0.001
+            top = ly.create_cell(name)
+            c = ly.create_cell(pcell, lib, params)
+            test.assertNotIn("GEN_ERROR", " ".join(s.text.string for li in ly.layer_indexes()
+                                                   for s in c.each_shape(li) if s.is_text()))
+            top.insert(db.CellInstArray(c.cell_index(), db.Trans()))
+            gds = os.path.join(work, name + ".gds")
+            ly.write(gds)
+            w = os.path.join(work, name)
+            os.makedirs(w, exist_ok=True)
+            if pdk == "sky130A":
+                test.assertEqual(verify.klayout_drc(gds, name, w), {})
+            else:
+                from tests.gen.test_gf180 import _drc
+                kl, _ = _drc(ly, name, w)
+                test.assertEqual(kl, [])
+            test.assertEqual(verify.magic_drc(gds, name, w, pdk=pdk), {})
+            # one net: the mesh's metals and cuts are one connected piece
+            top.flatten(True)
+            l2n = db.LayoutToNetlist(db.RecursiveShapeIterator(ly, top, []))
+            from klayout_tools import pdk as pdk_rules
+            t = pdk_rules.get(pdk)
+            regs = {}
+            for metal, cut, _, _ in t.stack:
+                for n in (metal, cut):
+                    if n and n not in regs:
+                        regs[n] = l2n.make_layer(ly.layer(*t.layer(n)), n)
+            for metal, cut, _, _ in t.stack:
+                l2n.connect(regs[metal])
+            for k, (metal, cut, _, _) in enumerate(t.stack):
+                if cut:
+                    l2n.connect(regs[metal], regs[cut])
+                    l2n.connect(regs[cut], regs[t.stack[k + 1][0]])
+            l2n.extract_netlist()
+            circuit, = list(l2n.netlist().each_circuit())
+            nets = list(circuit.each_net())
+            test.assertEqual(len(nets), 1, [n.name for n in nets])
+
+
+@unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")
+class TestDrcSky130(unittest.TestCase):
+    def test_clean(self):
+        import klayout.db as db
+        work = tempfile.mkdtemp(prefix="mesh_")
+        try:
+            _check(self, "sky130A", {
+                "mm_m1_m2": {"shape": _L(), "label": "VSS"},
+                "mm_m3_m4_slots": {"shape": db.DBox(0, 0, 30, 25), "metal_a": "met3", "metal_b": "met4",
+                                   "width_a": 6.0, "pitch_a": 9.0, "width_b": 1.5, "pitch_b": 5.0,
+                                   "slot_above": 2.9, "label": "VDD"},
+                "mm_li_m2": {"shape": db.DBox(0, 0, 15, 15), "metal_a": "li", "dir_a": "v", "width_a": 0.5,
+                             "pitch_a": 2.0, "metal_b": "met2", "width_b": 0.5, "pitch_b": 2.0, "label": "G"},
+            }, work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+@unittest.skipUnless(HAVE_GF, "needs klayout, Magic and gf180mcuD")
+class TestDrcGf180(unittest.TestCase):
+    def test_clean(self):
+        import klayout.db as db
+        work = tempfile.mkdtemp(prefix="mesh_gf_")
+        try:
+            _check(self, "gf180mcuD", {
+                "mm_gf_m1_m2": {"shape": _L(), "width_a": 1.0, "pitch_a": 4.0, "width_b": 2.0, "pitch_b": 5.0,
+                                "label": "VSS"},
+                "mm_gf_m2_m4": {"shape": db.DBox(0, 0, 25, 25), "metal_a": "met2", "metal_b": "met4",
+                                "width_a": 2.0, "pitch_a": 5.0, "width_b": 2.0, "pitch_b": 5.0, "label": "VDD"},
+            }, work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

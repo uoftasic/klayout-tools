@@ -13,7 +13,7 @@ import unittest
 
 from tests.power._util import REPO
 
-from sdl import importer, netlist  # noqa: E402
+from klayout_tools.schematic import importer, netlist  # noqa: E402
 
 DESIGNS = os.path.join(REPO, "designs")
 PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
@@ -23,6 +23,7 @@ PDKS = [p for p in ("sky130A", "gf180mcuD") if os.path.isdir(os.path.join(PDK_RO
 EXPECT = {
     ("ota5t", "sky130A"): {"a0": (35, 41), "ugbw": (10e6, 20e6)},
     ("ota5t", "gf180mcuD"): {"a0": (40, 46), "ugbw": (7e6, 14e6)},
+    ("ota5t_cc", "sky130A"): {"a0": (35, 43), "ugbw": (10e6, 20e6)},
     ("ota_miller", "sky130A"): {"a0": (70, 78), "ugbw": (7e6, 10e6), "phase_margin": (60, 72)},
     ("bandgap", "sky130A"): {"vnom": (1.16, 1.22), "span": (0, 0.01),
                              "vsettled": (1.16, 1.22), "settled_span": (0, 0.001)},
@@ -53,14 +54,14 @@ class TestDesigns(unittest.TestCase):
     def test_schematics_up_to_date(self):
         b = _build()
         for design in b.DESIGNS:
-            for pdk in b.PDKS:
+            for pdk in b.pdks(design):
                 with open(os.path.join(DESIGNS, design, pdk, design + ".sch")) as f:
                     self.assertEqual(f.read(), b.schematic(design, pdk), "%s/%s: run designs/build.py" % (design, pdk))
 
     def test_sdl_maps_every_device(self):
         b = _build()
         for design in b.DESIGNS:
-            for pdk in b.PDKS:
+            for pdk in b.pdks(design):
                 c = netlist.read_file(os.path.join(DESIGNS, design, pdk, design + ".spice"))
                 c = c[design] if isinstance(c, dict) else c
                 inst, unmapped = importer.plan(c, pdk)

@@ -40,7 +40,7 @@ def shapes():
 class TestGeometry(unittest.TestCase):
     def test_ring_encloses_with_clearance(self):
         import klayout.db as db
-        from klayout_gen.guard_ring import ring
+        from klayout_tools.gen.guard_ring import ring
         box = db.DBox(0, 0, 10, 5)
         r = ring(box, 0.001, clearance=0.5)
         tap = r["tap"]
@@ -54,7 +54,7 @@ class TestGeometry(unittest.TestCase):
 
     def test_refusals(self):
         import klayout.db as db
-        from klayout_gen.guard_ring import RingError, ring
+        from klayout_tools.gen.guard_ring import RingError, ring
         with self.assertRaises(RingError):
             ring(db.DBox(0, 0, 5, 5), 0.001, width=0.2)
         with self.assertRaises(RingError):
@@ -64,19 +64,63 @@ class TestGeometry(unittest.TestCase):
 
     def test_pcell_error_marker(self):
         import klayout.db as db
-        import klayout_gen
+        from klayout_tools import gen as klayout_gen
         klayout_gen.register()
         ly = db.Layout()
-        c = ly.create_cell("GUARD_RING", "sky130_gen", {"width": 0.2})
+        c = ly.create_cell("GUARD_RING", "sky130_tools", {"width": 0.2})
         texts = [s.text_string for li in ly.layer_indexes() for s in c.shapes(li).each() if s.is_text()]
         self.assertTrue(any(t.startswith("GEN_ERROR") for t in texts), texts)
+
+    def test_outline_size_as_numbers(self):
+        """KLayout's PCell form has no field for the outline (a shape parameter): Inside width and height
+        stand in for it, in step both ways, as the Q dialog's coerce does it."""
+        import klayout.db as db
+        from klayout_tools import libraries
+        libraries.register(["sky130A"])
+        decl = db.Library.library_by_name(libraries.name_of("sky130A")).layout().pcell_declaration("GUARD_RING")
+        names = [p.name for p in decl.get_parameters()]
+        ly = db.Layout()
+
+        def coerce(**change):
+            values = dict(zip(names, coerce.state))
+            values.update(change)
+            coerce.state = decl.coerce_parameters(ly, [values[n] for n in names])
+            return dict(zip(names, coerce.state))
+        coerce.state = [p.default for p in decl.get_parameters()]
+        got = coerce()
+        self.assertEqual((got["inside_w"], got["inside_h"]), (10.0, 5.0))
+        got = coerce(inside_w=14.0)                                       # typed: resized about the centre
+        self.assertEqual(got["shape"], db.DBox(-2, 0, 12, 5))
+        got = coerce(shape=db.DBox(0, 0, 20, 8))                          # the outline dragged
+        self.assertEqual((got["inside_w"], got["inside_h"]), (20.0, 8.0))
+        got = coerce(clearance=0.5)                                       # another edit keeps the size
+        self.assertEqual(got["shape"], db.DBox(0, 0, 20, 8))
+        ell = db.DPolygon([db.DPoint(0, 0), db.DPoint(10, 0), db.DPoint(10, 4), db.DPoint(4, 4),
+                           db.DPoint(4, 8), db.DPoint(0, 8)])
+        got = coerce(shape=ell)
+        got = coerce(inside_w=30.0)                                       # not a box: shows its bbox only
+        self.assertEqual((got["shape"].bbox(), got["inside_w"]), (db.DBox(0, 0, 10, 8), 10.0))
+
+    def test_place_makes_a_pcell(self):
+        import klayout.db as db
+        from klayout_tools.gen import guard_ring
+        ly = db.Layout()
+        top = ly.create_cell("T")
+        inst, regs = guard_ring.place(ly, top, db.DBox(0, 0, 6, 3), label="", kind="ptap", pdk="sky130A")
+        self.assertTrue(inst.is_pcell())
+        self.assertEqual(inst.cell.basic_name(), "GUARD_RING")
+        self.assertEqual(inst.pcell_parameters_by_name()["inside_w"], 6.0)
+        whole = db.Box()
+        for region in regs.values():
+            whole += region.bbox()
+        self.assertEqual(inst.bbox(), whole)            # the same ring guard_ring.ring describes
 
 
 @needs_magic
 class TestDRC(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import klayout_gen
+        from klayout_tools import gen as klayout_gen
         klayout_gen.register()
         cls.work = tempfile.mkdtemp(prefix="gr_test_")
 
@@ -89,7 +133,7 @@ class TestDRC(unittest.TestCase):
         ly = db.Layout()
         ly.dbu = 0.001
         top = ly.create_cell(name)
-        c = ly.create_cell("GUARD_RING", "sky130_gen", params)
+        c = ly.create_cell("GUARD_RING", "sky130_tools", params)
         top.insert(db.CellInstArray(c.cell_index(), db.Trans()))
         if extra:
             extra(ly, top)
@@ -100,7 +144,7 @@ class TestDRC(unittest.TestCase):
         return gds, w
 
     def test_drc_clean(self):
-        from klayout_power_pcells import verify
+        from klayout_tools.verify import signoff as verify
         for name, params in shapes().items():
             with self.subTest(name):
                 gds, w = self._gds(name, params)
@@ -112,7 +156,7 @@ class TestDRC(unittest.TestCase):
         ring satisfies the latch-up rules) and the device's body is B."""
         import klayout.db as db
         import klayout_magic_pcells as kmp
-        from klayout_power_pcells import verify
+        from klayout_tools.verify import signoff as verify
         kmp.register()
 
         def nfet(ly, top):

@@ -12,7 +12,7 @@
 # Ctrl+Alt+G. None clash with ours (live verify Ctrl+Alt+D / Ctrl+Alt+L) or the
 # JKU suite (Ctrl+Shift+N/O/S/M).
 # Caveat: a freeze does not survive a save (GDS drops property keys over 65535,
-# OASIS reads them back as strings); see tests/sdl/test_props.py.
+# OASIS reads them back as strings); see tests/schematic/test_props.py.
 set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="${THIRD_PARTY:-$(dirname "$REPO")/third_party}"

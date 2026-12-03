@@ -13,11 +13,11 @@ sys.path[:0] = [str(REPO / "python"), str(KMP / "python")]
 import klayout.db as db
 
 import klayout_magic_pcells as kmp
-from klayout_gen import guard_ring
-import pdk_rules
-import route
-from sdl import importer
-from sdl.session import Session
+from klayout_tools.gen import guard_ring
+from klayout_tools import pdk as pdk_rules
+from klayout_tools import route
+from klayout_tools.schematic import importer
+from klayout_tools.schematic.session import Session
 
 SOURCE = HERE / "sky130A"
 PLACEMENT = {

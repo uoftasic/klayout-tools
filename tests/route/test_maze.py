@@ -9,7 +9,7 @@ import unittest
 
 from tests.power._util import needs_klayout
 
-import pdk_rules  # noqa: E402
+from klayout_tools import pdk as pdk_rules  # noqa: E402
 
 T = pdk_rules.get("sky130A")
 
@@ -28,7 +28,7 @@ def _box(ly, cell, layer, *xy):
 
 def _term(layer, x, y):
     import klayout.db as db
-    from sdl.terminals import Terminal
+    from klayout_tools.schematic.terminals import Terminal
     p = db.DPoint(x, y)
     return Terminal("t", "T", layer, p, db.DBox(p, p))
 
@@ -39,7 +39,7 @@ def _space(region, s):
 
 
 def _branch_keys(layout, cell):
-    from route.branches import ownership
+    from klayout_tools.route.branches import ownership
 
     return sorted({tag[0] for li in layout.layer_indexes() for shape in cell.shapes(li).each()
                    if (tag := ownership(shape)) is not None})
@@ -47,8 +47,26 @@ def _branch_keys(layout, cell):
 
 @needs_klayout
 class TestMaze(unittest.TestCase):
+    def test_area_growth_avoids_foreign_via(self):
+        import klayout.db as db
+        from klayout_tools import route
+
+        ly, top = _cell()
+        table = pdk_rules.get("gf180mcuD")
+        metal = top.shapes(ly.layer(*table.layer("metal1")))
+        pad = db.DBox(0, 0, 0.23, 0.23)
+        metal.insert(pad)
+        for box in (db.DBox(-1, -1, -0.23, 0.23), db.DBox(0.46, -1, 1, 0.23),
+                    db.DBox(-0.23, -1, 0.46, -0.23)):
+            metal.insert(box)
+        fixed, left = route.fix_min_area(route.Router(ly, top, table), insert=False)
+        self.assertEqual(len(fixed), 1)
+        self.assertFalse(left)
+        top.shapes(ly.layer(*table.layer("via1"))).insert(db.DBox(-0.015, 0.4, 0.245, 0.66))
+        self.assertEqual(route.fix_min_area(route.Router(ly, top, table)), ([], [("metal1", pad)]))
+
     def test_straight(self):
-        import route
+        from klayout_tools import route
         ly, top = _cell()
         _box(ly, top, "met1", 0, 0, 0.5, 0.5)
         _box(ly, top, "met1", 4, 0, 4.5, 0.5)
@@ -60,7 +78,7 @@ class TestMaze(unittest.TestCase):
     def test_around_obstacle(self):
         """A wall of another net between the two pieces: the route goes round it, and keeps the spacing."""
         import klayout.db as db
-        import route
+        from klayout_tools import route
         ly, top = _cell()
         _box(ly, top, "met1", 0, 0, 0.5, 0.5)
         _box(ly, top, "met1", 4, 0, 4.5, 0.5)
@@ -84,7 +102,7 @@ class TestMaze(unittest.TestCase):
 
     def test_layer_change(self):
         """From met1 to a met3 piece: one via1 and one via2, each with its pads."""
-        import route
+        from klayout_tools import route
         ly, top = _cell()
         _box(ly, top, "met1", 0, 0, 0.5, 0.5)
         _box(ly, top, "met3", 0, 3, 3, 3.6)
@@ -99,8 +117,8 @@ class TestMaze(unittest.TestCase):
         from pathlib import Path
 
         import klayout.db as db
-        import route
-        from route.branches import removable_shapes
+        from klayout_tools import route
+        from klayout_tools.route.branches import removable_shapes
 
         ly, top = _cell()
         _box(ly, top, "met1", 0, 0, 0.5, 0.5)
@@ -129,8 +147,8 @@ class TestMaze(unittest.TestCase):
 
     def test_unroute_leaf_preserves_shared_trunk(self):
         import klayout.db as db
-        import route
-        from route.branches import UnrouteError, removable_shapes
+        from klayout_tools import route
+        from klayout_tools.route.branches import UnrouteError, removable_shapes
 
         ly, top = _cell()
         for x, y in ((0, 0), (4, 0), (2, 3)):
@@ -154,8 +172,8 @@ class TestMaze(unittest.TestCase):
 
     def test_unroute_branches_sharing_a_device_pad(self):
         import klayout.db as db
-        import route
-        from route.branches import removable_shapes
+        from klayout_tools import route
+        from klayout_tools.route.branches import removable_shapes
 
         ly, top = _cell()
         pad = ly.create_cell("pad")
@@ -168,7 +186,7 @@ class TestMaze(unittest.TestCase):
     def test_lands_inside(self):
         """On a strip wider than the wire, the wire ends inside it: no neck where they meet."""
         import klayout.db as db
-        import route
+        from klayout_tools import route
         ly, top = _cell()
         _box(ly, top, "met1", 0, 0, 0.23, 1.0)              # a Magic S/D strip
         _box(ly, top, "met1", 3, 0.4, 3.5, 0.9)
@@ -179,7 +197,7 @@ class TestMaze(unittest.TestCase):
         self.assertEqual(r.violations, [])
 
     def test_already_connected(self):
-        import route
+        from klayout_tools import route
         ly, top = _cell()
         _box(ly, top, "met1", 0, 0, 3, 0.5)
         with self.assertRaises(route.NoRoute):
@@ -187,7 +205,7 @@ class TestMaze(unittest.TestCase):
 
     def test_no_path(self):
         """A piece walled in on every routing layer can't be reached."""
-        import route
+        from klayout_tools import route
         ly, top = _cell()
         _box(ly, top, "met1", 0, 0, 0.5, 0.5)
         _box(ly, top, "met1", 4, 0, 4.5, 0.5)
@@ -198,7 +216,7 @@ class TestMaze(unittest.TestCase):
             route.Router(ly, top, T, margin=1.0).route(_term("met1", 0.25, 0.25), _term("met1", 4.25, 0.25))
 
     def test_blocked_pad_uses_other_landing_on_same_piece(self):
-        import route
+        from klayout_tools import route
         ly, top = _cell()
         _box(ly, top, "met1", 0, 0, 0.5, 0.5)
         # Two pads tied on met4, above the router's layer range.
@@ -218,7 +236,7 @@ class TestMaze(unittest.TestCase):
 
     def test_route_to_nearest(self):
         """route_to: to the nearest of several pieces of the net."""
-        import route
+        from klayout_tools import route
         ly, top = _cell()
         _box(ly, top, "met1", 0, 0, 0.5, 0.5)
         _box(ly, top, "met1", 2, 0, 2.5, 0.5)
@@ -226,6 +244,75 @@ class TestMaze(unittest.TestCase):
         r = route.Router(ly, top, T).route_to(_term("met1", 0.25, 0.25),
                                               [_term("met1", 2.25, 0.25), _term("met1", 9.25, 0.25)], "A")
         self.assertLess(r.shapes["met1"].bbox().right, 2600)
+
+    def test_window_size_cap_rejects_huge_span(self):
+        """Oversized spans fail fast with NoRoute instead of allocating a multi-GB grid."""
+        from klayout_tools import route
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.5, 0.5)
+        _box(ly, top, "met1", 250, 250, 250.5, 250.5)
+        rt = route.Router(ly, top, T)
+        a, b = _term("met1", 0.25, 0.25), _term("met1", 250.25, 250.25)
+        for max_cells in (route.maze.MAX_CELLS, None):
+            with self.subTest(max_cells=max_cells):
+                with self.assertRaisesRegex(route.NoRoute, "window too large"):
+                    rt.route(a, b, "A", max_cells=max_cells)
+
+    def test_search_limit_bounds_blocked_route(self):
+        """Blocked routes stop at the shared A* expansion budget instead of escalating windows."""
+        from klayout_tools import route
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.5, 0.5)
+        _box(ly, top, "met1", 30, 30, 30.5, 30.5)
+        for name in ("li", "met1", "met2", "met3"):
+            for xy in ((29, 29, 31.5, 29.4), (29, 31.1, 31.5, 31.5),
+                       (29, 29, 29.4, 31.5), (31.1, 29, 31.5, 31.5)):
+                _box(ly, top, name, *xy)
+        rt = route.Router(ly, top, T)
+        a, b = _term("met1", 0.25, 0.25), _term("met1", 30.25, 30.25)
+        calls = []
+        orig = rt._search
+
+        def counting(*args, **kw):
+            calls.append(kw.get("limit"))
+            return orig(*args, **kw)
+
+        rt._search = counting
+        with self.assertRaisesRegex(route.NoRoute, "search limit reached"):
+            rt.route(a, b, "A", limit=500)
+        # Shared budget is exhausted on the first window; k=3 and k=8 are never searched.
+        self.assertEqual(len(calls), 1)
+
+    def test_long_open_diagonal_routes_within_default_budget(self):
+        """The exact 3D layer-tour heuristic routes a 60x60 um open diagonal well within MAX_EXPAND."""
+        from klayout_tools import route
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.5, 0.5)
+        _box(ly, top, "met1", 60, 60, 60.5, 60.5)
+        r = route.Router(ly, top, T).route(_term("met1", 0.25, 0.25), _term("met1", 60.25, 60.25), "A")
+        self.assertEqual(r.violations, [])
+        self.assertGreater(r.length, 110.0)
+
+    def test_clean_neck_respects_neighbor_clearance(self):
+        """Neck-closing boxes in _clean never encroach on an adjacent net's spacing keep-out."""
+        import klayout.db as db
+        from klayout_tools import route
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.14, 1.0)
+        _box(ly, top, "met1", 0.28, 0, 0.80, 0.81)
+        rt = route.Router(ly, top, T)
+        own = [db.Region() for _ in rt.layers]
+        others = [db.Region() for _ in rt.layers]
+        z1 = next(z for z, layer in enumerate(rt.layers) if layer.name == "met1")
+        own[z1].insert(db.DBox(0, 0, 0.14, 1.0).to_itype(ly.dbu))
+        others[z1].insert(db.DBox(0.28, 0, 0.80, 0.81).to_itype(ly.dbu))
+        # Legal initial overhang (0.143 um from neighbor), whose unguarded neck patch drops to 0.135 um.
+        shapes = {"met1": db.Region(db.DBox(0.08, 0.94, 0.22, 1.08).to_itype(ly.dbu))}
+        s = int(round(T.width_space("met1")[1] / ly.dbu))
+        self.assertEqual(shapes["met1"].separation_check(others[z1], s, False, db.Metrics.Euclidian).count(), 0)
+        rt._clean(shapes, own, others)
+        self.assertTrue((shapes["met1"] & others[z1]).is_empty())
+        self.assertEqual(shapes["met1"].separation_check(others[z1], s, False, db.Metrics.Euclidian).count(), 0)
 
 
 if __name__ == "__main__":

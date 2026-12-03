@@ -21,14 +21,14 @@ needs_magic = unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A"
 @needs_klayout
 class TestPlan(unittest.TestCase):
     def test_spans(self):
-        from klayout_gen.via_stack import plan
+        from klayout_tools.gen.via_stack import plan
         w, h, arr = plan("li", "met5")
         self.assertEqual([a[0] for a in arr], ["mcon", "via", "via2", "via3", "via4"])
         self.assertGreaterEqual(w * h, 4.0 - 1e-9)                  # met5 area
         self.assertTrue(all(a[1] * a[2] >= 1 for a in arr))
 
     def test_current(self):
-        from klayout_gen.via_stack import StackError, plan
+        from klayout_tools.gen.via_stack import StackError, plan
         w, h, arr = plan("met1", "met3", current_ma=2.0, ma_per_cut=0.2)
         self.assertTrue(all(a[1] * a[2] >= 10 for a in arr))
         with self.assertRaisesRegex(StackError, "EM limit"):
@@ -37,7 +37,7 @@ class TestPlan(unittest.TestCase):
             plan("met1", "met2", 0.5, 0.5, current_ma=5.0, ma_per_cut=0.1)
 
     def test_refusals(self):
-        from klayout_gen.via_stack import StackError, plan
+        from klayout_tools.gen.via_stack import StackError, plan
         with self.assertRaises(StackError):
             plan("met2", "met1")
         with self.assertRaises(StackError):
@@ -53,8 +53,8 @@ class TestDRC(unittest.TestCase):
 
     def test_drc_clean(self):
         import klayout.db as db
-        import klayout_gen
-        from klayout_power_pcells import verify
+        from klayout_tools import gen as klayout_gen
+        from klayout_tools.verify import signoff as verify
         klayout_gen.register()
         work = tempfile.mkdtemp(prefix="vs_test_")
         try:
@@ -63,7 +63,7 @@ class TestDRC(unittest.TestCase):
                     ly = db.Layout()
                     ly.dbu = 0.001
                     top = ly.create_cell(name)
-                    c = ly.create_cell("VIA_STACK", "sky130_gen", params)
+                    c = ly.create_cell("VIA_STACK", "sky130_tools", params)
                     top.insert(db.CellInstArray(c.cell_index(), db.Trans()))
                     gds = os.path.join(work, name + ".gds")
                     ly.write(gds)

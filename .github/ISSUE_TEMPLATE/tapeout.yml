@@ -1,0 +1,65 @@
+name: Tapeout report
+description: You taped out a design that used klayout-tools; tell us how it went (before and after silicon)
+labels: [tapeout]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. These reports decide what gets fixed first. You can file one when you submit and add a comment
+        when silicon comes back.
+  - type: input
+    id: design
+    attributes:
+      label: Design
+      description: What it is, and a link if it is public.
+    validations:
+      required: true
+  - type: input
+    id: shuttle
+    attributes:
+      label: Shuttle or run, and date
+      placeholder: e.g. a 2027 sky130 open shuttle
+    validations:
+      required: true
+  - type: dropdown
+    id: pdk
+    attributes:
+      label: PDK
+      options: [sky130A, gf180mcuD, IHP SG13G2]
+    validations:
+      required: true
+  - type: checkboxes
+    id: used
+    attributes:
+      label: What you used
+      options:
+        - label: Schematic-driven layout
+        - label: Routing
+        - label: Live DRC or LVS
+        - label: RTL blocks
+        - label: PWR_FINGER or HW_FET
+        - label: CC_ARRAY, GUARD_RING or VIA_STACK
+        - label: Power analysis (ron, gate, sweep)
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked and what didn't
+      description: Where you had to fall back to drawing by hand or to another tool, and what took longest.
+    validations:
+      required: true
+  - type: textarea
+    id: precheck
+    attributes:
+      label: Precheck and signoff
+      description: Did the shuttle's precheck accept the GDS the first time? Anything flagged (for example unknown layers)?
+  - type: textarea
+    id: silicon
+    attributes:
+      label: Silicon results
+      description: Leave empty until chips come back.
+  - type: checkboxes
+    id: listing
+    attributes:
+      label: Listing
+      options:
+        - label: You may list this design in docs/reference/tapeouts.md

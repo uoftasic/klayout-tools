@@ -1,0 +1,22 @@
+name: Feature request
+description: Something the flow should do that it doesn't
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you are trying to do
+      description: The design task, and where the flow stops you today. A workaround you use now helps too.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you imagine it working. If it matches an item in docs/ROADMAP.md, give its ID (for example RTE-7).
+  - type: dropdown
+    id: pdk
+    attributes:
+      label: PDK
+      multiple: true
+      options: [sky130A, gf180mcuD, IHP SG13G2, not PDK-specific]

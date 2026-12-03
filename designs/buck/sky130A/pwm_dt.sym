@@ -1,0 +1,23 @@
+v {xschem version=3.4.8RC file_version=1.2
+}
+G {}
+K {type=primitive
+spice_primitive=true
+format="@name @@clk @@rst_n @@duty[3:0] @@hs_on @@ls_on @@VPWR @@VGND pwm_dt verilog=@verilog_file rtl_ports=@rtl_ports"
+template="name=x1 verilog_file=pwm_dt.v rtl_ports=clk,rst_n,duty[3:0],hs_on,ls_on,VPWR,VGND"
+}
+V {}
+S {}
+E {}
+L 4 -40 -40 40 -40 {}
+L 4 -40 40 40 40 {}
+L 4 -40 -40 -40 40 {}
+L 4 40 -40 40 40 {}
+T {@symname} -35 8 0 0 0.2 0.2 {}
+B 5 -42.5 -22.5 -37.5 -17.5 {name=clk dir=in}
+B 5 -42.5 -2.5 -37.5 2.5 {name=rst_n dir=in}
+B 5 -42.5 17.5 -37.5 22.5 {name=duty[3:0] dir=in}
+B 5 37.5 -12.5 42.5 -7.5 {name=hs_on dir=out}
+B 5 37.5 7.5 42.5 12.5 {name=ls_on dir=out}
+B 5 -22.5 37.5 -17.5 42.5 {name=VPWR dir=inout}
+B 5 17.5 37.5 22.5 42.5 {name=VGND dir=inout}

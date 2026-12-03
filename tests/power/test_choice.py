@@ -1,0 +1,55 @@
+"""Power device choice (roadmap SCH-2, the part REF-1 needs): override entries for PWR_FINGER and HW_FET, and
+the waffle sized to a W.
+
+    python3 -m unittest tests.power.test_choice
+"""
+
+import unittest
+
+from tests.power._util import HAVE_KLAYOUT
+
+
+@unittest.skipUnless(HAVE_KLAYOUT, "the klayout Python module is not installed")
+class TestChoice(unittest.TestCase):
+    def setUp(self):
+        from klayout_tools.power import choice
+        self.choice = choice
+
+    def test_finger(self):
+        e = self.choice.override("finger", "pfet_01v8")
+        self.assertEqual((e["cell"], e["params"]["W"], e["fixed"]["body_to_source"]), ("PWR_FINGER", "W * m", True))
+        self.assertFalse(self.choice.override("finger", "nfet_01v8", body_on_source=False)["fixed"]["body_to_source"])
+
+    def test_refusals(self):
+        C = self.choice
+        with self.assertRaisesRegex(C.ChoiceError, "cannot be drawn as a finger"):
+            C.override("finger", "pfet_g5v0d16v0")
+        with self.assertRaisesRegex(C.ChoiceError, "body"):
+            C.override("waffle", "nfet_01v8", W=100, body_on_source=False)
+        with self.assertRaisesRegex(C.ChoiceError, "needs the device's W"):
+            C.override("waffle", "nfet_01v8")
+        with self.assertRaisesRegex(C.ChoiceError, "kind"):
+            C.override("strip", "nfet_01v8")
+
+    def test_gate_count(self):
+        from klayout_tools.power.waffle import WaffleParams, build
+        for nx, ny in ((3, 3), (3, 5), (4, 2)):
+            self.assertEqual(build(WaffleParams(nx=nx, ny=ny)).report["n_gates"], self.choice.gates(nx, ny))
+
+    def test_waffle_sized_to_W(self):
+        size = self.choice.size_waffle(141.0)                 # a 5 x 5 draws 141.2 um
+        self.assertEqual((size["nx"], size["ny"]), (5, 5))
+        self.assertLess(abs(size["error"]), 0.01, size)
+        e = self.choice.override("waffle", "nfet_01v8", W=141.0, size=(5, 5))
+        self.assertEqual((e["cell"], e["fixed"]["nx"], e["fixed"]["ny"]), ("HW_FET", 5, 5))
+        self.assertEqual(e["terminals"], ["D", "G", "S", "S"])          # the bulk is the source
+        self.assertAlmostEqual(e["choice"]["W"], size["W"])
+        # the steps are coarse on a small waffle: 150 um is 6% from the nearest
+        with self.assertRaisesRegex(self.choice.ChoiceError, "closest waffle"):
+            self.choice.size_waffle(150.0)
+        with self.assertRaisesRegex(self.choice.ChoiceError, "from 300"):
+            self.choice.override("waffle", "nfet_01v8", W=300.0, size=(5, 5))
+
+
+if __name__ == "__main__":
+    unittest.main()

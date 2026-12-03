@@ -1,6 +1,6 @@
 #!/bin/bash
 # Open the CC_ARRAY form in KLayout's GUI under Xvfb, switch the Unit cell
-# dropdown and take screenshots (docs/centroid.md). Same set-up as
+# dropdown and take screenshots (docs/guide/centroid.md). Same set-up as
 # power_shots.sh: this repository linked into ~/.klayout/salt.
 #
 #   tools/screenshots/cc_shots.sh            # writes docs/img/cc-*.png

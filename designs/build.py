@@ -68,6 +68,22 @@ DESIGNS = {
             ("M5", "n", {"D": "TAIL", "G": "VBIAS", "S": "VSS", "B": "VSS"}, 4.0, 2.0, 2),   # L 1 with 2 um fingers hits a sky130 bin with Dsub < 0
         ],
     },
+    # The 5T OTA laid out with matched arrays (roadmap MAT): the input pair and the mirror each one common-centroid
+    # CC_ARRAY. The mirror is W 4 (not 2) so its unit fingers fit the array's routing tracks; arrays are routed on
+    # sky130A only.
+    "ota5t_cc": {
+        "title": "5T OTA with common-centroid input pair and mirror",
+        "pdks": ["sky130A"],
+        "ports": {"VINP": "in", "VINN": "in", "VBIAS": "in", "VOUT": "out", "VDD": "inout", "VSS": "inout"},
+        "supply": {"n": "VSS", "p": "VDD"},
+        "devices": [
+            ("M1", "n", {"D": "N1", "G": "VINP", "S": "TAIL", "B": "VSS"}, 4.0, 0.5, 2),
+            ("M2", "n", {"D": "VOUT", "G": "VINN", "S": "TAIL", "B": "VSS"}, 4.0, 0.5, 2),
+            ("M3", "p", {"D": "N1", "G": "N1", "S": "VDD", "B": "VDD"}, 4.0, 1.0, 2),
+            ("M4", "p", {"D": "VOUT", "G": "N1", "S": "VDD", "B": "VDD"}, 4.0, 1.0, 2),
+            ("M5", "n", {"D": "TAIL", "G": "VBIAS", "S": "VSS", "B": "VSS"}, 4.0, 2.0, 2),
+        ],
+    },
     # The 5T OTA as error amplifier driving a large pMOS pass device, feedback through a poly divider of three
     # equal units (one on top, two below): VOUT = 1.5 x VREF.
     "ldo": {
@@ -159,6 +175,11 @@ def write(design, pdk, netlist=False):
     return sch
 
 
+def pdks(design):
+    """The PDKs a design is drawn for (every one unless it names them)."""
+    return DESIGNS[design].get("pdks", list(PDKS))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--netlist", action="store_true")
@@ -166,7 +187,7 @@ def main(argv=None):
     ap.add_argument("--pdk", action="append")
     a = ap.parse_args(argv)
     for design in a.design or DESIGNS:
-        for pdk in a.pdk or PDKS:
+        for pdk in a.pdk or pdks(design):
             print(write(design, pdk, a.netlist))
     return 0
 

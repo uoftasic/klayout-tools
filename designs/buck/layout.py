@@ -2,7 +2,8 @@
 switches and their tapered drivers, on the 5T OTA's routing scheme
 (designs/ota5t/layout.py).
 
-    python3 designs/buck/layout.py [out.gds]       # default: designs/buck/sky130A/buck.gds
+    python3 designs/buck/layout.py [out.gds]            # default: designs/buck/sky130A/buck.gds
+    python3 designs/buck/layout.py --waffle [out.gds]   # the HW_FET low side: designs/buck/sky130A/buck_hw.gds
 
 Devices come from the schematic through ``sdl.importer``, with two overrides:
 the switches, W 100 / nf 20 pfets (m 20) and nfets (m 10) in the schematic so
@@ -30,13 +31,14 @@ sys.path.insert(0, os.path.join(REPO, "designs", "ota5t"))
 import klayout.db as db  # noqa: E402
 
 import layout as ota  # noqa: E402  (designs/ota5t/layout.py: the routing scheme)
-from sdl import importer, terminals  # noqa: E402
+from klayout_tools.core import sidecar  # noqa: E402
+from klayout_tools.schematic import importer, terminals  # noqa: E402
 
 PORTS = ("HSON", "LSON", "SW", "VIN", "PGND")
 
 
 def _switch(device):
-    return {"library": "sky130_power", "cell": "PWR_FINGER", "kind": "labels", "terminals": ["D", "G", "S", "B"],
+    return {"library": "sky130_tools", "cell": "PWR_FINGER", "kind": "labels", "terminals": ["D", "G", "S", "B"],
             "params": {"W": "W * m", "w_finger": "W / nf", "L": "L"},
             "fixed": {"device": device, "bus_metals": "met2,met3", "body_to_source": True}}
 
@@ -75,7 +77,7 @@ class BuckLayout(ota.Layout):
         self.P = dict(self.P, track=dict(self.P["track"]))      # place() adds to the tracks
 
     def build(self, netlist, overrides=OVERRIDES):
-        from klayout_power_pcells import pcell
+        from klayout_tools.power import pcell
         if pcell.register() is None:
             raise RuntimeError("the sky130_power library is not available")
         super().build(netlist, overrides)
@@ -134,14 +136,87 @@ class BuckLayout(ota.Layout):
                                                                               c.y + 0.14))
 
 
+WAFFLE_SIZE = (12, 13)          # 999.35 um of gate for the low side's 1000 (power.choice.size_waffle)
+WAFFLE_W = 999.35               # what buck_hw.spice gives XMNL: the W the waffle draws
+
+
+def waffle_overrides():
+    from klayout_tools.power import choice
+    return {"XMPH": _switch("pfet_01v8"),
+            "XMNL": choice.override("waffle", "nfet_01v8", W=WAFFLE_W, size=WAFFLE_SIZE)}
+
+
+class BuckWaffleLayout(BuckLayout):
+    """The HW_FET variant (roadmap REF-1): the low side is one 12 x 13 waffle instead of a PWR_FINGER.
+
+    The waffle's buses are on met3 and met4, D along its bottom and left, S along its top and right. Mirrored in
+    y, its D bus faces the high side's drain bus and its S bus is at the bottom: SW joins the two drain buses on
+    met3 (the waffle's D bus and the finger's met3 bus), PGND's met3 track runs into the waffle's S bus. The
+    waffle stands ``ls_drop`` below the high side, so the NGL track (met3, to the waffle's gate pin on its left
+    edge) passes above its D bus; the SW join starts right of the gate landing."""
+
+    def __init__(self, pdk):
+        super().__init__(pdk)
+        self.P["ls_drop"] = 5.0
+
+    def build(self, netlist, overrides=None):
+        return super().build(netlist, overrides or waffle_overrides())
+
+    def place(self, insts):
+        P = self.P
+        half = P["sw_gap"] / 2
+        self._put(insts["XMPH"], 0.0, half, top=False)
+        self._put(insts["XMNL"], 0.0, -P["ls_drop"], mirror=True)
+        ls = self._labels("XMNL", insts["XMNL"])
+        hs = self._labels("XMPH", insts["XMPH"])
+        # the waffle's S terminal box is its whole L-shaped bus: the track runs at the label, on the bottom bus
+        P["track"].update(VIN=hs["S"].box.center().y, PGND=ls["S"].at.y)
+        self.track_xs = {"VIN": [hs["S"].box.left + 0.5], "PGND": [ls["S"].at.x]}
+        widths = [max(insts[p].dbbox().width(), insts[n].dbbox().width()) for p, n in P["columns"]]
+        x = P["drivers_right"] - sum(widths) - P["col_gap"] * (len(widths) - 1)
+        for (p, n), w in zip(P["columns"], widths):
+            self._put(insts[p], x, P["row_top"])
+            self._put(insts[n], x, -P["row_top"], top=False)
+            x += w + P["col_gap"]
+
+    def _bus(self, name, metal, top_edge, depth):
+        """The device's ``metal`` along its top (else bottom) edge, ``depth`` deep, in top coordinates."""
+        inst = self.insts[name]
+        b = inst.dbbox()
+        band = db.DBox(b.left, b.top - depth, b.right, b.top) if top_edge else \
+            db.DBox(b.left, b.bottom, b.right, b.bottom + depth)
+        cell = self.ly.cell(inst.cell_index)
+        li = self.ly.layer(*self.T.layer(metal))
+        r = db.Region(cell.begin_shapes_rec(li)).transformed(inst.cplx_trans) & db.Region(band.to_itype(self.ly.dbu))
+        return r.bbox().to_dtype(self.ly.dbu)
+
+    def route(self):
+        ota.Layout.route(self)
+        metal = self.P["layers"]["m3"]
+        hs = self._bus("XMPH", metal, False, 3.0)           # the finger's drain bus, at its bottom
+        ls = self._bus("XMNL", metal, True, 3.0)            # the waffle's D bus, at its top (mirrored)
+        gate_x = max(x for n, x, *_ in self.lands if n == "NGL")
+        left = max(hs.left, ls.left, gate_x + 3.0)
+        join = db.DBox(left, ls.top - 1.0, min(hs.right, ls.right), hs.bottom + 0.5)
+        self.top.shapes(self.L["m3"]).insert(join)
+        c = join.center()
+        self.top.shapes(self.ly.layer(*self.T.label[metal])).insert(db.DText("SW", c.x, c.y))
+        if self.T.pin[metal] != self.T.label[metal]:
+            self.top.shapes(self.ly.layer(*self.T.pin[metal])).insert(db.DBox(c.x - 0.14, c.y - 0.14, c.x + 0.14,
+                                                                              c.y + 0.14))
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     pdk = "sky130A"
-    out = argv[0] if argv else os.path.join(HERE, pdk, "buck.gds")
+    waffle = "--waffle" in argv
+    argv = [a for a in argv if a != "--waffle"]
+    out = argv[0] if argv else os.path.join(HERE, pdk, "buck_hw.gds" if waffle else "buck.gds")
     os.environ.setdefault("KMP_PDKS", pdk)
-    lay = BuckLayout(pdk).build(os.path.join(HERE, pdk, "buck.spice"))
+    netlist = os.path.join(HERE, pdk, "buck_hw.spice" if waffle else "buck.spice")
+    lay = (BuckWaffleLayout if waffle else BuckLayout)(pdk).build(netlist)
     lay.ly.write(out)
-    importer.write_sidecar(lay.sidecar, importer.sidecar_path(out))
+    importer.write_sidecar(lay.sidecar, sidecar.path(out))
     print(out)
     return 0
 

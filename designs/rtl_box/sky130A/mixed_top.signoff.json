@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "design": "rtl_box",
+  "pdk": "sky130A",
+  "top": "mixed_top",
+  "blackboxes": [
+    "thermometer"
+  ],
+  "date": "2026-12-02T03:01:06Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/rtl_box/sky130A/mixed_top.gds",
+      "size": 311030,
+      "sha256": "cff368203a9e67796e63ee6999911d3707d6a1e461569452899ced682da66bad"
+    },
+    "schematic": {
+      "path": "designs/rtl_box/sky130A/mixed_top_lvs.spice",
+      "size": 931,
+      "sha256": "8fe6380c145f43f6616e68efe83c697ecdee60542c9a56499afc1c821f767757"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "mixed_top": "Match",
+        "thermometer": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.12.0",
+    "git": "09b35c3e4b7072bb90008aa9e6c2033fa1d12878-dirty",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+  },
+  "passed": true
+}

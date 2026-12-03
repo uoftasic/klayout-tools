@@ -29,7 +29,8 @@ class TestFinger(unittest.TestCase):
         shutil.rmtree(cls.work, ignore_errors=True)
 
     def test_drc_clean(self):
-        from klayout_power_pcells import finger, verify
+        from klayout_tools.power import finger
+        from klayout_tools.verify import signoff as verify
         for name, kw in (("f40", {"W": 40}), ("f40m3", {"W": 40, "bus_metals": ("met2", "met3"), "bus_w": 3.0}),
                          ("p20", {"device": "pfet_01v8", "W": 20, "w_finger": 4.0, "l": 0.35})):
             with self.subTest(name):
@@ -42,7 +43,8 @@ class TestFinger(unittest.TestCase):
                 self.assertEqual(verify.magic_drc(gds, "FINGER", w), {})
 
     def test_lvs(self):
-        from klayout_power_pcells import finger, verify
+        from klayout_tools.power import finger
+        from klayout_tools.verify import signoff as verify
         for name, kw in (("n18", {"W": 40}), ("n5v", {"device": "nfet_g5v0d10v5", "W": 30, "l": 0.5}),
                          ("p18m3", {"device": "pfet_01v8", "W": 60, "w_finger": 6.0, "bus_metals": ("met2", "met3")})):
             with self.subTest(name):
@@ -63,7 +65,7 @@ class TestFinger(unittest.TestCase):
                 self.assertTrue(ok, info["circuits"])
 
     def _verify(self, f, name, W, device="nfet_01v8", l=0.15, klayout_lvs=True):
-        from klayout_power_pcells import verify
+        from klayout_tools.verify import signoff as verify
         gds = os.path.join(self.work, name + ".gds")
         f.layout.write(gds)
         w = os.path.join(self.work, name)
@@ -83,7 +85,7 @@ class TestFinger(unittest.TestCase):
 
     def test_tiles(self):
         """Three tiles of four fingers, rings overlapping on the shared runners: one device of W."""
-        from klayout_power_pcells import finger
+        from klayout_tools.power import finger
         f = finger.build("nfet_01v8", W=60, w_finger=5.0, tiles=3)
         self.assertEqual((f.tiles, f.nf), (3, 12))
         one = finger.build("nfet_01v8", W=60, w_finger=5.0, tiles=1)
@@ -94,8 +96,8 @@ class TestFinger(unittest.TestCase):
         """Tall fingers on a wide device: one cell leaves the middle ~20 um from a tap (LU.2: 15 um); automatic
         tiling splits it so every diffusion is within the limit, still one device of W. Short fingers stay one
         tile (the ring's top and bottom are near enough)."""
-        import pdk_rules
-        from klayout_power_pcells import finger
+        from klayout_tools import pdk as pdk_rules
+        from klayout_tools.power import finger
         limit = pdk_rules.get("sky130A").um("lu_max")
         one = finger.build("nfet_01v8", W=3200, w_finger=40.0, tiles=1)
         self.assertGreater(one.tap_um, limit)
@@ -109,7 +111,8 @@ class TestFinger(unittest.TestCase):
         self.assertLessEqual(short.tap_um, limit)
 
     def test_body_to_source(self):
-        from klayout_power_pcells import finger, verify
+        from klayout_tools.power import finger
+        from klayout_tools.verify import signoff as verify
         f = finger.build("pfet_01v8", W=40, bus_metals=("met2", "met3"), body_to_source=True)
         gds = os.path.join(self.work, "tie.gds")
         f.layout.write(gds)
@@ -123,24 +126,74 @@ class TestFinger(unittest.TestCase):
 
     def test_pcell(self):
         import klayout.db as db
-        from klayout_power_pcells import pcell
+        from klayout_tools.power import pcell
         self.assertIsNotNone(pcell.register())
         ly = db.Layout()
         ly.dbu = 0.001
-        good = ly.create_cell("PWR_FINGER", "sky130_power", {"device": "pfet_01v8", "W": 40.0, "w_finger": 5.0})
+        good = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "pfet_01v8", "W": 40.0, "w_finger": 5.0})
         texts = lambda c: [s.text.string for s in c.shapes(ly.layer(255, 0)).each() if s.is_text()]  # noqa: E731
         self.assertEqual(texts(good), [])
         self.assertGreater(good.dbbox().width(), 4.0)
-        tiled = ly.create_cell("PWR_FINGER", "sky130_power", {"device": "nfet_01v8", "W": 60.0, "tiles": 3})
+        tiled = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "nfet_01v8", "W": 60.0, "tiles": 3})
         self.assertEqual(texts(tiled), [])
-        many = ly.create_cell("PWR_FINGER", "sky130_power", {"device": "nfet_01v8", "W": 5000.0, "w_finger": 5.0,
+        many = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "nfet_01v8", "W": 5000.0, "w_finger": 5.0,
                                                               "tiles": 1})
         self.assertTrue(texts(many) and "per tile" in texts(many)[0], texts(many))
-        bad = ly.create_cell("PWR_FINGER", "sky130_power", {"device": "nfet_g5v0d16v0", "W": 40.0})
+        bad = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "nfet_g5v0d16v0", "W": 40.0})
         self.assertTrue(texts(bad) and "HW_FET" in texts(bad)[0], texts(bad))
 
+    def test_gate_rc(self):
+        """PWR-2: the gate model meshes the finger's poly, contacts and gate bar from its pad. C_gate is W L C_ox
+        (less the channel the 0.05 um mesh misses) and R_eq lands within 30 % of Magic's extresist, below it,
+        as on HW_FET (extresist puts each device's gate at one node)."""
+        import importlib.util
+        from klayout_tools.power import finger
+        from klayout_tools.power.analysis import gate
+        from tests.power._util import REPO
+        r = gate.finger_delay("nfet_01v8", W=40.0, w_finger=4.0)
+        self.assertAlmostEqual(r["C_gate_pF"], 40.0 * 0.15 * gate.COX_FF_UM2 * 1e-3, delta=0.12 * 40 * 0.15 * 8.4e-3)
+        self.assertLess(r["elmore_min_ps"], r["elmore_max_ps"])
+        f = finger.build("nfet_01v8", W=40.0, w_finger=4.0)
+        gds = os.path.join(self.work, "gate.gds")
+        f.layout.write(gds)
+        spec = importlib.util.spec_from_file_location("gate_resistance",
+                                                      os.path.join(REPO, "tools", "power", "gate_resistance.py"))
+        gr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gr)
+        out = os.path.join(self.work, "extresist")
+        os.makedirs(out, exist_ok=True)
+        magic = gr.analyse(gr.extract(gds, "FINGER", "G", "sky130A", out), "G")
+        self.assertEqual(magic["devices"], r["nf"])
+        self.assertLess(r["R_eq_ohm"], magic["r_elmore"])
+        self.assertGreater(r["R_eq_ohm"], 0.7 * magic["r_elmore"])
+
+    def test_ron_with_diffusion(self):
+        """PWR-1: with the source/drain diffusion and its contacts in the network (current entering at the gate
+        edges), a small finger FET's S and D resistance is within 25 % of Magic's extresist from the devices'
+        source/drain terminals to the pins (+12 % and +18 % on this one; see power-analysis.md for the spread
+        and the large-W gap); the metal-only figure plus the contact estimate is below it."""
+        import importlib.util
+        from klayout_tools.power import finger
+        from tests.power._util import REPO
+        f = finger.build("nfet_01v8", W=40.0, w_finger=4.0)
+        full = finger.ron_sd(f)
+        metal = finger.ron_metal(f)
+        gds = os.path.join(self.work, "ron_sd.gds")
+        f.layout.write(gds)
+        spec = importlib.util.spec_from_file_location("gate_resistance",
+                                                      os.path.join(REPO, "tools", "power", "gate_resistance.py"))
+        gr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gr)
+        for net in ("S", "D"):
+            out = os.path.join(self.work, "ex_" + net)
+            os.makedirs(out, exist_ok=True)
+            magic = gr.analyse(gr.extract(gds, "FINGER", net, "sky130A", out), net, "channel")["r_elmore"]
+            with self.subTest(net):
+                self.assertAlmostEqual(full["R_" + net], magic, delta=0.25 * magic)
+                self.assertLess(metal["R_" + net] + metal["R_contacts"] / 2, full["R_" + net])
+
     def test_ron(self):
-        from klayout_power_pcells import finger
+        from klayout_tools.power import finger
         f = finger.build("nfet_01v8", W=40)
         self.assertEqual(f.nf, 8)
         self.assertEqual((len(f.strips["S"]), len(f.strips["D"])), (4, 5))

@@ -22,8 +22,10 @@ import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO
 
-import pdk_rules  # noqa: E402
-from sdl import check, importer  # noqa: E402
+from klayout_tools.core import sidecar  # noqa: E402
+
+from klayout_tools import pdk as pdk_rules  # noqa: E402
+from klayout_tools.schematic import check, importer  # noqa: E402
 
 PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
 HAVE_GF = HAVE_MAGIC and os.path.isdir(os.path.join(PDK_ROOT, "gf180mcuD", "libs.tech", "magic"))
@@ -44,8 +46,8 @@ def route_from_placement(design, pdk, gds):
     (layout, cell, sidecar, [Route], failures)."""
     import klayout.db as db
 
-    import route
-    from sdl.terminals import Terminal
+    from klayout_tools import route
+    from klayout_tools.schematic.terminals import Terminal
     mod = _module(design)
     cls = next(v for k, v in vars(mod).items() if isinstance(v, type) and k.endswith("Layout") and k != "Layout"
                and v.__module__ == mod.__name__) if design != "ota5t" else mod.Layout
@@ -70,7 +72,7 @@ def route_from_placement(design, pdk, gds):
             failed.append((net, str(e)))
     route.label_ports(router, terms, lay.PORTS)
     lay.ly.write(gds)
-    importer.write_sidecar(lay.sidecar, importer.sidecar_path(gds))
+    importer.write_sidecar(lay.sidecar, sidecar.path(gds))
     return lay.ly, lay.top, lay.sidecar, done, failed
 
 
@@ -106,7 +108,7 @@ class _Routed:
         self.assertEqual(r.nets, self.NETS)
 
     def test_drc(self):
-        from klayout_power_pcells import verify
+        from klayout_tools.verify import signoff as verify
         if self.PDK == "sky130A":
             kl = verify.klayout_drc(self.gds, self.DESIGN, self.dir("drc"))
         else:
@@ -118,13 +120,13 @@ class _Routed:
         self.assertEqual(verify.magic_drc(self.gds, self.DESIGN, self.dir("mdrc"), pdk=self.PDK), {})
 
     def test_lvs_klayout(self):
-        from klayout_power_pcells import verify
+        from klayout_tools.verify import signoff as verify
         ok, info = verify.klayout_lvs(self.gds, self.DESIGN, self.spice, self.dir("lvs"), pdk=self.PDK)
         self.assertTrue(ok, info["circuits"])
 
     @unittest.skipUnless(HAVE_NETGEN, "needs netgen")
     def test_lvs_netgen(self):
-        from klayout_power_pcells import verify
+        from klayout_tools.verify import signoff as verify
         w = self.dir("mlvs")
         spice, _ = verify.extract(self.gds, self.DESIGN, w, pdk=self.PDK)
         out = os.path.join(w, "lvs.out")

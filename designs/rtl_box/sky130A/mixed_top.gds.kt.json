@@ -1,0 +1,411 @@
+{
+ "format": "sdl1",
+ "instances": {
+  "XMN": {
+   "cell": "sky130_fd_pr__nfet_01v8",
+   "kind": "mos",
+   "library": "sky130_magic",
+   "model": "sky130_fd_pr__nfet_01v8",
+   "params": {
+    "l": 0.3,
+    "nf": 1,
+    "w": 1.0
+   },
+   "terminals": {
+    "B": "VSS",
+    "D": "BIT0",
+    "G": "AIN",
+    "S": "VSS"
+   }
+  },
+  "XMP": {
+   "cell": "sky130_fd_pr__pfet_01v8",
+   "kind": "mos",
+   "library": "sky130_magic",
+   "model": "sky130_fd_pr__pfet_01v8",
+   "params": {
+    "l": 0.3,
+    "nf": 1,
+    "w": 2.0
+   },
+   "terminals": {
+    "B": "AVDD",
+    "D": "BIT0",
+    "G": "AIN",
+    "S": "AVDD"
+   }
+  },
+  "x1": {
+   "cell": "thermometer$rtl",
+   "kind": "block",
+   "library": "",
+   "model": "thermometer",
+   "params": {},
+   "rtl": {
+    "block": "mixed_top.blocks/thermometer.gds",
+    "directions": {
+     "clk": "INPUT",
+     "code[0]": "OUTPUT",
+     "code[1]": "OUTPUT",
+     "code[2]": "OUTPUT",
+     "code[3]": "OUTPUT",
+     "thermometer_in[0]": "INPUT",
+     "thermometer_in[10]": "INPUT",
+     "thermometer_in[11]": "INPUT",
+     "thermometer_in[12]": "INPUT",
+     "thermometer_in[13]": "INPUT",
+     "thermometer_in[14]": "INPUT",
+     "thermometer_in[1]": "INPUT",
+     "thermometer_in[2]": "INPUT",
+     "thermometer_in[3]": "INPUT",
+     "thermometer_in[4]": "INPUT",
+     "thermometer_in[5]": "INPUT",
+     "thermometer_in[6]": "INPUT",
+     "thermometer_in[7]": "INPUT",
+     "thermometer_in[8]": "INPUT",
+     "thermometer_in[9]": "INPUT"
+    },
+    "settings": {
+     "clock": "clk",
+     "extra": {
+      "CLOCK_WIRE_RC_LAYERS": [
+       "met4"
+      ],
+      "RT_MAX_LAYER": "met4"
+     },
+     "input_delay": 2,
+     "output_delay": 2,
+     "period": 20
+    },
+    "source": "thermometer.v"
+   },
+   "terminals": {
+    "VGND": "VSS",
+    "VPWR": "DVDD",
+    "clk": "CLK",
+    "code[0]": "OUT[0]",
+    "code[1]": "OUT[1]",
+    "code[2]": "OUT[2]",
+    "code[3]": "OUT[3]",
+    "thermometer_in[0]": "BIT0",
+    "thermometer_in[10]": "IN[10]",
+    "thermometer_in[11]": "IN[11]",
+    "thermometer_in[12]": "IN[12]",
+    "thermometer_in[13]": "IN[13]",
+    "thermometer_in[14]": "IN[14]",
+    "thermometer_in[1]": "IN[1]",
+    "thermometer_in[2]": "IN[2]",
+    "thermometer_in[3]": "IN[3]",
+    "thermometer_in[4]": "IN[4]",
+    "thermometer_in[5]": "IN[5]",
+    "thermometer_in[6]": "IN[6]",
+    "thermometer_in[7]": "IN[7]",
+    "thermometer_in[8]": "IN[8]",
+    "thermometer_in[9]": "IN[9]"
+   }
+  }
+ },
+ "overlay": {
+  "mixed_top": {
+   "255/20": [
+    {
+     "box": [
+      0.0,
+      0.0,
+      77.0,
+      75.0
+     ],
+     "props": {
+      "4": "x1"
+     }
+    },
+    {
+     "at": [
+      0.1,
+      0.1
+     ],
+     "text": "x1 (thermometer)"
+    }
+   ]
+  },
+  "thermometer$rtl": {
+   "255/21": [
+    {
+     "box": [
+      34.2,
+      74.515,
+      34.34,
+      75.0
+     ],
+     "props": {
+      "2": "met2 code[0]",
+      "5": "top"
+     }
+    },
+    {
+     "box": [
+      32.36,
+      74.515,
+      32.5,
+      75.0
+     ],
+     "props": {
+      "2": "met2 code[1]",
+      "5": "top"
+     }
+    },
+    {
+     "box": [
+      30.52,
+      74.515,
+      30.66,
+      75.0
+     ],
+     "props": {
+      "2": "met2 code[2]",
+      "5": "top"
+     }
+    },
+    {
+     "box": [
+      28.68,
+      74.515,
+      28.82,
+      75.0
+     ],
+     "props": {
+      "2": "met2 code[3]",
+      "5": "top"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      47.11,
+      0.8,
+      47.41
+     ],
+     "props": {
+      "2": "met3 clk",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      45.07,
+      0.8,
+      45.37
+     ],
+     "props": {
+      "2": "met3 thermometer_in[0]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      24.67,
+      0.8,
+      24.97
+     ],
+     "props": {
+      "2": "met3 thermometer_in[10]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      22.63,
+      0.8,
+      22.93
+     ],
+     "props": {
+      "2": "met3 thermometer_in[11]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      20.59,
+      0.8,
+      20.89
+     ],
+     "props": {
+      "2": "met3 thermometer_in[12]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      18.55,
+      0.8,
+      18.85
+     ],
+     "props": {
+      "2": "met3 thermometer_in[13]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      16.51,
+      0.8,
+      16.81
+     ],
+     "props": {
+      "2": "met3 thermometer_in[14]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      43.03,
+      0.8,
+      43.33
+     ],
+     "props": {
+      "2": "met3 thermometer_in[1]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      40.99,
+      0.8,
+      41.29
+     ],
+     "props": {
+      "2": "met3 thermometer_in[2]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      38.95,
+      0.8,
+      39.25
+     ],
+     "props": {
+      "2": "met3 thermometer_in[3]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      36.91,
+      0.8,
+      37.21
+     ],
+     "props": {
+      "2": "met3 thermometer_in[4]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      34.87,
+      0.8,
+      35.17
+     ],
+     "props": {
+      "2": "met3 thermometer_in[5]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      32.83,
+      0.8,
+      33.13
+     ],
+     "props": {
+      "2": "met3 thermometer_in[6]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      30.79,
+      0.8,
+      31.09
+     ],
+     "props": {
+      "2": "met3 thermometer_in[7]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      28.75,
+      0.8,
+      29.05
+     ],
+     "props": {
+      "2": "met3 thermometer_in[8]",
+      "5": "left"
+     }
+    },
+    {
+     "box": [
+      0.0,
+      26.71,
+      0.8,
+      27.01
+     ],
+     "props": {
+      "2": "met3 thermometer_in[9]",
+      "5": "left"
+     }
+    }
+   ]
+  }
+ },
+ "pdk": "sky130A",
+ "ports": [
+  "AIN",
+  "CLK",
+  "IN[14]",
+  "IN[13]",
+  "IN[12]",
+  "IN[11]",
+  "IN[10]",
+  "IN[9]",
+  "IN[8]",
+  "IN[7]",
+  "IN[6]",
+  "IN[5]",
+  "IN[4]",
+  "IN[3]",
+  "IN[2]",
+  "IN[1]",
+  "OUT[3]",
+  "OUT[2]",
+  "OUT[1]",
+  "OUT[0]",
+  "AVDD",
+  "DVDD",
+  "VSS"
+ ],
+ "rooms": [
+  "x1"
+ ],
+ "source": {
+  "netlist_sha256": "ed92133e898d6303b6cf0ed162fcc228b8af1508fb07871c2a7be1bf0499fee2",
+  "path": "mixed_top.sch",
+  "sha256": "56eb9fd35c34425ab45130ac28a6dcb18e5742201a259df05c5099185894e8b3"
+ },
+ "top": "mixed_top"
+}

@@ -1,0 +1,20 @@
+* 5T OTA with matched arrays, sky130A, tt: DC operating point and open-loop AC gain
+* ngspice -b tb_ota5t_cc.spice   (from this folder; needs $PDK_ROOT)
+.lib /foss/pdks/sky130A/libs.tech/ngspice/sky130.lib.spice tt
+.include ota5t_cc.spice
+.param vcm=0.9
+VDD VDD 0 1.8
+VSS VSS 0 0
+VB VBIAS 0 0.8
+VP VINP 0 DC {vcm} AC 0.5
+VN VINN 0 DC {vcm} AC -0.5
+X1 VINP VINN VBIAS VOUT VDD VSS ota5t_cc
+CL VOUT 0 1p
+.control
+op
+print v(vout) v(x1.n1) v(x1.tail) i(VDD)
+ac dec 20 1 1G
+meas ac a0 find vdb(vout) at=1
+meas ac ugbw when vdb(vout)=0
+.endc
+.end

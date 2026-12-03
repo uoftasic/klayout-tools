@@ -4,7 +4,7 @@
     python3 designs/ota5t/layout.py gf180mcuD
 
 Devices come from the schematic through ``sdl.importer`` (so the layout keeps
-its link: instance property + ota5t.gds.sdl.json), with Magic's guard ring and
+its link: instance property + ota5t.gds.kt.json), with Magic's guard ring and
 gate contacts on top, and are placed in three rows: the pMOS mirror (in one
 n-well), the input pair, the tail. Routing: every terminal lands on metal1 (a
 pad with via1), a metal2 stub runs vertically to its net's metal3 track, via2
@@ -35,8 +35,9 @@ sys.path[:0] = [os.path.join(REPO, "python"), os.path.join(KMP, "python")]
 
 import klayout.db as db  # noqa: E402
 
-import pdk_rules  # noqa: E402
-from sdl import importer, terminals  # noqa: E402
+from klayout_tools import pdk as pdk_rules  # noqa: E402
+from klayout_tools.core import sidecar  # noqa: E402
+from klayout_tools.schematic import importer, terminals  # noqa: E402
 
 PORTS = ("VINP", "VINN", "VBIAS", "VOUT", "VDD", "VSS")
 
@@ -117,14 +118,13 @@ class Layout:
         self.insts = importer.instances_by_name(self.top)
         self.rings = []
         if self.P.get("rings"):
-            from klayout_gen import guard_ring
+            from klayout_tools.gen import guard_ring
             for k, (kind, names, net) in enumerate(self.P["rings"]):
                 box = db.DBox()
                 for n in names:
                     box += self.insts[n].dbbox()
-                cell = self.ly.create_cell("ring_%d" % k)
-                regs = guard_ring.draw(self.ly, cell, box, label="", kind=kind, pdk=self.pdk, met1=True)
-                self.top.insert(db.CellInstArray(cell.cell_index(), db.Trans()))
+                # a GUARD_RING PCell, so the ring can be resized in KLayout (Q, or its outline's handles)
+                _, regs = guard_ring.place(self.ly, self.top, box, label="", kind=kind, pdk=self.pdk, met1=True)
                 outer = regs["tap"].bbox().to_dtype(self.ly.dbu)
                 self.rings.append((net, outer, guard_ring.min_width(guard_ring.PDKS[self.pdk])))
                 if kind == "ntap":
@@ -312,7 +312,7 @@ def main(argv=None):
     os.environ.setdefault("KMP_PDKS", pdk)
     lay = Layout(pdk).build(os.path.join(HERE, pdk, "ota5t.spice"))
     lay.ly.write(out)
-    importer.write_sidecar(lay.sidecar, importer.sidecar_path(out))
+    importer.write_sidecar(lay.sidecar, sidecar.path(out))
     print(out)
     return 0
 
