@@ -63,9 +63,12 @@ class DragPlugin(pya.Plugin):
         return _context(self.view, quiet=quiet)
 
     def _visible(self, layout):
+        """Layer indexes a pick may use: all but those the layer list shows as hidden (a layer created by a script
+        has no entry there until KLayout adds one, and still counts)."""
         cv = self.view.active_cellview()
-        return {li for node in self.view.each_layer()
-                if node.visible and node.source_cellview in (-1, cv.index()) and (li := node.layer_index()) >= 0}
+        hidden = {li for node in self.view.each_layer()
+                  if not node.visible and node.source_cellview in (-1, cv.index()) and (li := node.layer_index()) >= 0}
+        return set(layout.layer_indexes()) - hidden
 
     # -- drawing ----------------------------------------------------------------------------------------
     def _marker(self, shape, color, dither=0, style=0, width=1):

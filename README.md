@@ -6,7 +6,7 @@ are drawn by Magic's own generators, and adds the rest of the flow: schematic-dr
 by hand and by a router, live verification, power devices and power-aware analysis, matched structures,
 supporting generators, and a shared, probe-checked rule table.
 
-This repository holds the code, the reference designs and the plan ([docs/ROADMAP.md](docs/ROADMAP.md)).
+This repository holds the code, the reference designs and the plan ([docs/ROADMAP.md](docs/ROADMAP.md)); [CHANGELOG.md](CHANGELOG.md) says what each version added.
 
 ## In KLayout
 
@@ -156,6 +156,7 @@ klayout-magic-pcells and loads the few test helpers borrowed from it.
 
 | Where | What |
 |---|---|
+| [CHANGELOG.md](CHANGELOG.md) | What is available, what is still to come, and what each version added |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | The plan: status, decisions, milestones, every open item by workstream, investigations, backlog |
 | [docs/guide/](docs/guide/) | How to use what exists: schematic-driven layout, routing, live DRC, LVS, RTL blocks, power devices and analysis, CC_ARRAY, generators |
 | [docs/design/](docs/design/) | Designs for planned work, each tied to roadmap items |

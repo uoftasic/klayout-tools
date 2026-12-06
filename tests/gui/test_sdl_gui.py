@@ -44,7 +44,7 @@ class TestSdlGui(unittest.TestCase):
             self.assertNotIn("error", notes, notes.get("error"))
             route = ["Route tool", "Route all flight lines", "Route width...", "Routing order...", "Maze to destination", "Unroute branch", "Unroute connection",
                      "Unroute shorted nets", "Remove stubs", "Reconnect floating rings", "Make wiring editable",
-                     "Move with routing", "Label ports",
+                     "Move with routing", "Drag route segment", "Label ports",
                      "Grow small metal to minimum area"]
             folders = [
                 ["Schematic", ["Import schematic...", "Update from schematic (ECO)...", "Check connectivity",

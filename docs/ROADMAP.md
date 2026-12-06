@@ -42,7 +42,7 @@ the items below.
 
 ## Where things stand
 
-Package version 0.13.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
+Package version 0.13.1. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
 the pinned iic-osic-tools 2026.11 image.
 
 | Area | What exists | PDKs | Guide |
@@ -50,7 +50,7 @@ the pinned iic-osic-tools 2026.11 image.
 | Device libraries (dependency) | Magic-backed PCells for every device; Magic DRC, extraction and netgen LVS from a Magic menu | sky130A, gf180mcuD, IHP | [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells) 0.6.4 |
 | Shared rule table | `klayout_tools.pdk`: layers, rules, conductor stack, device bodies, gLayout export, probes against the KLayout decks (63/63, 35/35) and Magic | sky130A, gf180mcuD | [rule-table.md](reference/rule-table.md) |
 | Schematic-driven layout | `.sch` or netlist import, hierarchy flattened, rooms and repeated layout, laid-out blocks kept as cells, GDS-safe link, terminals from geometry, opens/shorts/flight lines (live), ECO; MOS, poly resistors, MIM/MOM caps, diodes, BJTs | sky130A, gf180mcuD | [schematic.md](guide/schematic.md) |
-| Routing | Hand wiring that follows the cursor, maze routing by flight line or to a locked destination, Route all, Label ports, Unroute branch, Move Routed | sky130A, gf180mcuD | [routing.md](guide/routing.md) |
+| Routing | Hand wiring that follows the cursor, maze routing by flight line or to a locked destination, Route all, Label ports, Unroute branch, Move Routed, Drag Segment | sky130A, gf180mcuD | [routing.md](guide/routing.md) |
 | Live DRC | Tier-0 width and spacing in-process (155 ms p95 on the OTA), persistent KLayout deck worker on edited areas | sky130A, gf180mcuD | [live-drc.md](guide/live-drc.md) |
 | Signoff | KLayout and Magic DRC; KLayout-deck and Magic/netgen LVS on every structure and reference design | sky130A, gf180mcuD | [lvs.md](guide/lvs.md) |
 | Parasitic extraction | kpex 2.5D (RC, C, CC) from the menu or Python, port-to-device resistance and per-net capacitance, matched-net comparison; checked against `ron` on PWR_FINGER and HW_FET | sky130A (kpex also has gf180mcuD, IHP) | [extraction.md](guide/extraction.md) |

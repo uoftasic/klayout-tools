@@ -1,9 +1,9 @@
-v {xschem version=3.4.4 file_version=1.2
-}
+v {xschem version=3.4.8RC file_version=1.3}
 G {}
 K {}
 V {}
 S {}
+F {}
 E {}
 C {miller_input.sym} 0 0 0 0 {name=xinput}
 C {lab_pin.sym} -50 -30 0 0 {name=lmiller_input_0 lab=VINP}
