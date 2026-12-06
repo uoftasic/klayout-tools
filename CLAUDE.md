@@ -49,10 +49,15 @@ what each tool does and `docs/ROADMAP.md` for what is planned.
 
 ## Commits
 
-- Subject starts with the item ID and says what now works, in plain words:
-  `RTL-7: Compare standard-cell library fit on the same room`. Roadmap-only commits start `Roadmap:`.
-- The body says what was done and how it was checked (e.g. "Clean in KLayout and Magic DRC, netgen LVS
-  matches"). Docs and prose: plain, concrete sentences; no marketing words.
+- **Work commits** (on a work branch): the subject starts with the item ID and says what now works, in plain
+  words: `RTL-7: Compare standard-cell library fit on the same room`. Roadmap-only commits start `Roadmap:`.
+  The body says what was done and how it was checked (e.g. "Clean in KLayout and Magic DRC, netgen LVS
+  matches"). Docs and prose: plain, concrete sentences; no marketing words. The `ship-item` skill covers this.
+- **Release commits** (the only commits on `main`): the work squashed into one commit,
+  `Version X.Y.Z: <what ships>`, the work commits' subjects as `- ` bullets in the body, and an annotated tag
+  `vX.Y.Z` ("Version X.Y.Z"). Minor version for a new user-visible feature or a new klayout-magic-pcells pin;
+  patch for fixes only. Each release adds a `CHANGELOG.md` entry. The version is written in several places
+  (`grain.xml`, both `__version__`, the roadmap, the bug form, the changelog); the `release` skill sets them and `.claude/skills/release/check_versions.py` checks they agree.
 
 ## Tests
 
