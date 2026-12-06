@@ -11,7 +11,7 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 | 4 | Not planned | — |
 | 5 | Not planned | — |
 | 6 | Planned, with the constraint file | RTE-7 |
-| 7 | Dragging route segments planned (RTE-10); routed moves done (RTE-3) | — |
+| 7 | Dragging route segments: phase A built (RTE-10), phases B and C planned; routed moves done (RTE-3) | — |
 | 8 | Update schematic from layout planned (SCH-8); stretch handles not planned | — |
 | 9 | Planned | SCH-4 |
 | VIA_WALL | Planned | GEN-2 |
@@ -35,7 +35,7 @@ units (relative part-time weeks for one person).
 | 4 | Moving a layout to another PDK | Layout migration | **Placement and re-routing: yes, for small blocks. Shape-by-shape migration: no** | 4 | Placement legaliser ([placement.md](placement.md)) |
 | 5 | Parasitics and operating points shown on the schematic | ADE parasitic estimation / back-annotation | **Partly**: op points exist in xschem; per-net C is feasible; editing the `.sch` is the risky part | 3 | kpex, LVS cross-reference |
 | 6 | Router rules per net: width, spacing, shields, via count; pin-to-trunk | VSR / Constraint Manager routing rules | **Width, spacing, vias, trunks: yes. Shields: partly** | 4 | Constraint file (Phase 6) |
-| 7 | Move a device and its wires stretch with it | Stretch with connectivity | **Routed moves implemented.** Validation deferred. Dragging route segments is planned as RTE-10. | 2.5–3.5 for dragging | Branch ownership and endpoint geometry ([routing.md](../guide/routing.md#move-routed)) |
+| 7 | Move a device and its wires stretch with it | Stretch with connectivity | **Routed moves implemented.** Validation deferred. Dragging route segments (RTE-10): phase A built, B and C planned. | 1.75–2.5 left for dragging | Branch ownership and endpoint geometry ([routing.md](../guide/routing.md#move-routed)) |
 | 8 | Stretch handles on PCells; parameter sync from layout to schematic | PCell stretch handles; "Update Schematic" | **Handles: yes on klayout-tools' PCells, slow on Magic's (not planned). Sync: planned as SCH-8** | 2 + 2 | klayout-magic-pcells for handles on its cells |
 | 9 | Standard cells in schematic-driven layout | Layout XL places standard cells like any instance | **Yes** | 2 | — |
 
@@ -284,6 +284,11 @@ route changes share one undo step. Verification on working layouts is deferred. 
 [current workflow](../guide/routing.md#move-routed).
 
 ### Proposed: dragging route segments (RTE-10)
+
+Status: phase A is built as described below, with the record in `ROUTE_PATH` on the leg's first shape; see
+[routing.md](../guide/routing.md#drag-segment). The tier-0 check against the other nets is the router's own
+(`_new_violations`, cut spacing, shorts, the connections kept); the sweep over the routed 5T OTA, phases B and
+C are still to do.
 
 The aim is to tidy a route by dragging its straight runs instead of unrouting and redrawing it. The design
 below edits a centreline and lets the router redraw the copper, so the result is dressed and checked exactly

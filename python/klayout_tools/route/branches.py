@@ -26,16 +26,35 @@ class Branch:
         self.uid = uuid4().hex
         self.member = 0
 
-    def insert(self, geometry, width=None):
+    @classmethod
+    def resume(cls, layout, cell, table, key):
+        """The existing branch ``key`` ((order, uid)), for adding legs to it: new members follow its last."""
+        branch = cls.__new__(cls)
+        branch.layout, branch.cell, branch.table = layout, cell, table
+        branch.order, branch.uid = key
+        branch.member = 1 + max((tag[1] for li in layout.layer_indexes() for shape in cell.shapes(li).each()
+                                 if (tag := ownership(shape)) is not None and tag[0] == key), default=-1)
+        return branch
+
+    def insert(self, geometry, width=None, centreline=None):
         """Insert another leg, returning (layer name, shape) handles for undo and editing. ``width``: the wire
-        width it was routed at (um), kept on every shape so a move or a later edit routes at it again."""
+        width it was routed at (um), kept on every shape so a move or a later edit routes at it again.
+        ``centreline``: [(layer name, x, y)] in dbu, the corners and vias it was drawn from, recorded on the leg's
+        first shape (``props.ROUTE_PATH``) so a run of it can be dragged later (RTE-10)."""
         handles = []
+        first = self.member
+        path = None
+        if centreline:
+            count = sum(sum(1 for _ in region.each()) for region in geometry.values())
+            path = props.route_path(first, first + count - 1, centreline) if count else None
         for name, region in geometry.items():
             shapes = self.cell.shapes(self.layout.layer(*self.table.layer(name)))
             for polygon in region.each():
                 values = {props.ROUTE_BRANCH: props.route_tag(self.order, self.uid, self.member)}
                 if width:
                     values[props.ROUTE_WIDTH] = "%g" % width
+                if path and self.member == first:
+                    values[props.ROUTE_PATH] = path
                 handles.append((name, shapes.insert(db.PolygonWithProperties(polygon, values))))
                 self.member += 1
         return handles

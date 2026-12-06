@@ -109,9 +109,10 @@ class Route:
 
     landings: tuple = ()  # actual first and last grid points (um)
     width: float = None   # um, when routed wider than the minimum (RTE-11)
+    centreline: list = field(default_factory=list)   # [(layer name, x, y)] dbu: corners and vias (RTE-10)
 
     def insert(self, layout, cell, table):
-        Branch(layout, cell, table).insert(self.shapes, self.width)
+        Branch(layout, cell, table).insert(self.shapes, self.width, self.centreline)
 
 
 class Router:
@@ -592,6 +593,7 @@ class Router:
 
         out = Route(net_name, landings=tuple(node(y, x).to_dtype(dbu) for _, y, x in (path[0], path[-1])),
                     width=self.width)
+        out.centreline = self.centreline(path)
         runs, changes = [[path[0]]], []
         for q in path[1:]:
             if q[0] == runs[-1][-1][0]:
@@ -619,6 +621,19 @@ class Router:
             add(L[lo + 1].name, db.Box(c, c).enlarged(v.pad[1], v.pad[1]))
             out.vias += 1
         return shapes, out
+
+    def centreline(self, path):
+        """[(layer name, x, y)] in dbu of a path's ends, corners and vias (both ends of each), on the grid
+        ``_draw`` uses: what ``Branch.insert`` records so the leg can be redrawn after a drag (RTE-10)."""
+        L, p = self.layers, self.p
+        out = []
+        for k, q in enumerate(path):
+            if 0 < k < len(path) - 1:
+                a, b = path[k - 1], path[k + 1]
+                if a[0] == q[0] == b[0] and (q[1] - a[1], q[2] - a[2]) == (b[1] - q[1], b[2] - q[2]):
+                    continue                     # the middle of a straight run
+            out.append((L[q[0]].name, self.x0 + q[2] * p, self.y0 + q[1] * p))
+        return out
 
     def _clean(self, shapes, own, others):
         """Notches, corner gaps and necks between the new metal (``shapes``, changed in place) and ``own``."""

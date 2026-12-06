@@ -28,6 +28,8 @@ REGISTRY = (
         '"1": source and drain strips swapped, so the end strips of an even-finger device are its source (PLC-3)'),
     Key("ROUTE_BRANCH", 126, "shapes", "route.branches", '"klayout-tools:route:" + branch id'),
     Key("ROUTE_WIDTH", 127, "shapes", "route.branches", "the wire width a branch was routed at, um (RTE-11)"),
+    Key("ROUTE_PATH", 128, "the first shape of a routed leg", "route.branches",
+        '"<first>-<last> member;<layer>,<x>,<y>;...": the centreline the leg was drawn from, dbu (RTE-10)'),
 )
 
 # Clashes known to be harmless (none since PLT-2 moved CC_ARRAY's key off 1).
@@ -47,6 +49,7 @@ DEVICE_HOME = BY_NAME["DEVICE_HOME"].key
 MOS_SWAP = BY_NAME["MOS_SWAP"].key
 ROUTE_BRANCH = BY_NAME["ROUTE_BRANCH"].key
 ROUTE_WIDTH = BY_NAME["ROUTE_WIDTH"].key
+ROUTE_PATH = BY_NAME["ROUTE_PATH"].key
 
 # The value of ROUTE_BRANCH: "<prefix><creation order>:<32-hex UUID>:<member number>". route.branches writes it;
 # anything that copies or reads routed shapes (schematic.rooms) uses these rather than importing route.
@@ -74,6 +77,29 @@ def route_ownership(shape):
     if not (shape.is_box() or shape.is_polygon() or shape.is_path()):
         return None
     return route_branch(shape.property(ROUTE_BRANCH))
+
+
+def route_path(first, last, nodes):
+    """The ROUTE_PATH value of a leg whose shapes are members ``first`` to ``last`` of its branch, drawn from the
+    centreline ``nodes`` [(layer name, x, y)] in dbu: its corners, and both ends of each via (the same point on
+    two layers)."""
+    return "%d-%d;" % (first, last) + ";".join("%s,%d,%d" % (name, x, y) for name, x, y in nodes)
+
+
+def route_path_of(value):
+    """(first, last, [(layer name, x, y)]) from a ROUTE_PATH value, or None when it is not one."""
+    if not isinstance(value, str):
+        return None
+    head, _, rest = value.partition(";")
+    try:
+        first, last = (int(v) for v in head.split("-"))
+        nodes = []
+        for item in rest.split(";"):
+            name, x, y = item.split(",")
+            nodes.append((name, int(x), int(y)))
+    except ValueError:
+        return None
+    return (first, last, nodes) if len(nodes) >= 2 and first <= last else None
 
 
 def clashes():

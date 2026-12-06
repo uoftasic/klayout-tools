@@ -42,7 +42,7 @@ the items below.
 
 ## Where things stand
 
-Package version 0.12.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
+Package version 0.13.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
 the pinned iic-osic-tools 2026.11 image.
 
 | Area | What exists | PDKs | Guide |
@@ -80,7 +80,7 @@ the pinned iic-osic-tools 2026.11 image.
   IHP allow. The finding that HW_FET loses 2.2–3.6× on Ron·area (metal and contacts counted on both devices) is
   provisional until `ron` is validated (PWR-1).
 - **Gaps against Virtuoso Layout XL** ([design/layout-xl.md](design/layout-xl.md)): wells and taps for a
-  group, standard cells in SDL, MOS abutment (stage A), per-net router rules, dragging route segments (RTE-10)
+  group, standard cells in SDL, MOS abutment (stage A), per-net router rules, the rest of dragging route segments (RTE-10)
   and updating the schematic's device parameters from the layout (SCH-8) are planned. Live R and C while routing
   and a native multi-gate MOS row are in the backlog. PDK migration and stretch handles are not planned.
 - **New generators:** VIA_WALL, DECAP_FILL, the tapped resistor string and the bandgap BJT array.
@@ -158,7 +158,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-7 | Per-net router rules: width, spacing, via count, pin-to-trunk; shields partly | Planned | Should | 4 | MAT-1, RTE-11 | [layout-xl.md §6](design/layout-xl.md#6-router-rules-per-net-and-pin-to-trunk-routing) |
 | RTE-8 | Minimum area on unrouted gate pads | Done | Should | — | — | [routing.md](guide/routing.md#small-metal) |
 | RTE-9 | Paired and differential routing with length matching | Planned | Could | 1–2 | RTE-7 | — |
-| RTE-10 | Drag route segments: move a run perpendicular to itself with its neighbours stretching, end jogs, snap and merge with a parallel run, corner flip, split a run to add a bend; centrelines recorded per leg and redrawn through the router's clean-up and checks | Planned | Should | 2.5–3.5 (phase A 1–1.5) | — | [layout-xl.md §7](design/layout-xl.md#proposed-dragging-route-segments-rte-10) |
+| RTE-10 | Drag route segments: move a run perpendicular to itself with its neighbours stretching, end jogs, snap and merge with a parallel run, corner flip, split a run to add a bend; centrelines recorded per leg and redrawn through the router's clean-up and checks (done, phase A: every routed leg records its centreline, the Drag Segment tool moves a run between two bends with its neighbours stretching and redraws it through the router's clean-up, checked for width, spacing, area, cut spacing, shorts and the connections it made; a drag that lines a run up with the next one merges them; one undo step; headless tests and a GUI drag with Undo. Left: the drag sweep over a routed 5T OTA on both PDKs in KLayout and Magic DRC and LVS, phases B and C, and wires routed before the record (the reference designs) | Partial | Should | 1.75–2.5 | — | [layout-xl.md §7](design/layout-xl.md#proposed-dragging-route-segments-rte-10), [routing.md](guide/routing.md#drag-segment) |
 | RTE-11 | Wire width per route (first step before RTE-7): a width for the leg being drawn in the Route tool (`[` / `]` or a width field, snapped to the grid, never below the minimum) and a `width` argument to the maze router and Route all; clearances, dressing and checks sized from that width instead of the layer's minimum; a layer change on a wide wire gets a via array sized to the wire (the VIA_STACK cut rules); the width kept in the branch record so Move Routed, Unroute and RTE-10 keep it (done: the engine, `[` `]` and Route width in the Route tool, via arrays with gf180mcuD's array spacing, the width kept on the branch, clean in both decks on both PDKs; the keys checked under Xvfb, every route suite passing; left: Move with routing on a wide branch of a reference design, where 1 um routes refuse to move while thinner ones do, see TO_TEST.md) | Partial | Should | 0.25 | — | [routing.md](guide/routing.md#wire-width) |
 | RTE-12 | Unroute connection: click a wire and remove only the stretch between the two nearest junctions (a tee, a via stack to other routing, or a device or block pin), whatever order the branches were drawn in; Unroute branch refuses or takes too much when a later branch landed on the one clicked. Junctions from the routed metal's connectivity, not from branch tags; what is left dangling goes the way Remove stubs takes it; one undo step | Done | Should | — | — | [routing.md](guide/routing.md#unroute-a-connection) |
 | RTE-13 | Faster editing on mid-size designs: lag in the Route tool and while routing on designs as small as the Miller OTA. The fixes S-17 points to (likely: incremental extraction after a route instead of the whole cell, connectivity re-checked only around what changed, previews built on a cached grid) (done: bounded searches with a shared budget, byte-sized grid masks and an exact 3D heuristic, the hover grid no longer rebuilt on every move, capped Ctrl-hover previews, Remove stubs on cached cell abstracts (V. Prajapati); a hover over a spot no wire can reach fails at once: on the Miller OTA such previews took 63 ms on average and up to 272 ms, now 1 ms and 6 ms; Move Routed previews wait for the cursor to rest (twice the last plan's time, up to 0.8 s) and are kept per offset, so a drag no longer stalls on a plan per grid step (0.22 s per plan on the Miller OTA, 0.51 s with 2 um wires). the router's extraction now runs on the placed cells' cached abstracts (Move Routed plans share them with their scratch copy): a plan on the buck 5.0 s on average to 1.2 s, on the Miller OTA with 2 um wires 0.51 s to 0.34 s. Left: the maze search and grid build per reconnecting wire, which now dominate) | Partial | Should | 0.75–1.5 | S-17 | — |
@@ -370,7 +370,7 @@ Summed from the item rows above (backlog and investigations not included):
 |---|---|---|
 | SCH | 5.25–5.75 | — |
 | PLC | 3.5 | — |
-| RTE | 12.5–16.75 | — |
+| RTE | 11.75–15.75 | — |
 | VER | 2.5–4 | — |
 | MAT | 7.25–7.75 | — |
 | GEN | 4.5 | — |
@@ -382,7 +382,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 3.6–5.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 69.35–85.1** | **1.25–1.75** |
+| **Total** | **about 68.6–84.1** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the Layout XL gaps, the new generators and the TPO workstream). Besides the coding, the pace is set by

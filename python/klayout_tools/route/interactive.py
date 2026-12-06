@@ -650,6 +650,7 @@ class Wiring:
     def commit_leg(self, leg):
         """Insert the preview's first leg at the current grid origin."""
         r = self.r
+        self._use()
         shapes = leg.shapes
         if not shapes:
             shapes, _ = r._draw(leg.path)
@@ -657,10 +658,9 @@ class Wiring:
         self.violations = r._new_violations(shapes)
         if self.branch is None:
             self.branch = Branch(r.ly, r.top, r.T)
-        handles = self.branch.insert(shapes, r.width)
+        handles = self.branch.insert(shapes, r.width, r.centreline(leg.path))
         names = {l_.name: z for z, l_ in enumerate(r.layers)}
         vias = {v.cut: k for k, v in enumerate(r.vias)}
-        self._use()
         for name, shape in handles:
             if name in names:
                 self.own[names[name]].insert(shape.polygon)

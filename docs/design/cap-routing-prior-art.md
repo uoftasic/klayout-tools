@@ -1,7 +1,7 @@
 # Capacitor-array routing: prior art and how CC_ARRAY compares (MAT-3)
 
 A literature and open-source survey of how capacitor DAC / matched capacitor arrays are routed, set against
-`matching/cap_router.py` as of `3b5e3e4`. Written for the next MAT-3 step and REF-3 (6-bit capacitor DAC).
+`matching/cap_router.py` as of version 0.11.3. Written for the next MAT-3 step and REF-3 (6-bit capacitor DAC).
 
 ## 1. What the literature agrees on
 

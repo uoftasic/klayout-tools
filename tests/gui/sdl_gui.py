@@ -39,9 +39,10 @@ def run():
         notes["old_menus"] = [p for p in ("tools_menu.sdl", "tools_menu.live_verify", "tools_menu.layout_sidebar",
                                           "tools_menu.insert_cc_array", "klayout_tools.generators") if menu.is_valid(p)]
         # only the Route tool has a toolbar button of ours
-        from klayout_tools.route import ui as rui_modes, move_ui
+        from klayout_tools.route import ui as rui_modes, move_ui, drag_ui
         from klayout_tools.rtl import ui as rtl_modes
         ours = {rui_modes.TOOL: "Route", rui_modes.UNROUTE_TOOL: "Unroute", move_ui.TOOL: "Move Routed",
+                drag_ui.TOOL: "Drag Segment",
                 rtl_modes.MODE: "RTL Pins", rtl_modes.RESIZE_MODE: "Resize RTL Room"}
         notes["toolbar"] = sorted(ours[m] for m in ours if menu.is_valid("@toolbar." + m)
                                   and menu.action("@toolbar." + m).visible)
@@ -431,6 +432,39 @@ def run():
         assert abs(moved_y() - 1800) <= 35 and u.last.clean, moved_y()
         mw.cm_undo()
         assert moved_y() == 0 and u.check(show_browser=False).clean
+        # RTE-10: a second wire from a to b, drawn click by click; its run at y = 2 dragged up 0.5 um, then undone
+        from klayout_tools.core import props as kprops
+        from klayout_tools.route.drag_ui import TOOL as DRAG_TOOL
+        from klayout_tools.route.interactive import Wiring
+        wiring = Wiring(Router(mly, mt, table), a.at, {"N": [a, b]})
+        mv.transaction("Route")
+        for x, y in ((a.at.x, 2.0), (2.5, 2.0), (2.5, 3.0), (b.at.x, 3.0), (b.at.x, b.at.y)):
+            wiring.commit(pya.DPoint(x, y))
+        mv.commit()
+        assert wiring.done
+
+        def records():
+            return sorted(s.property(kprops.ROUTE_PATH) for li in mly.layer_indexes() for s in mt.shapes(li).each()
+                          if s.property(kprops.ROUTE_PATH))
+
+        before = records()
+        actions.trigger("route.drag_segment")
+        assert mv.mode_name() == DRAG_TOOL
+        dragger = rui.plugin_of(mv, DRAG_TOOL)
+        start, stop = pya.DPoint(1.5, 2.0), pya.DPoint(1.6, 2.5)
+        mv.send_mouse_move_event(pixel(start), 0)
+        assert dragger.hover, "hovering a run outlines it"
+        mv.send_mouse_press_event(pixel(start), pya.ButtonState.LeftButton)
+        mv.send_mouse_move_event(pixel(stop), pya.ButtonState.LeftButton)
+        dragger.preview()
+        assert records() == before and len(dragger.markers) > 1
+        mv.send_mouse_release_event(pixel(stop), pya.ButtonState.LeftButton)
+        after = records()
+        assert after != before and any(",2500;" in r for r in after), after
+        assert u.check(show_browser=False).clean
+        mw.cm_undo()
+        assert records() == before, records()
+        mv.switch_mode("select")
         # rooms: a two-channel inverter chain imported into a new layout; select x1's room, copy it onto x2
         import tempfile
         chain = os.path.join(tempfile.mkdtemp(prefix="sdl_gui_rooms_"), "chain.spice")

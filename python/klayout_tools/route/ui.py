@@ -81,8 +81,9 @@ def _sdl():
     return _schematic_ui
 
 
-def _context(view):
-    """(layout, cell, sidecar, table) of the view's cell, or None without a schematic link."""
+def _context(view, quiet=False):
+    """(layout, cell, sidecar, table) of the view's cell, or None without a schematic link (said in the status
+    bar unless ``quiet``)."""
     from klayout_tools import pdk as pdk_rules
     s = _sdl()
     cv = view.active_cellview()
@@ -90,6 +91,8 @@ def _context(view):
         return None
     ln = s.session.link(cv.layout(), cv.filename() or None, cv.cell)
     if ln is None:
+        if quiet:
+            return None
         pya.Application.instance().main_window().message(
             "Route: this cell has no schematic link (Import schematic first)", 5000)
         return None
@@ -1076,10 +1079,11 @@ def maze_to_destination(view):
 _factory = None
 _unroute_factory = None
 _move_factory = None
+_drag_factory = None
 # menu item name -> core.actions ID
 ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "maze_destination": "route.maze_destination",
               "unroute_branch": "route.unroute_branch", "unroute_connection": "route.unroute_connection", "unroute_shorted": "route.unroute_shorted",
-              "move_routed": "route.move_routed", "remove_stubs": "route.remove_stubs",
+              "move_routed": "route.move_routed", "drag_segment": "route.drag_segment", "remove_stubs": "route.remove_stubs",
               "reconnect_rings": "route.reconnect_rings", "adopt_wiring": "route.adopt_wiring",
               "route_ports": "route.label_ports", "route_area": "route.grow_small_metal",
               "route_width": "route.width", "routing_order": "route.order"}
@@ -1088,9 +1092,10 @@ ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "maze_destin
 def install(schematic_ui):
     """The Route tool and its actions, working on the layouts ``schematic_ui`` (schematic.ui.SdlUI) links; the
     workbench passes it, so route needs no UI module of another package."""
+    from .drag_ui import TOOL as DRAG_TOOL, DragFactory
     from .move_ui import TOOL as MOVE_TOOL, MoveFactory
 
-    global _factory, _unroute_factory, _move_factory, _schematic_ui
+    global _factory, _unroute_factory, _move_factory, _drag_factory, _schematic_ui
     _schematic_ui = schematic_ui
     s = _sdl()
     if s is None or _factory is not None:
@@ -1098,6 +1103,7 @@ def install(schematic_ui):
     _factory = RouteFactory()
     _unroute_factory = UnrouteFactory()
     _move_factory = MoveFactory(_plugins)
+    _drag_factory = DragFactory(_plugins)
     mw = pya.Application.instance().main_window()
     for name, title, shortcut, cb in (("route_tool", "Route tool", None, lambda view: view.switch_mode(TOOL)),
                                       ("route_all", "Route all flight lines", "Ctrl+Alt+R", route_all),
@@ -1112,6 +1118,8 @@ def install(schematic_ui):
                                       ("reconnect_rings", "Reconnect floating rings", None, reconnect_rings),
                                       ("adopt_wiring", "Make wiring editable", None, adopt_wiring),
                                       ("move_routed", "Move with routing", None, lambda view: view.switch_mode(MOVE_TOOL)),
+                                      ("drag_segment", "Drag route segment", None,
+                                       lambda view: view.switch_mode(DRAG_TOOL)),
                                       ("route_ports", "Label ports", None, label),
                                       ("route_area", "Grow small metal to minimum area", None, grow_small)):
         action_id = ACTION_IDS[name]

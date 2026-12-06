@@ -9,6 +9,10 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Move Routed with a wide (2 µm) branch:** dragging stays smooth and the preview appears once the cursor
   rests. Note how long the drop takes (about 1.6 s on the Miller OTA headless). DRC and LVS clean afterwards
   (RTE-11). Found: routes 1 um wide would not move (thinner ones do); left for later.
+- [ ] **Drag Segment** (RTE-10): route a connection with the Route tool round something, so it has a run
+  between two bends; hover it (outlined), drag it sideways: the preview turns green or red once the cursor
+  rests, the drop is one undo step, a red drop stays picked. Check the feel on the Miller OTA (each plan copies
+  the layout and extracts it twice), and that DRC and LVS stay clean after a few drags.
 - [ ] **Move Routed on the buck:** plans about 4× faster than before (router extraction on cell abstracts, RTE-13).
 - [ ] **Route tool hover** over a spot with no valid path, without Ctrl: no lag (RTE-13).
 - [ ] **Route to an RTL block's power** in `buck_ctrl`: start or end a route on the block's VPWR/VGND pins or

@@ -101,8 +101,18 @@ PDKs are found under `PDK_ROOT` (default `/foss/pdks`). It needs KLayout 0.30.5 
 in KLayout's Python; SciPy, Matplotlib and PyYAML are needed by some tools (`doctor` says which).
 
 Once klayout-tools is listed on Salt Mine (DOC-2), install it in KLayout from **Tools > Manage Packages >
-Install New Packages**; Salt installs klayout-magic-pcells, the dependency, with it. Until then, and for
-development, check out both repositories and link them into the Salt folder:
+Install New Packages**; Salt installs klayout-magic-pcells, the dependency, with it. Until then, one script
+clones both repositories, checks out the klayout-magic-pcells version `grain.xml` names, links both into
+KLayout's Salt folder and runs the installation check; run it again to update:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/uoftasic/klayout-tools/main/scripts/install.sh | bash
+# options: --ref v0.12.0 (a release instead of main), --dir <folder> (where the clones go,
+# default ~/.local/share/klayout-tools-src); KLAYOUT_HOME is honoured
+```
+
+It leaves an existing install that it did not make (a Salt Mine install, a folder) alone, and says so. By hand,
+for development, check out both repositories and link them into the Salt folder:
 
 ```sh
 git clone https://github.com/uoftasic/klayout-magic-pcells.git /foss/designs/klayout-magic-pcells

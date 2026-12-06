@@ -47,7 +47,8 @@ FOLDERS = [
                           "rtl.search_size", "rtl.shrink", "rtl.apply_size", "rtl.place_pins", "rtl.check_pins", "rtl.harden",
                           "rtl.status", "rtl.history", "rtl.open_openroad"]),
     ("route", "Route", ["route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection",
-                        "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed", "route.label_ports",
+                        "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
+                        "route.label_ports",
                         "route.grow_small_metal"]),
     ("verify", "Verify", ["verify.drc_visible", "verify.drc_live", "verify.drc_clear", "schematic.locate_short",
                           "schematic.locate_open", "verify.lvs", "verify.erc", "verify.tapeout_checks",
@@ -59,7 +60,7 @@ FOLDERS = [
 TAIL = ["workbench.sidebar", "workbench.doctor"]
 
 # tool modes kept off the toolbar: KLayout only switches to a mode with a toolbar entry, so they keep one, hidden
-HIDDEN_MODES = ("klayout_tools_unroute", "klayout_tools_move_routed", "sdl_rtl_pin", "sdl_rtl_resize")
+HIDDEN_MODES = ("klayout_tools_unroute", "klayout_tools_move_routed", "klayout_tools_drag_segment", "sdl_rtl_pin", "sdl_rtl_resize")
 
 _state = {"sdl": None}
 

@@ -223,6 +223,8 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
 * One width for every net a route or Route all touches. Next: width per net class from the constraint file
   (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
 * Differential and paired routing, symmetric routes.
+* Dragging a run that ends at a pin or via (a jog there), flipping a corner, splitting a run, and dragging
+  wires without a centreline record ([Drag Segment](#drag-segment), RTE-10 phases B and C).
 * Long connections across big designs are slow (the buck's 66 connections take 32 s); the grid could be
   non-uniform (shape edges and track lines only).
 
@@ -352,6 +354,35 @@ the preview pending. Shift+Enter explicitly places a device with open connection
 passes the overlap, routing spacing, and short checks. A successful placement and its route changes are
 one undo step. Full PDK decks cover additional placement rules and can flag moves that pass the preview.
 Whole-net unroute, trimming obsolete wire stubs, and ECO rip-up are follow-ups.
+
+### Drag Segment
+
+Choose **Drag route segment** in **klayout-tools > More tools > Route** or the sidebar's Route folder (RTE-10).
+Hovering outlines the run a press takes: the straight piece of a routed wire between two bends. Press on it and
+drag, or click it and move the cursor: the run moves across itself only, in steps of the routing grid
+(0.05 µm), with the vias at its corners, and the two runs on either side get longer or shorter. Once the cursor
+rests, the wire is drawn again as the router draws a leg (notches, corner gaps and necks filled) and checked:
+green when clean, red with the problem marked otherwise. The checks are the router's own (width, spacing and
+minimum area against the metal around it), cut spacing for vias that move, no short to another net, and every
+piece of metal the wire joined still joined. Release or click to place it, as one undo step; the wire keeps
+its branch, so Unroute and Move with routing treat it as before. On red, the drop leaves the run picked: drag
+on, nudge with the arrow keys (Shift: ten steps) and press Enter, or press Esc or right-click to cancel.
+
+Dragging a run until it lines up with the next parallel run removes the step between them, and the two become
+one run. Legs drawn click by click with the Route tool are joined end to end, so a run can span several clicks.
+
+What it refuses, with the reason in the status bar:
+
+- a run that ends where the wire lands (on a pin, a pad or another wire); only runs between two bends move;
+- a run whose neighbour across a via continues straight on another metal;
+- wires with no centreline record: routed before this tool existed, made editable from a design script's
+  wiring (the reference designs are stored that way), drawn by hand, or changed since they were routed.
+  Unroute and route them again to drag them.
+
+Each routed leg records the centreline it was drawn from on its first shape (`ROUTE_PATH`, user property 128:
+its member range and its corners and vias in database units), so the record survives GDS and OASIS save and
+reopen. A dragged wire is stored again as one leg with its new centreline. The record is used only while it still
+matches the shapes: every member present, and each wire of the centreline inside them.
 
 ### Editing regression checks
 
