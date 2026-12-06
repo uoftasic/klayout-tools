@@ -20,6 +20,13 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 GRAIN = os.path.join(REPO, "grain.xml")
 # Salt packages that register the same libraries or menus as this one
 CONFLICTS = ("klayout-power-pcells", "klayout-live-verify")
+# Python packages outside the standard library: (module, name, level when missing, what needs it)
+PYTHON_PACKAGES = (
+    ("numpy", "numpy", "fail", "the Route tool, the router and placement"),
+    ("scipy", "SciPy", "warn", "power analysis (Ron, gate RC, EM) and port resistance from kpex results"),
+    ("matplotlib", "Matplotlib", "warn", "power analysis plots"),
+    ("yaml", "PyYAML", "warn", "constraint files (<design>.constraints.yaml) and datasheets"),
+)
 
 
 def grain():
@@ -105,7 +112,16 @@ def checks(pdk=None):
                 "ln -sfn %s %s" % (os.path.dirname(kpy), os.path.join(salt, "klayout-magic-pcells")))
     except ImportError:
         add("fail", "klayout-magic-pcells not found",
-            "clone it next to this checkout (README, Install) and link it into %s" % salt)
+            "install klayout-tools from the Salt package manager (it brings klayout-magic-pcells), "
+            "or clone it next to this checkout and link it into %s (README, Install)" % salt)
+
+    # -- Python packages (in the Python that runs this: KLayout's own, from Check installation) --------
+    for module, name, level, needed_for in PYTHON_PACKAGES:
+        try:
+            __import__(module)
+            add("ok", name)
+        except ImportError:
+            add(level, "%s not installed" % name, "needed for " + needed_for)
 
     # -- the PDK -------------------------------------------------------------------------------------
     pdk_root = os.environ.get("PDK_ROOT", "/foss/pdks")
@@ -154,11 +170,6 @@ def checks(pdk=None):
     tool("kpex", "warn", "parasitic extraction (Verify > Extract parasitics)")
     tool("ngspice", "warn", "simulation (klayout_tools.sim) and power analysis testbenches")
     tool("librelane", "warn", "hardening RTL blocks (sky130A only)")
-    try:
-        import yaml  # noqa: F401
-        add("ok", "PyYAML")
-    except ImportError:
-        add("warn", "PyYAML not installed", "needed for constraint files (<design>.constraints.yaml)")
     return out
 
 

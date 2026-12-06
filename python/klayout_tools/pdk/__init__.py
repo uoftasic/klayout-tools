@@ -20,6 +20,16 @@ from ._rule import KINDS, SOURCES, R, Rule  # noqa: F401
 __version__ = "1.0"
 NAMES = ("sky130A", "gf180mcuD")
 ROUTING_LAYERS = {"sky130A": ("li", "met1", "met2", "met3"), "gf180mcuD": ("metal1", "metal2", "metal3")}
+# The generic layer names the generators and schematic.abut use (``tap``, ``licon``, ``met1``, ``via`` ...) -> each
+# PDK table's own layer name
+GENERIC_LAYERS = {
+    "sky130A": {"tap": "tap", "nwell": "nwell", "dnwell": "dnwell", "nsdm": "nsdm", "psdm": "psdm",
+                "licon": "licon", "li": "li", "mcon": "mcon", "met1": "met1", "via": "via", "met2": "met2",
+                "via2": "via2", "met3": "met3", "via3": "via3", "met4": "met4", "via4": "via4", "met5": "met5"},
+    "gf180mcuD": {"tap": "comp", "nwell": "nwell", "dnwell": "dnwell", "nsdm": "nplus", "psdm": "pplus",
+                  "licon": "contact", "met1": "metal1", "via": "via1", "met2": "metal2", "via2": "via2",
+                  "met3": "metal3", "via3": "via3", "met4": "metal4", "via4": "via4", "met5": "metal5"},
+}
 
 
 class Table:

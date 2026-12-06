@@ -1,6 +1,6 @@
 # Virtuoso features beyond the original roadmap
 
-Written Nov 27, 2026; **triaged Nov 29, 2026** into the [roadmap](../ROADMAP.md):
+Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 
 | # | Decision | Roadmap |
 |---|---|---|
@@ -23,25 +23,25 @@ Written Nov 27, 2026; **triaged Nov 29, 2026** into the [roadmap](../ROADMAP.md)
 Open decisions: none. This note covers Virtuoso / Layout XL features that are not in the roadmap's feature tables, or appear there only as a
 detail of another item, and that no open tool provides. For each: what a designer would do with it, how it
 would be built on what is here, what makes it hard, and whether it is realistic. Effort is in the roadmap's
-units (weeks for one contributor at about 8 h/week).
+units (relative part-time weeks for one person).
 
 ## Summary
 
 | # | Feature | Virtuoso analogue | Realistic? | Effort | Depends on |
 |---|---|---|---|---|---|
-| 1 | Abutment, chaining, folding of MOS devices | Layout XL abutment, chain / fold | **Yes**, in two stages: abutting Magic's cells first, then our own multi-gate MOS row | 2 + 5 | — |
+| 1 | Abutment, chaining, folding of MOS devices | Layout XL abutment, chain / fold | **Yes**, in two stages: abutting Magic's cells first, then a native multi-gate MOS row | 2 + 5 | — |
 | 2 | Wells, implants and taps generated for a group of devices | Layout XL well / implant generation, tap insertion | **Yes** | 3 | GUARD_RING (done) |
 | 3 | Electrically aware editing: live R and C while routing, matched-net report, current-aware widths | EAD | **R and C estimates: yes. EM signoff: no**, the open PDKs publish no EM limits | 4 + 3 | `ron.Mesh`, kpex, simulation (Phase 7) |
 | 4 | Moving a layout to another PDK | Layout migration | **Placement and re-routing: yes, for small blocks. Shape-by-shape migration: no** | 4 | Placement legaliser ([placement.md](placement.md)) |
 | 5 | Parasitics and operating points shown on the schematic | ADE parasitic estimation / back-annotation | **Partly**: op points exist in xschem; per-net C is feasible; editing the `.sch` is the risky part | 3 | kpex, LVS cross-reference |
 | 6 | Router rules per net: width, spacing, shields, via count; pin-to-trunk | VSR / Constraint Manager routing rules | **Width, spacing, vias, trunks: yes. Shields: partly** | 4 | Constraint file (Phase 6) |
 | 7 | Move a device and its wires stretch with it | Stretch with connectivity | **Routed moves implemented.** Validation deferred. Dragging route segments is planned as RTE-10. | 2.5–3.5 for dragging | Branch ownership and endpoint geometry ([routing.md](../guide/routing.md#move-routed)) |
-| 8 | Stretch handles on PCells; parameter sync from layout to schematic | PCell stretch handles; "Update Schematic" | **Handles: yes on our PCells, slow on Magic's (not planned). Sync: planned as SCH-8** | 2 + 2 | klayout-magic-pcells for handles on its cells |
+| 8 | Stretch handles on PCells; parameter sync from layout to schematic | PCell stretch handles; "Update Schematic" | **Handles: yes on klayout-tools' PCells, slow on Magic's (not planned). Sync: planned as SCH-8** | 2 + 2 | klayout-magic-pcells for handles on its cells |
 | 9 | Standard cells in schematic-driven layout | Layout XL places standard cells like any instance | **Yes** | 2 | — |
 
 Suggested order: **2 → 9 → 1 (stage A) → 6 → 7 → 3 (R and C) → 1 (stage B) → 5 → 4 → 8.** Items 2 and 1A change
 every layout's area and DRC count and are small; 9 is small and unblocks drivers and mixed analog/digital slices;
-6 and 7 remove most of the hand work left after the router; 3 is the feature nobody else has, but needs 6's net
+6 and 7 remove most of the hand work left after the router; 3 is the feature no open tool has, but needs 6's net
 classes to be useful; 4 needs the placement work first.
 
 Generators that could join the current ones are listed after item 9 ([Generators](#generators-not-on-the-roadmap)).
@@ -90,7 +90,7 @@ mirrored freely, odd `nf` cannot.
   device of a chain offers to move the chain, and an ECO that changes one device's `w` reports the broken
   abutment instead of leaving an overlap that is now a DRC error.
 
-**Stage B: our own multi-gate MOS row (about 5 weeks).** What stage A cannot do: a shared strip **without** a
+**Stage B: a native multi-gate MOS row (about 5 weeks).** What stage A cannot do: a shared strip **without** a
 contact (series stacks, the usual way to make a long-L or stacked device small), different widths in one
 diffusion, and dropping the duplicated contact column when it is not wanted. That needs a PCell drawn from the
 rule table, as `PWR_FINGER` draws its metal: one diffusion, a list of gates (each with its own net), per strip
@@ -161,8 +161,8 @@ Opt-in grouped import of the 5T OTA on both PDKs gave two groups and passed the 
   while dragging, a path estimate (length / width x sheet R, plus vias) is enough; the mesh runs on commit.
 - **C**: per-layer area, perimeter and sidewall coefficients from the same Magic tech files' extract section
   (what Magic itself uses), applied to the net's shapes and their neighbours within a distance. This is an
-  estimate, not a field solve: validate it against kpex on the reference designs and show the error we
-  measured next to the number.
+  estimate, not a field solve: validate it against kpex on the reference designs and show the measured
+  error next to the number.
 - **Currents**: from an ngspice run of the testbench (raw file, device terminal currents), mapped to layout
   terminals by instance name through the sidecar; then distributed over the net by the same mesh solve
   (`want_currents=True` already returns branch currents). This waits for the simulation work (SIM-2, CACE).
@@ -173,7 +173,7 @@ Opt-in grouped import of the 5T OTA on both PDKs gave two groups and passed the 
 ### What makes it hard, and what is not realistic
 
 - **EM signoff is not realistic**: Cadence's EAD checks against the foundry's EM tech file; without published
-  limits, ours is a guide. Say so in the UI.
+  limits, this one is a guide. Say so in the UI.
 - **Speed**: the mesh solve is fine for one net at 0.1 um pixels; nets the size of the buck's power nets need
   a coarser pixel or the path estimate while editing.
 - **C accuracy**: Magic-style coefficients are good to tens of percent on simple geometry; the matched-net
@@ -368,17 +368,17 @@ contacts change) can use the end jog.
 ## 8. Smaller items
 
 - **Stretch handles on PCells** (drag an edge to change W, nf, the number of CC columns). KLayout PCells can
-  expose shape parameters as handles. On our own PCells (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER) this is
+  expose shape parameters as handles. On klayout-tools' own PCells (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER) this is
   realistic (about 2 weeks). On Magic's cells it needs a change in klayout-magic-pcells and each drag step is a
   Magic run, so the handle would feel slow; leave those to the parameter form.
-- **Parameter sync from layout to schematic** (not planned, Nov 29, 2026): collect the layout's device parameters
+- **Parameter sync from layout to schematic** (not planned): collect the layout's device parameters
   that differ from the sidecar (`w`, `l`, `nf` changed in the layout), show the list, and apply the accepted
   ones to the `.sch` through xschem (undoable there) rather than editing the file directly. Realistic (about 2
   weeks); the care is in never overwriting a schematic expression (`W=2*Wunit`) with a number. Superseded by SCH-8 below.
 
 ### Update schematic from layout (SCH-8)
 
-Planned on Dec 2, 2026. Today the link only goes one way: a device whose `w`, `l` or `nf` was changed in the
+Planned (SCH-8). Today the link only goes one way: a device whose `w`, `l` or `nf` was changed in the
 layout is reported as a parameter difference (VER-3), and Update from schematic puts the schematic's values back.
 SCH-8 is the other direction. It keeps the layout's values and writes them into the schematic.
 
@@ -590,7 +590,7 @@ only mirrors them, so there is no question of which side wins.
 
 - **Model values**: capacitance per area for thin and thick oxide and for each MIM option, from the PDKs' models
   and docs, per PDK; not in the rule table today.
-- **Rules for MIM over active devices and over metal below**: allowed in sky130A as far as we know (capm sits
+- **Rules for MIM over active devices and over metal below**: allowed in sky130A as far as known (capm sits
   over met3); check both decks with a filled test area, and any maximum MIM unit size.
 - **Antenna**: large poly areas tied directly to a supply are fine; gates tied only through long metal before
   the diffusion connection may trip antenna checks on gf180mcuD (whose deck checks antenna).
@@ -659,7 +659,7 @@ Each item: the idea, the likely approach, and what must be checked first.
 | **Matched-length bus** | N parallel wires routed together, lengths equalised with serpentines, optional shields between them | Overlap with item 6 and with differential routing; matching length is not matching R and C when neighbours differ (item 3's matched-net table measures that) |
 | **Contact and via chains** | N cuts in series with Kelvin pads, for resistance per cut, compared with the rule table's values | Pad frame and probe pitch on the shuttle; the number of cuts that gives a measurable value |
 | **Kelvin resistors, van der Pauw** | Sheet resistance and matching of the resistors actually used | Which resistor types the designs use; layouts are standard, the work is the pad frame |
-| **Matched-pair test structures** | CC_ARRAY layouts brought out to pads, to measure the mismatch the CC_ARRAY report (and the planned Pelgrom estimate) predicts | Measurement setup available to us; how many pairs give a useful statistic |
+| **Matched-pair test structures** | CC_ARRAY layouts brought out to pads, to measure the mismatch the CC_ARRAY report (and the planned Pelgrom estimate) predicts | A measurement setup; how many pairs give a useful statistic |
 | **Probe pads** | DC and GSG pads at standard pitches, the frame for the test structures | The shuttle's pad rules and whether its pad cells can be reused (roadmap: evaluate the PDKs' IO libraries first) |
 
 Suggested first: the via wall and the decoupling-capacitor filler (both worked out above, both reuse GUARD_RING,
@@ -670,7 +670,7 @@ VIA_STACK and the Magic devices), then the bandgap BJT array and the tapped resi
 
 - **EM and IR signoff** in the foundry's sense: no published limits for the open PDKs (item 3).
 - **Shape-level process migration**: needs a general compactor (item 4).
-- **Field-solver extraction while editing** (Quantus in EAD): our live figures are estimates; accurate C comes
+- **Field-solver extraction while editing** (Quantus in EAD): the live figures are estimates; accurate C comes
   from kpex in batch.
 - **OpenAccess-style design database, multi-user locking**: GDS/OASIS plus git and the sidecar cover what the
   flow needs.

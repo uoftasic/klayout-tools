@@ -1,7 +1,6 @@
 # Live verify
 
-Live DRC for KLayout. It used to be the separate
-Salt package `klayout-live-verify`; it now ships in this package
+Live DRC for KLayout, in this package
 (`python/klayout_tools/verify`, autorun macro `pymacros/klayout_tools.lym`).
 
 ## Use
@@ -80,7 +79,7 @@ Baseline before the 150 ms polling change, measured on the 5T OTA (sky130A):
 **Reach target: 0.2 s from a committed edit to visible DRC feedback, with updates at 5 Hz during repeated edits.**
 On the routed OTA, introduce and remove a metal spacing error. Measure from each edit to the marker appearing
 or clearing. Repeat at five edits per second and report the 95th-percentile latency and the actual update rate.
-Time each engine separately so we can see which checks can sustain that rate.
+Time each engine separately to see which checks can sustain that rate.
 
 1. **Tier 0 at once (implemented).** A 150 ms poll leaves time for clipping, checking and painting within the
    200 ms target. Tier 0 runs while the deck is busy and prepares its clip in memory.

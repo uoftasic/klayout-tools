@@ -2,7 +2,7 @@
 
 The sidecar sits next to the layout file and holds what must not go into the GDS: today the schematic link
 (written by ``schematic.importer``). Its content format belongs to its writer; this module only knows where it
-is and how it is read and written. PLT-5 adds rooms and pin plans (docs/design/overlays.md).
+is and how it is read and written. PLT-5 adds rooms and pin plans (docs/archive/overlays.md).
 
     from klayout_tools.core import sidecar
     sidecar.path("ota.gds")        # "ota.gds.kt.json"

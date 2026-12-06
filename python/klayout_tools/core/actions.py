@@ -10,7 +10,7 @@ appears.
     actions.get("schematic.live").checked
     actions.trigger("route.all")
 
-IDs are ``<area>.<name>``, with the area named after the package that will own it (docs/design/unification.md).
+IDs are ``<area>.<name>``, with the area named after the package that will own it (docs/archive/unification.md).
 """
 
 _registry = {}

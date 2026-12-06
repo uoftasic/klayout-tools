@@ -1,6 +1,6 @@
 # Sense FET for PWR_FINGER
 
-Roadmap: **PWR-11**. Status: plan only, written Nov 28, 2026 on the
+Roadmap: **PWR-11**. Status: plan only, first drafted on the
 `sense-fet-plan` branch (kept as the tag `archive/sense-fet-plan`). The unit-string parser and its tests it names
 (`power/sense.py`, `tests/power/test_sense.py`) were never committed; nothing of it is in the repository.
 Open decisions: section 7.

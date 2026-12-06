@@ -30,10 +30,10 @@ hierarchy it places the blocks' devices but handles neither their parameters nor
    against Magic's labels, and the deck-side LVS of each, as for diodes and BJTs (`tests/schematic/test_devices.py`);
    what an LVS deck can't read goes into [upstream-findings.md](../reference/upstream-findings.md).
 
-**Done (Nov 29, 2026):** `.param` (global and subcircuit-local) and `.include` in `schematic.netlist`
+**Done:** `.param` (global and subcircuit-local) and `.include` in `schematic.netlist`
 (`tests/schematic/test_hierarchy.py`); the generic poly, diffusion and isolated-pwell resistors, listed with their
 limits in [schematic.md](../guide/schematic.md#limits), with their resistor-body markers added to the rule
-table's `CUT_OUT`. **Done (Dec 1, 2026):** the li and metal resistors (Magic's R1/R2 labels) and the varactors
+table's `CUT_OUT`. **Done:** the li and metal resistors (Magic's R1/R2 labels) and the varactors
 (kind `rings`: the gate, the n-tap, the p-tap ring), matching in the KLayout deck (varactors written as C
 elements with gate area and perimeter); in netgen neither matches (it pairs the resistors' pins as
 `end_a|end_b` against the schematic's `1|2`), and routes onto the metal resistors can break Magic DRC with

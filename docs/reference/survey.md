@@ -30,7 +30,7 @@ The survey covered web search, the Salt.Mine package index (sami.klayout.org), a
 
 ## Extraction, simulation, verification
 
-| Project | Use for us |
+| Project | Use here |
 |---|---|
 | [KLayout-PEX (kpex)](https://iic-jku.github.io/klayout-pex-website) | **Adopt** for RC extraction. Early stage: Magic wrapper (CC, RC) usable; FasterCap CC and 2.5D R "pending QA"; FastHenry R/L planned. Already in IIC-OSIC-TOOLS |
 | [CACE](https://github.com/efabless/cace) | **Adopt** as the simulation engine: corners, Monte Carlo, datasheet, schematic/layout/RC-extracted sources |
@@ -41,7 +41,7 @@ The survey covered web search, the Salt.Mine package index (sami.klayout.org), a
 
 ## Generators and PDK abstraction
 
-| Project | Use for us |
+| Project | Use here |
 |---|---|
 | [gdsfactory sky130](https://github.com/gdsfactory/skywater130) | Python MOSFETs re-implemented to match Magic. klayout-magic-pcells calls Magic itself, so this is only a reference |
 | [gLayout](https://pypi.org/project/glayout/) (OpenFASOC) | `MappedPDK` rule/layer abstraction for sky130 and gf180. Schema reference for the shared rule table |
@@ -53,7 +53,7 @@ The survey covered web search, the Salt.Mine package index (sami.klayout.org), a
 
 ## Editor plugins and automation
 
-| Project | Use for us |
+| Project | Use here |
 |---|---|
 | [JKU Productivity Suite](https://iic-jku.github.io/klayout-productivity-suite/) | Align, move, pin, library manager, backups. **Adopted** (in the image) |
 | [klayout-klink](https://github.com/klinkdev2026/klayout-klink) | External/AI control of KLayout, routing, live LVS, MCP (Apache-2.0, alpha). Router evaluated (Nov 26): FlexDR-style batch track routers without spacing/min-area rules; not adopted ([routing.md](../guide/routing.md#why-not-klinks-router)) |
@@ -62,7 +62,7 @@ The survey covered web search, the Salt.Mine package index (sami.klayout.org), a
 
 ---
 
-## Gaps nobody covers (where we build)
+## Gaps no surveyed project covers (where klayout-tools builds)
 
 Struck-through parts are built (see the roadmap's status table).
 

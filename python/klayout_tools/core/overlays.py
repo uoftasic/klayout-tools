@@ -1,7 +1,7 @@
 """The overlay layers: annotation that our tools write into a layout and that is never fabricated.
 
 All of them are on layer 255. Each has one owner, the module that writes it. The layer-panel group and the
-tapeout export that strips them are PLT-4 (docs/design/overlays.md).
+tapeout export that strips them are PLT-4 (docs/archive/overlays.md).
 
     from klayout_tools.core import overlays
     layout.layer(*overlays.PCELL_ERROR)

@@ -14,11 +14,13 @@ and checks what they show.
 
 This repository is the Salt package `klayout-tools`. It needs
 klayout-magic-pcells (`sky130_magic` and the other Magic libraries), which
-is installed **next to** it:
+is installed **next to** it. Once klayout-tools is on Salt Mine, the
+Salt package manager installs both ([README, Install](../../README.md#install));
+until then, link both checkouts into the Salt folder:
 
 ```sh
 git clone https://github.com/uoftasic/klayout-magic-pcells.git /foss/designs/klayout-magic-pcells
-git clone https://github.com/roshan0282/klayout-tools.git /foss/designs/klayout-tools
+git clone https://github.com/uoftasic/klayout-tools.git /foss/designs/klayout-tools
 mkdir -p ~/.klayout/salt
 ln -s /foss/designs/klayout-magic-pcells ~/.klayout/salt/klayout-magic-pcells
 ln -s /foss/designs/klayout-tools ~/.klayout/salt/klayout-tools

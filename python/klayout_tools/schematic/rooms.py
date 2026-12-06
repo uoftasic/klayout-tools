@@ -24,6 +24,8 @@ import re
 import klayout.db as db
 from klayout_tools.core import overlay_store, overlays, props
 
+from . import extensions
+
 MARGIN = 1.0           # um round a new room's devices
 _TEXT = re.compile(r"^(\S+) \((\S+)\)$")
 
@@ -252,7 +254,7 @@ def _new_branches(layout, top):
     branch (the next creation order, a new UUID), with its member numbers and width kept, so the copy is a
     route of its own and unrouting it leaves the source alone."""
     from uuid import uuid4
-    from ..route.branches import PREFIX, ownership
+    ownership = props.route_ownership
     order = [1 + max((t[0][0] for li in layout.layer_indexes() for sh in top.shapes(li).each()
                       if (t := ownership(sh)) is not None), default=0)]
     seen = {}
@@ -267,7 +269,7 @@ def _new_branches(layout, top):
         if key not in seen:
             seen[key] = (order[0], uuid4().hex)
             order[0] += 1
-        tags[props.ROUTE_BRANCH] = "%s%d:%s:%d" % (PREFIX, seen[key][0], seen[key][1], member)
+        tags[props.ROUTE_BRANCH] = props.route_tag(seen[key][0], seen[key][1], member)
         return tags
     return retag
 
@@ -375,7 +377,8 @@ def copy(layout, top, sidecar, table, src, dst, mirror=False):
     return rep
 
 
-def _in_room(path):
+def in_room(path):
+    """A test for terminals: whether one belongs to room ``path`` (its instance is the room or inside it)."""
     def ours(term):
         return term.instance is not None and (term.instance == path or term.instance.startswith(path + "/"))
     return ours
@@ -385,11 +388,11 @@ def joined_across(layout, top, sidecar, table, path):
     """The nets that connect room ``path`` to the rest of the cell now: a terminal inside and one outside, and no
     flight line between the two sides. Select room records them, so Reconnect joins only these again."""
     from .check import check
-    from ..route.maze import net_terminals
-    ours = _in_room(path)
+    from .terminals import by_net
+    ours = in_room(path)
     res = check(layout, top, sidecar, table)
     open_across = {net for net, pairs in res.pairs.items() for a, b in pairs if ours(a) != ours(b)}
-    both = {net for net, terms in net_terminals(layout, top, sidecar, table).items()
+    both = {net for net, terms in by_net(layout, top, sidecar, table).items()
             if any(ours(t) for t in terms) and not all(ours(t) for t in terms)}
     return sorted(both - open_across)
 
@@ -401,42 +404,7 @@ def reconnect(layout, top, sidecar, table, path, width=None, nets=None):
     ends inside or both outside are left alone. ``nets``: only these (``joined_across`` before the move), so a net
     that never crossed the edge is not routed now.
     Returns {"nets": [...], "routes": n, "failed": [(net, why)], "removed": n}."""
-    from .check import check
-    from ..route import maze, stubs
-    room = read(layout, top)[path]
-
-    ours = _in_room(path)
-
-    def crossing(res):
-        return sorted((p.distance(q), net, a, b, p, q) for net, pairs in res.pairs.items()
-                      if nets is None or net in nets
-                      for (a, b), (p, q) in zip(pairs, res.opens[net]) if ours(a) != ours(b))
-    todo = crossing(check(layout, top, sidecar, table))
-    out = {"nets": sorted({t[1] for t in todo}), "routes": 0, "failed": [], "removed": 0}
-    if not todo:
-        return out
-    # the flight lines between the room and the rest of the cell, shortest first, checking again after each
-    router = maze.Router(layout, top, table, width=width)
-    routes, tried = [], set()
-    while todo:
-        _, net, a, b, p, q = todo[0]
-        tried.add((net, str(a.at), str(b.at)))
-        try:
-            routes.append(router.route(a, b, net, insert=True, focus=(p, q)))
-        except maze.NoRoute as e:
-            out["failed"].append((net, str(e)))
-        todo = [t for t in crossing(check(layout, top, sidecar, table))
-                if (t[1], str(t[2].at), str(t[3].at)) not in tried]
-    out["routes"] = len(routes)
-    # the old wires' loose ends lie between the room's old place and the far terminals: within the room's size of
-    # the room or of a new route
-    window = db.DBox(room["box"])
-    for r in routes:
-        for region in r.shapes.values():
-            window += region.bbox().to_dtype(layout.dbu)
-    grow = max(room["box"].width(), room["box"].height())
-    out["removed"] = stubs.remove(layout, top, sidecar, table, window=window.enlarged(grow, grow))
-    return out
+    return extensions.get("reconnect_room")(layout, top, sidecar, table, path, width=width, nets=nets)
 
 
 # -- a room made into a block cell ---------------------------------------------------------------------------

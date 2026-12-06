@@ -83,7 +83,7 @@ What follows from that:
 
 ## 4. Suggested direction
 
-**Status (Dec 3, 2026):** the common-top-plate mode, the per-device report and the spiral and block-chessboard
+**Status:** the common-top-plate mode, the per-device report and the spiral and block-chessboard
 patterns are built ([centroid.md](../guide/centroid.md#routing-mim-capacitor-arrays-mat-3)). The dummy option is
 `dummy_tie` in both modes. Not done: branch wires between same-device neighbours (in the top-plate mode they would
 cross under the common trunk; the column trunks under the units take their place), and a kpex check. REF-3

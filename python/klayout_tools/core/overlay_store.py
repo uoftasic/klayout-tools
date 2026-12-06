@@ -1,4 +1,4 @@
-"""Rooms and RTL pin plans outside the design (roadmap PLT-5, docs/design/overlays.md part C3).
+"""Rooms and RTL pin plans outside the design (roadmap PLT-5, docs/archive/overlays.md part C3).
 
 Rooms (``overlays.ROOM``) and pin plans (``overlays.RTL_PIN_PLAN``) are written by our own tools, so they do not
 have to be in the design. Each design layout gets an **overlay layout**: a separate ``db.Layout`` with the same

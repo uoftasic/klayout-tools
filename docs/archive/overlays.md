@@ -1,6 +1,6 @@
 # Overlay layers and the sidecar
 
-Roadmap: **PLT-4** (Parts A and B, done) and **PLT-5** (Part C, done Nov 30, 2026 as C3; see [Part C as built](#part-c-as-built)).
+Roadmap: **PLT-4** (Parts A and B, done) and **PLT-5** (Part C, done as C3; see [Part C as built](#part-c-as-built)).
 
 Some of our tools keep editor-only data as ordinary layout shapes on extra
 layers. That data is not meant for fabrication. This plan does two things:
@@ -14,7 +14,7 @@ Status: A1 is done (`klayout_tools.core.overlays`, PLT-1). B1 is done (`klayout_
 report failed PCells, and Live DRC's tier 0 marks them (which also gives the sidebar row). B3 is done for rooms. A2 is
 done (`klayout_tools.workbench.layer_panel`). A3 and Part C are planned.
 
-Decided Nov 29, 2026:
+Decided:
 
 * Rooms and pin plans move out of the GDS (Part C, option C3). The sidecar is the single
   `<layout>.kt.json` that the rename introduces ([unification.md](unification.md)), not a second file next
@@ -22,10 +22,10 @@ Decided Nov 29, 2026:
 * The registry lives in `klayout_tools.core.overlays` (PLT-1), not in a separate `python/overlay_layers.py`.
 * Device labels are shown by default, inside the collapsed Overlays group.
 
-Open: none. The undo question was answered on Nov 29, 2026: KLayout's undo covers the overlay layout
+Open: none. The undo question was answered: KLayout's undo covers the overlay layout
 (see C1), so room edits need no undo of their own.
 
-## Where things stand (checked 2026-11-29)
+## Where things stood before Part C
 
 | Layer | Holds | Written by | Cell |
 |---|---|---|---|
@@ -200,7 +200,7 @@ and edited only with our own tools (room resize, pin placement).
   * no undo unless we write it.
 
 **C3. Hybrid: JSON is the stored copy, the overlay layout is how you edit it**
-(chosen Nov 29, 2026).
+(chosen).
 
 * On open, build the C1 overlay layout from `<layout>.kt.json`, with nothing on
   disk besides the JSON.
@@ -213,7 +213,7 @@ and edited only with our own tools (room resize, pin placement).
   * rooms stay editable as plain boxes;
   * no third file to lose when copying a design.
 * Undo needs nothing extra (C1).
-* Decided Nov 30, 2026: the JSON is written only on design save, like the GDS.
+* Decided: the JSON is written only on design save, like the GDS.
 
 **C4. Persisted per-cell metadata.**
 
@@ -356,5 +356,4 @@ Tests for each step:
   through B1 (clean export), and Part C stops rooms and pin plans from
   reaching the GDS at all.
 * Undo in the overlay layout: answered, it works (C1).
-* Device labels: shown by default, in the collapsed Overlays group (decided
-  Nov 29, 2026).
+* Device labels: shown by default, in the collapsed Overlays group (decided).

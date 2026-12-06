@@ -4,7 +4,7 @@ Roadmap items: PLT-6 (fill and antenna; density is done), VER-8 (receipts and th
 the same review.
 
 These items come from a review of [serdes_sky130](https://github.com/whitedeerpro-arch/serdes_sky130) (commit
-`6b55602`, Dec 1, 2026), which has working versions of each. The review kept the pieces that fill gaps here and
+`6b55602`), which has working versions of each. The review kept the pieces that fill gaps here and
 skipped the ones that duplicate something klayout-tools already does better (its `.mag` parsers, grid router and
 tool-path resolution). Each section names the SerDes file to read first. Port the ideas onto this package's data
 model and rule table; don't copy their constants.
@@ -29,16 +29,16 @@ SkyWater's limits (for example MET1–MET4 35–60 %, MET5 45–76 %). Those lim
 stepped by 70 µm. A port must combine the 70 µm tile covers into each 10 × 10 window and check every window, as
 the PDK's `check_density.py` does. Report the global average as well, since there are global limits too.
 
-**Built (Dec 2, 2026):** density, in KLayout rather than Magic: `verify/fill.py` reads the rule table's `DENSITY`
+**Built:** density, in KLayout rather than Magic: `verify/fill.py` reads the rule table's `DENSITY`
 (layers with their pin and fill datatypes, limits, window and step) and checks every window and the whole-layout
 average. It matched `check_density.py` on a test layout. User text in
 [schematic.md](../guide/schematic.md#overlays-and-the-tapeout-gds).
 
-**Built (Dec 2, 2026):** the antenna check, `verify/antenna.py`: Magic's `antennacheck` (both PDKs), run in debug mode because a plain run prints nothing about a violation, with Magic's marker count as a cross-check; every reference layout passes, a gate under a 1.5 mm met1 plate fails. **Verify > Tapeout checks** runs density and the antenna check on the active cell's tapeout copy and loads both into the marker browser.
+**Built:** the antenna check, `verify/antenna.py`: Magic's `antennacheck` (both PDKs), run in debug mode because a plain run prints nothing about a violation, with Magic's marker count as a cross-check; every reference layout passes, a gate under a 1.5 mm met1 plate fails. **Verify > Tapeout checks** runs density and the antenna check on the active cell's tapeout copy and loads both into the marker browser.
 
-Fill, `fill.generate` and `fill.merge`: Magic's `wafflefill(tiled)` driven by our own script. The PDK's `generate_fill.py` wrote an empty fill in the pinned image: it paints each tile on `COMMENT`, which Magic 8.3.706 calls `comment`, and the tiled style fills only there; it also caps tiles at the layout's width and height rather than its right and top edges. Tiles are assembled in KLayout (each fill shape once, in the tile that holds its centre), keepouts drop the shapes touching them, and fill is thinned per 70 µm tile to 5 points under each maximum, since Magic fills every gap. Magic DRC checks the result; the KLayout deck does not see fill datatypes at all.
+Fill, `fill.generate` and `fill.merge`: Magic's `wafflefill(tiled)` driven by klayout-tools' own script. The PDK's `generate_fill.py` wrote an empty fill in the pinned image: it paints each tile on `COMMENT`, which Magic 8.3.706 calls `comment`, and the tiled style fills only there; it also caps tiles at the layout's width and height rather than its right and top edges. Tiles are assembled in KLayout (each fill shape once, in the tile that holds its centre), keepouts drop the shapes touching them, and fill is thinned per 70 µm tile to 5 points under each maximum, since Magic fills every gap. Magic DRC checks the result; the KLayout deck does not see fill datatypes at all.
 
-gf180mcuD (Dec 2, 2026): density over the whole die only, as the PDK's `density.rb` (COMP 25–70 %, Poly2 ≥ 14 %, metals > 30 %), and fill with the PDK's KLayout `fill_all.rb`, its dummies (xx/4) gathered into the same `<top>_FILL` cell. A keepout is drawn on NDMY for the script and kept in the fill cell, since DCF.1a flags any unfilled gap of 20 µm or more that is not marked. On a thin test block the PDK's own fill leaves DCF.1a gaps; the merged result is checked to add none beyond them.
+gf180mcuD: density over the whole die only, as the PDK's `density.rb` (COMP 25–70 %, Poly2 ≥ 14 %, metals > 30 %), and fill with the PDK's KLayout `fill_all.rb`, its dummies (xx/4) gathered into the same `<top>_FILL` cell. A keepout is drawn on NDMY for the script and kept in the fill cell, since DCF.1a flags any unfilled gap of 20 µm or more that is not marked. On a thin test block the PDK's own fill leaves DCF.1a gaps; the merged result is checked to add none beyond them.
 
 Keepouts are drawn in the design on an overlay of their own, 255/40 (**Draw fill keepout**), not moved into the sidecar as rooms are: the sidecar's overlay is saved only for a layout linked to a schematic, and fill is for chip tops that often are not, so an unlinked layout would lose them on save. Save tapeout GDS strips them with the other overlays; a Magic round trip drops them.
 
@@ -62,7 +62,7 @@ input and output; `layout/audit.py` collects all of them into one table, and CI 
   DRC, Magic DRC, KLayout LVS, netgen LVS, and whether the GDS changed since its last receipt. PLT-8 can post it on
   pull requests next to the XOR diff.
 
-**Built (Dec 2, 2026):** `verify/receipt.py` rather than a `receipt=` argument on each helper: `signoff()` runs
+**Built:** `verify/receipt.py` rather than a `receipt=` argument on each helper: `signoff()` runs
 both DRCs and both LVS engines, records a failing run as an error without stopping the others, and writes
 `<top>.signoff.json` atomically (inputs as paths relative to the repository, with size and SHA-256; klayout-tools,
 git, KLayout, Magic and netgen versions; the image from `KMP_IMAGE`). An engine can be left out with a reason
@@ -97,7 +97,7 @@ inputs) on every pull request that touches `designs/`, so a changed layout or sc
   SIM-4's sweeps, adds the smoke run, the memory cap and resume. Resume matters most for extract-then-simulate
   sweeps, where kpex is the slow step.
 
-**Built (Dec 2, 2026):** `sim/record.py` and `sim/runner.py`. `simulate()` writes the record; `assemble` puts
+**Built:** `sim/record.py` and `sim/runner.py`. `simulate()` writes the record; `assemble` puts
 the view of each instance in the deck's header, where the record reads it. The smoke run drops the deck's
 measurements, which would fail on the short run, and counts only ngspice's exit code. Resume keys on the SHA-256
 of the deck and its includes, not a run folder per attempt. `sim/power_stage.py`'s sweeps assemble every deck
@@ -112,7 +112,7 @@ first (an extraction once) and run them through the runner. User text in
 **Here:** the grid for SIM-4's sweeps, with supply values per PDK. CACE keeps the corners for datasheets
 (SIM-2).
 
-**Built (Dec 2, 2026):** `sim/pvt.py`, with each PDK's corner sections, supply and temperatures in its rule
+**Built:** `sim/pvt.py`, with each PDK's corner sections, supply and temperatures in its rule
 table (`PVT`). The order ranks SerDes' two worst cases first, then by axes off nominal. `apply` rewrites an
 existing testbench; the power-stage template takes `corner` and `temp` on both PDKs. User text in
 [simulation.md](../guide/simulation.md#corners-supply-and-temperature).
@@ -129,7 +129,7 @@ PDK that publishes no coefficients (S-11).
 
 ## Open decisions
 
-- Settled (Dec 2, 2026): fill through Magic's `cif ostyle wafflefill(tiled)` directly, as SerDes does, not the
+- Settled: fill through Magic's `cif ostyle wafflefill(tiled)` directly, as SerDes does, not the
   PDK's `generate_fill.py`. Density is checked in KLayout from the rule table.
-- Settled (Dec 2, 2026): receipts are committed next to each design, so the health table and its "changed
+- Settled: receipts are committed next to each design, so the health table and its "changed
   since" column read from the repository alone. CI can still write fresh ones as artifacts.

@@ -1,4 +1,4 @@
-"""The overlay layout in the view (roadmap PLT-5, docs/design/overlays.md C3).
+"""The overlay layout in the view (roadmap PLT-5, docs/archive/overlays.md C3).
 
 Rooms and RTL pin plans are not in the design (``core.overlay_store``). In the GUI each design layout gets its
 overlay layout as a second layout of the same view, made without the PDK's layers, so:

@@ -1,9 +1,9 @@
 # Plan: initial placement on import (parking, schematic, connectivity)
 
 Roadmap **PLC-1** and investigation **S-13**. All three modes and **Place again** are implemented on sky130A and
-gf180mcuD (Dec 3, 2026); see [Results](#results-on-the-reference-designs) and [What's left](#whats-left).
+gf180mcuD; see [Results](#results-on-the-reference-designs) and [What's left](#whats-left).
 
-Decided Nov 29, 2026: the modes aim at **a good first draft to edit**, not a near-final placement, so the
+Decided: the modes aim at **a good first draft to edit**, not a near-final placement, so the
 effort goes into a solid legaliser and light annealing rather than a heavy search. Large devices and rooms stay
 where the user puts them, and obvious matched pairs are detected now rather than waiting for the constraint
 file. See [Open questions](#open-questions-need-deciding-before-building) for what each answer means.
@@ -86,7 +86,7 @@ runs Place again from the menu and undoes it.
 ## Results on the reference designs
 
 `python3 tools/placement/compare_modes.py` imports each sheet into a blank cell in each mode and routes every
-open with `route.route_opens` (Dec 3, 2026). HPWL counts signal nets only.
+open with `route.route_opens`. HPWL counts signal nets only.
 
 | Design | Mode | HPWL µm | Area µm² | Place s | Routes | Failed | Wire µm | Route s | Clean |
 |---|---|---|---|---|---|---|---|---|---|

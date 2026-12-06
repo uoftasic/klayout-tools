@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <salt-grain>
  <name>klayout-tools</name>
- <version>0.11.4</version>
+ <version>0.12.0</version>
  <api-version>0.30.5; python3</api-version>
  <title>Schematic-driven layout, routing, live verification and power and matched devices for KLayout</title>
  <doc>A Virtuoso-style layout flow for the open PDKs (sky130A, gf180mcuD) on top of klayout-magic-pcells (the Magic-backed device libraries, installed as a dependency), in one klayout-tools menu. Schematic-driven layout: an xschem schematic, SPICE or CDL netlist placed as PCells and linked to the layout (rooms, blocks kept as cells, ECO), with live connectivity, flight lines and locators for shorts and opens. Routing: hand wiring that follows the cursor, a maze router, route all, unroute by branch or net, move with routing. Verification: live DRC with the PDK decks, on-demand LVS in the Layout sidebar, failed-PCell checks and a tapeout GDS without overlay layers. RTL blocks hardened with LibreLane inside an analog layout. One library per PDK (sky130_tools, gf180mcu_tools): PWR_FINGER and HW_FET power MOSFETs with Ron, gate RC and sweep analysis, CC_ARRAY common-centroid arrays, GUARD_RING and VIA_STACK. One probe-checked rule table per PDK.</doc>
- <doc-url>https://github.com/roshan0282/klayout-tools</doc-url>
- <url>https://github.com/roshan0282/klayout-tools</url>
+ <doc-url>https://github.com/uoftasic/klayout-tools</doc-url>
+ <url>https://github.com/uoftasic/klayout-tools.git</url>
  <license>Apache-2.0</license>
  <author/>
  <author-contact/>
  <depends>
   <name>klayout-magic-pcells</name>
-  <url>https://github.com/uoftasic/klayout-magic-pcells</url>
-  <version>0.6.3</version>
+  <url>https://github.com/uoftasic/klayout-magic-pcells.git</url>
+  <version>0.6.4</version>
  </depends>
 </salt-grain>

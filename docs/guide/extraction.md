@@ -48,7 +48,7 @@ two can be compared directly. `pex.job` gives the command, for running kpex in y
 To simulate a testbench with a cell's extracted netlist in place of its schematic, see
 [simulation.md](simulation.md).
 
-## Checked against our estimates
+## Checked against the built-in estimates
 
 Measured on Nov 30, 2026 with kpex 0.11.1, sky130A, RC mode. The `ron` estimates count metal and contacts.
 

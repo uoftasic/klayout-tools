@@ -5,7 +5,7 @@ Status: the sky130A workflow is implemented and documented in [guide/rtl-blocks.
 This file keeps the design reasoning, the measurements and the remaining design work. It merges the former
 digital-box plan and RTL box UI plan.
 
-Decided Nov 29, 2026: RTL blocks are a full workstream (mixed-signal designs need them), and a box's supplies are
+Decided: RTL blocks are a full workstream (mixed-signal designs need them), and a box's supplies are
 explicit pins on its xschem symbol (RTL-1).
 Open decisions: none; the open questions are the roadmap's investigations S-4 to S-9 and S-16.
 
@@ -115,7 +115,7 @@ implemented on sky130A; what remains is marked with its roadmap item.
    in place, and wires to pins that moved show up as opens.
 
 LibreLane places the PDK's standard cells and checks the resulting block. Live DRC covers the box's edge (RTL-5,
-done Nov 30, 2026): the planned pins are real metal in the anchor cell, so the width and space checks and the PDK
+done): the planned pins are real metal in the anchor cell, so the width and space checks and the PDK
 deck already see them against the surrounding layout, and `rtl.edge.keepout` adds the box itself. On li to met4 it
 flags every connected piece of layout from outside the block that lies inside the box (drawn metal and pin markers)
 and touches none of the block's pins on that layer: the planned pins, and after hardening the block's pin shapes.
@@ -135,10 +135,10 @@ draws an xschem symbol for the RTL block, connects it to the analog circuit, and
 | Instance kind | Source | In the layout |
 |---|---|---|
 | `device` | A PDK primitive with a map entry | A PCell, terminals from geometry |
-| `block` | A subcircuit of our own with a layout | A cell, pins from its port labels |
+| `block` | A subcircuit with its own layout | A cell, pins from its port labels |
 | `digital` | A symbol whose model is a Verilog file | A room (the box), pins on its edge, filled by LibreLane |
 
-What xschem gives us (from its manual, symbol property syntax and netlisting pages) and what the importer does today:
+What xschem provides (from its manual, symbol property syntax and netlisting pages) and what the importer does today:
 
 - **The importer reads xschem's SPICE netlist.** SDL runs xschem with `lvs_netlist 1` and `top_is_subckt 1`
   and recognizes instance lines marked with `verilog=`. It uses Yosys to read the elaborated HDL ports and
@@ -162,9 +162,9 @@ What xschem gives us (from its manual, symbol property syntax and netlisting pag
   `rtl_ports` mapping defines the order, and the importer validates the expanded names against the RTL.
 - **No flattening.** A digital instance is never expanded to devices. In the netlist it is a call with no
   `.subckt`, which the importer and both LVS engines treat as a black box at the top.
-- **Supplies (decided Nov 29, 2026; RTL-1).** The supplies are explicit pins on the RTL symbol, wired in the
+- **Supplies (RTL-1).** The supplies are explicit pins on the RTL symbol, wired in the
   schematic and listed in `rtl_ports` like any port, so SDL, the flight lines and both LVS engines see them as
-  ordinary nets, and a block can have several supply domains. Done (RTL-1, Nov 30, 2026): they are required
+  ordinary nets, and a block can have several supply domains. Done (RTL-1): they are required
   (`rtl.blocks.SUPPLIES`, `VPWR`/`VGND` on sky130A, the only PDK the RTL flow runs on so far) and an import
   report warns when the digital supply also feeds analog devices (`rtl.blocks.shared_supplies`). Considered and rejected: hidden pins through xschem's `extra` and
   `verilog_extra`, and supplies added by the tool from the room settings; both hide a connection that LVS has
@@ -177,7 +177,7 @@ What xschem gives us (from its manual, symbol property syntax and netlisting pag
 The pins are the main hand-drawn part, so the tool needs more than "place a pin on the edge". Implemented:
 placing from the port list, placing and reversing a group at a pitch, moving a pin or group, and the checks
 (pin preflight with edge repair), and flipping placed pins straight across to the opposite edge.
-Rotating a group to an adjacent edge, persistent named groups and spreading are built (RTL-2, Dec 2, 2026);
+Rotating a group to an adjacent edge, persistent named groups and spreading are built (RTL-2);
 splitting is placing two ranges. Groups that follow a mirrored box are what is left.
 
 1. **Place from the port list.** A panel lists the module's ports with their direction and whether each is placed.
@@ -274,7 +274,7 @@ The "First version" column is implemented. The "Later" column is RTL-2 (pins), R
 | Floorplan | Core margins in rows/sites or explicit dimensions, PDN preset and adjustable parameters, and a suggested reserve for repair/clock-tree cells. | User-drawn placement exclusion regions, layer-specific routing obstructions and validated buffer placement reserves. |
 | Run status | Nonmodal panel with the current stage, progress bar, elapsed time, utilization when available, and **View log**. Keep the latest result visible after completion. | Per-stage history and comparison between runs for the same room. |
 
-The "Later" timing controls are done (RTL-3, Nov 30, 2026): `rtl.digital._constraints` takes min:max delays,
+The "Later" timing controls are done (RTL-3): `rtl.digital._constraints` takes min:max delays,
 a default load and slew, and per-port or per-bus override lines (`parse_port_timing`), and rejects a key that
 does not fit the port's direction, a delay on the clock or a pattern that matches nothing. `sdc_files` copies
 expert P&R and signoff SDC files into the run folder; each must create the clock on the clock port.
@@ -380,7 +380,7 @@ ends at global placement, so a result needs a full Classic verification run.
 
 ## Run lifecycle
 
-Implemented. Run history and comparison (RTL-8, Nov 30, 2026): each run's folder holds `kt_run.json` with its
+Implemented. Run history and comparison (RTL-8): each run's folder holds `kt_run.json` with its
 room, purpose, settings, box and pins and, once it ends, its outcome; `rtl.history` lists a room's runs with
 LibreLane's headline metrics and compares two.
 
@@ -426,7 +426,7 @@ The run finished with zero power-grid, DRC and LVS errors, and the OpenDB compar
 template pins. This comparison checks for missing, extra or moved signal pins after the run. Tool-generated
 configs keep strict matching.
 
-**Supply pins through the edge, answered (Nov 30, 2026, LibreLane in IIC-OSIC-TOOLS 2026.11).** The strict failure is LibreLane's:
+**Supply pins through the edge, answered (LibreLane in IIC-OSIC-TOOLS 2026.11).** The strict failure is LibreLane's:
 `relocate_pins` drops `USE POWER`/`USE GROUND` pins from the template's pin set but keeps them in the design's
 when power pins are copied (upstream finding 36). With the supplies written as `USE SIGNAL` in the template,
 strict matching passes, the template step places them where they are drawn, and the final DEF has them as the

@@ -164,7 +164,7 @@ PYTHONPATH=python python3 -m klayout_tools.power gate --finger W=85.2 w_finger=2
 ```
 
 `gate.finger_delay()` meshes the finger FET that `finger.build` draws: its poly fingers, their contacts, Magic's
-li and met1 gate bar, our met1 strap and the gate pad, which is the pin. Every result has `R_eq_ohm`, the mean
+li and met1 gate bar, the generator's met1 strap and the gate pad, which is the pin. Every result has `R_eq_ohm`, the mean
 Elmore delay over the gate capacitance: the mean transfer resistance from the pin, the same quantity as
 `tools/power/gate_resistance.py`'s R_elmore. With the HW_FET figures from [hw-fet.md](hw-fet.md#limits), at the
 same total width (nfet_01v8, L 0.15 um, Nov 30, 2026):
@@ -351,7 +351,7 @@ nfet_01v8, L 0.15, Vgs 1.8 V; HW_FET met3/met4 runners at the smallest P (2.18 u
 | nx 32, planes | 3259 | 0.48 | 0.92 | 0.353: 0.202 / 0.108 / 0.044 | 0.300: 0.202 / 0.017 / 0.081 | 2.39 | 1.06 |
 
 **Conclusion (Nov 25, 2026).** On sky130A, with this generator, **HW_FET does not beat the metallised finger FET
-on Ron × area anywhere we can draw it**: it is 2.2–3.6× worse. What it does have:
+on Ron × area anywhere it can be drawn**: it is 2.2–3.6× worse. What it does have:
 
 - **Lower contact resistance per W**, about half: each square is contacted on its whole area, where a finger strip
   has one column of licons. With `planes` runners this makes HW_FET's Ron at equal W **about 10 % lower** around

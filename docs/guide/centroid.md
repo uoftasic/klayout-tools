@@ -421,6 +421,6 @@ COMP fill rule DCF.1a, which the tapeout fill meets) and Magic, and netgen LVS m
 - **Unit size.** `sky130_fd_pr__nfet_01v8` at w=0.6 l=0.15 nf=1 guard=1
   breaks m1.6 (met1 area) in the PDK's KLayout deck on its own, before any
   placement. Choose unit sizes that are clean alone.
-- **Pattern core is our own.** It is not a port of pmicgen, so pmicgen's
-  licence does not apply. The triad construction for extra odd counts is
-  our own as well.
+- **Pattern core is written for klayout-tools.** It is not a port of pmicgen,
+  so pmicgen's licence does not apply. The triad construction for extra odd
+  counts is original as well.

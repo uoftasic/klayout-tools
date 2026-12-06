@@ -6,27 +6,28 @@ paths, phase numbers and statuses in them are as they were when written. Current
 
 | File | What it was |
 |---|---|
-| [hw-fet-spec.md](hw-fet-spec.md) | The original HW_FET spec (Nov 25, 2026); the implementation is in [hw-fet.md](../guide/hw-fet.md) |
+| [hw-fet-spec.md](hw-fet-spec.md) | The original HW_FET spec; the implementation is in [hw-fet.md](../guide/hw-fet.md) |
 | [common-centroid-prep.md](common-centroid-prep.md) | CC_ARRAY design notes and literature review; the implementation is in [centroid.md](../guide/centroid.md) |
-| [sdl-hierarchy-plan.md](sdl-hierarchy-plan.md) | xschem `.sch` import, hierarchy, rooms, blocks kept as cells (all done Nov 27); its open follow-ups are in [schematic-import.md](../design/schematic-import.md) |
-| [prior-art-sdl.md](prior-art-sdl.md) | Source review of OpenLayout, the JKU plugins and others, which led to building our own `sdl` |
+| [sdl-hierarchy-plan.md](sdl-hierarchy-plan.md) | xschem `.sch` import, hierarchy, rooms, blocks kept as cells (done); its open follow-ups are in [schematic-import.md](../design/schematic-import.md) |
+| [unification.md](unification.md) | One package, one library per PDK, one macro and menu, the shared `core` (PLT-1 to PLT-3) |
+| [overlays.md](overlays.md) | Overlay layers, the tapeout GDS and the `<layout>.kt.json` sidecar (PLT-4, PLT-5) |
+| [prior-art-sdl.md](prior-art-sdl.md) | Source review of OpenLayout, the JKU plugins and others, which led to building `sdl` (now `klayout_tools.schematic`) |
 
-## Where the old plan files went (Nov 29, 2026)
+## Where earlier plan files went
 
 | Old file | Now |
 |---|---|
 | `ROADMAP.md` (phases 0–10, track R) | Rewritten as [ROADMAP.md](../ROADMAP.md) by workstream; its survey is [survey.md](../reference/survey.md) |
 | `DIGITAL_BOX_PLAN.md`, `RTL_BOX_UI_PLAN.md` | User docs in [rtl-blocks.md](../guide/rtl-blocks.md); the remaining design in [rtl.md](../design/rtl.md) |
 | `LAYOUT_XL_GAPS.md` | [layout-xl.md](../design/layout-xl.md), triaged |
-| `OVERLAY_LAYERS_PLAN.md` | [overlays.md](../design/overlays.md) |
+| `OVERLAY_LAYERS_PLAN.md` | [overlays.md](overlays.md) |
 | `PERFORMANCE_PLAN.md` | [live-performance.md](../design/live-performance.md) |
 | `PLACEMENT_PLAN.md` | [placement.md](../design/placement.md) |
-| `MENU_REORGANIZATION_PLAN.md` | Superseded by the single menu in [unification.md](../design/unification.md) |
-| `routing-session-summary.md` | Removed; the commits from Nov 28, 2026 carry the same notes |
+| `MENU_REORGANIZATION_PLAN.md` | Superseded by the single menu in [unification.md](unification.md) |
 
 ## Old phase numbers
 
-Commits, branch notes and the archived files cite phases. They map to the roadmap's items like this:
+Older commits and the archived files cite phases. They map to the roadmap's items like this:
 
 | Old phase | Items now |
 |---|---|

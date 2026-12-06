@@ -3,7 +3,7 @@
 A **config** runs a SPICE testbench with each of its cells in a chosen view: the schematic, or the netlist kpex
 extracted from the cell's layout ([extraction.md](extraction.md)). One testbench then covers pre-layout and
 post-layout simulation, and its measurements can be compared view by view. This is roadmap item SIM-1. The idea
-of binding views per cell and per instance comes from OpenLayout's config views; the code is our own.
+of binding views per cell and per instance comes from OpenLayout's config views; the code is written for klayout-tools.
 
 ## Views
 

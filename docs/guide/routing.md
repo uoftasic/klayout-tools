@@ -192,7 +192,7 @@ closes every open.
 FlexDR-style detailed routers (`routing/backends/flexdr`, `pnr_multilayer`). They route many nets at once on
 uniform tracks, with an optional Rust kernel, and their own notes say spacing, parallel-run and min-area rules are
 not modelled yet ("DRC stays OUT"). Click-and-route needs the opposite: one connection at a time, from off-grid
-analog terminals (Magic's S/D strips, gate bars, PWR_FINGER buses), legal against our rule table at every step.
+analog terminals (Magic's S/D strips, gate bars, PWR_FINGER buses), legal against the rule table at every step.
 A small maze router on the rule table was less work than adapting it.
 
 ## Small metal

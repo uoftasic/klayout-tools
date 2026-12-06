@@ -11,7 +11,7 @@ body tie, S/D metal) with one adapter per PDK would let a design, a generator or
 once. With IHP SG13G2 as a third PDK (PDK-1), this pays off three ways.
 
 - **PDKs don't have the same parameters.** Each adapter declares, per neutral parameter, one of: maps to these
-  PCell parameters (with a unit or scale), emulated by us (e.g. joined gates drawn as a metal bar where the PDK's
+  PCell parameters (with a unit or scale), emulated by the adapter (e.g. joined gates drawn as a metal bar where the PDK's
   cell has no `conn_gates`), or not available (reported, with the closest the PDK offers). PDK-only parameters
   keep the PDK's default unless asked for by name (pass-through), so nothing is lost.
 - **Equivalence, not identity:** minimum L, voltage classes and model names differ (sky130 `nfet_01v8` L 0.15

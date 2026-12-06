@@ -3,8 +3,8 @@
 Roadmap: **PLT-1** (core), **PLT-2** (the rename), **PLT-3** (RTL split and workbench); milestone **U**.
 The overlay and sidecar work that follows is **PLT-4** and **PLT-5** ([overlays.md](overlays.md)).
 Status: done (PLT-1 to PLT-3, version 0.12.0); milestone U is reached.
-Decided Nov 29, 2026: there are no users yet, so names change freely and no compatibility
-shims are kept; the product name stays `klayout-tools`.
+Decided: names change freely before the first public release, with no compatibility shims; the
+product name stays `klayout-tools`.
 Open decisions: none.
 
 ## Why
@@ -86,8 +86,7 @@ the dependency's and stay as they are.
 `pymacros/klayout_tools.lym` registers the libraries and, with a main window, installs `workbench`. The menu
 moves from Tools to one top-level **klayout-tools** menu:
 
-The layout of the menu and the sidebar's tool tree is `workbench.menu` (`ESSENTIALS`, `FOLDERS`); revised on
-Dec 1, 2026:
+The layout of the menu and the sidebar's tool tree is `workbench.menu` (`ESSENTIALS`, `FOLDERS`):
 
 | Where | Commands |
 |---|---|
@@ -128,7 +127,7 @@ power devices, matched arrays, generators and the rule table. Version 0.12.0.
    `core.props.SHARED` as a known clash. Menu actions have IDs (`schematic.live`, `route.all`, ...); the sidebar
    and the GUI test use them, and `tests/core` fails on a new menu-path lookup, layer-255 tuple, literal
    property key or technology-name map outside `core`.
-2. **PLT-2, the rename (done, Nov 30, 2026),** in six commits on one branch:
+2. **PLT-2, the rename (done),** in six commits on one branch:
    1. the packages moved under `klayout_tools` with `git mv` (history kept) and every import rewritten; the
       tests and tools follow (`tests/schematic`, `tests/matching`, `tests/pdk`, `tests/verify`,
       `tools/schematic`, `tools/verify`);
@@ -150,7 +149,7 @@ power devices, matched arrays, generators and the rule table. Version 0.12.0.
    so the committed layouts were older than their scripts, not changed by the rename. `mixed_top` contains
    nothing that was renamed and was not regenerated (that needs a LibreLane run); its signoff test passes on it.
    **Exit:** every suite passes, and every reference design passes DRC in both decks and LVS in both engines.
-3. **PLT-3, split (done, Nov 30, 2026).** `rtl` holds `blocks.py` (was `sdl/rtl.py`), `digital.py`, `ui.py`
+3. **PLT-3, split (done).** `rtl` holds `blocks.py` (was `sdl/rtl.py`), `digital.py`, `ui.py`
    and `rtl_pdn.tcl`, with `tools/rtl/` and `tests/rtl/`; `workbench` holds the sidebar, the menu, the layer
    panel and LVS. Two links still point upward and are made at call time, not by an import:
    `schematic.extensions` lets `rtl` register the "rtl" instance kind and `route` the block-pin labeller, and

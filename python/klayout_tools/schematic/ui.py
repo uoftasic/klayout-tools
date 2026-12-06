@@ -37,7 +37,7 @@ from klayout_tools.core.busy import working
 
 from klayout_tools.verify import dirty
 
-from . import check as chk, rooms, xschem
+from . import check as chk, extensions, rooms, xschem
 from . import session as sess
 
 # menu item name -> core.actions ID
@@ -415,13 +415,13 @@ class SdlUI:
         if not path or path not in have:
             return None
         from klayout_tools import pdk as pdk_rules
-        from klayout_tools.route.ui import route_width
         table = pdk_rules.get(ln["pdk"])
         nets = self._room_joined.get((id(ly), cell.cell_index(), path))
         v.transaction("Reconnect room %s" % path)
         try:
             with working("Reconnecting room %s" % path):
-                rep = rooms.reconnect(ly, cell, ln["sidecar"], table, path, width=route_width(), nets=nets)
+                width = extensions.get("route_width")()
+                rep = rooms.reconnect(ly, cell, ln["sidecar"], table, path, width=width, nets=nets)
         finally:
             v.commit()
         res = self.check(show_browser=False)

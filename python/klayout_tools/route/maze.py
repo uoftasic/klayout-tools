@@ -723,14 +723,9 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
 
 
 def net_terminals(layout, top, sidecar, table):
-    """{net: [Terminal]}: every linked instance terminal, by its schematic net."""
+    """{net: [Terminal]}: every linked instance terminal, by its schematic net (``schematic.terminals.by_net``)."""
     from klayout_tools.schematic import terminals
-    out = {}
-    for t in terminals.terminals(layout, top, sidecar, table):
-        net = sidecar["instances"][t.instance]["terminals"].get(t.name)
-        if net is not None:
-            out.setdefault(net, []).append(t)
-    return out
+    return terminals.by_net(layout, top, sidecar, table)
 
 
 def label_ports(router, terms, ports, layers=None):

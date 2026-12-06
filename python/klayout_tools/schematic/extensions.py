@@ -12,6 +12,9 @@ this registry. A package registers its handler when it is imported; ``get`` impo
                     checker's findings (MAT-2)
     "arrays"        klayout_tools.matching.arrays: the module (owners, carry, make), matched arrays (MAT-9)
     "route_nets"    klayout_tools.route.nets: the module (nets_at_point and the rest), what net a wire is on
+    "reconnect_room"  klayout_tools.route.rooms: reconnect(layout, top, sidecar, table, path, width, nets), the
+                    nets crossing a moved room's edge routed again (SCH-5)
+    "route_width"   klayout_tools.route.settings: route_width(), the wire width the Route tool draws at (RTE-11)
     "guard_ring"    klayout_tools.gen.guard_ring: body tap geometry and layers for shared well groups
     "device_kinds"  klayout_tools.power.choice: the module (device_rows, preview, overrides_for), the power cells
                     a FET can be drawn as (SCH-2, the Device setup dialog)
@@ -22,7 +25,9 @@ import importlib
 PROVIDERS = {"rtl": "klayout_tools.rtl.blocks", "label_ports": "klayout_tools.route.labels",
              "label_named_ports": "klayout_tools.route.labels",
              "constraints": "klayout_tools.matching.checker", "arrays": "klayout_tools.matching.arrays",
-             "route_nets": "klayout_tools.route.nets", "guard_ring": "klayout_tools.gen.guard_ring",
+             "route_nets": "klayout_tools.route.nets",
+             "reconnect_room": "klayout_tools.route.rooms", "route_width": "klayout_tools.route.settings",
+             "guard_ring": "klayout_tools.gen.guard_ring",
              "device_kinds": "klayout_tools.power.choice"}
 
 _registry = {}

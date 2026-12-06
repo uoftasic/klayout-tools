@@ -44,6 +44,7 @@ from klayout_tools.core.busy import working
 
 from . import branches, maze, stubs
 from . import nets as route_nets
+from .settings import route_width, set_route_width  # noqa: F401 (part of this module's API)
 
 TOOL = "klayout_tools_route"
 UNROUTE_TOOL = "klayout_tools_unroute"
@@ -53,18 +54,6 @@ GHOST_LIMIT = 60_000          # A* expansion cap for Ctrl-hover flight-line prev
 
 
 _schematic_ui = None        # the schematic-driven layout UI (schematic.ui.SdlUI), given by install()
-_width = {"um": None}       # RTE-11: the wire width routes are drawn at, um (None: each layer's minimum)
-
-
-def route_width():
-    """The wire width (um) the Route tool and the router draw at; None for each layer's minimum."""
-    return _width["um"]
-
-
-def set_route_width(width):
-    """Set the wire width for the Route tool, Ctrl+click, Shift+click and Route all (None or 0: the minimum)."""
-    _width["um"] = float(width) if width else None
-    return _width["um"]
 
 
 def _width_text(width=None):

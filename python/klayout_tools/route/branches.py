@@ -6,7 +6,7 @@ import klayout.db as db
 from klayout_tools.core import props
 
 # A numeric GDS property (core.props.ROUTE_BRANCH). The prefix distinguishes this from other users of the attribute.
-PREFIX = "klayout-tools:route:"
+PREFIX = props.ROUTE_PREFIX
 
 
 class UnrouteError(ValueError):
@@ -15,16 +15,7 @@ class UnrouteError(ValueError):
 
 def ownership(shape):
     """The branch key (creation order and UUID) and member number, if present."""
-    if not (shape.is_box() or shape.is_polygon() or shape.is_path()):
-        return None
-    value = shape.property(props.ROUTE_BRANCH)
-    if isinstance(value, str) and value.startswith(PREFIX):
-        parts = value[len(PREFIX):].split(":")
-        if len(parts) == 3:
-            order, uid, member = parts
-            if order.isdecimal() and member.isdecimal() and len(uid) == 32:
-                return (int(order), uid), int(member)
-    return None
+    return props.route_ownership(shape)
 
 
 class Branch:
@@ -42,7 +33,7 @@ class Branch:
         for name, region in geometry.items():
             shapes = self.cell.shapes(self.layout.layer(*self.table.layer(name)))
             for polygon in region.each():
-                values = {props.ROUTE_BRANCH: "%s%d:%s:%d" % (PREFIX, self.order, self.uid, self.member)}
+                values = {props.ROUTE_BRANCH: props.route_tag(self.order, self.uid, self.member)}
                 if width:
                     values[props.ROUTE_WIDTH] = "%g" % width
                 handles.append((name, shapes.insert(db.PolygonWithProperties(polygon, values))))
@@ -191,7 +182,7 @@ def adopt(layout, cell, table, metals=None):
     for branch in trunks + hanging:
         uid = uuid4().hex
         for member, i in enumerate(branch):
-            tags[slot[i]] = "%s%d:%s:%d" % (PREFIX, order, uid, member)
+            tags[slot[i]] = props.route_tag(order, uid, member)
         order += 1
     # Rewrite each layer in one go: changing shapes one by one invalidates the other handles of a large layer
     for li in {li for li, _ in tags}:

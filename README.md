@@ -6,8 +6,7 @@ are drawn by Magic's own generators, and adds the rest of the flow: schematic-dr
 by hand and by a router, live verification, power devices and power-aware analysis, matched structures,
 supporting generators, and a shared, probe-checked rule table.
 
-This repository holds both the plan and the code. The code moved here from the `roshan0282/klayout-magic-pcells`
-fork (history kept); that fork is deprecated.
+This repository holds the code, the reference designs and the plan ([docs/ROADMAP.md](docs/ROADMAP.md)).
 
 ## In KLayout
 
@@ -90,29 +89,35 @@ signoff.
 | `python/klayout_tools/matching` | CC_ARRAY: patterns, placement, routing, mismatch estimates | [centroid.md](docs/guide/centroid.md) |
 | `python/klayout_tools/gen` | GUARD_RING, VIA_STACK | [generators.md](docs/guide/generators.md) |
 | `python/klayout_tools/rtl` | RTL blocks: a Verilog block of the schematic placed as a room, sized, pinned and hardened with LibreLane, then placed back | [rtl-blocks.md](docs/guide/rtl-blocks.md) |
-| `python/klayout_tools/workbench` | The GUI wiring: the klayout-tools menu (built from the action IDs), the Layout sidebar, the layer panel's Overlays group, on-demand LVS and kpex extraction | [unification.md](docs/design/unification.md) |
-| `python/klayout_tools/libraries.py` | The `sky130_tools` and `gf180mcu_tools` libraries, registered by `pymacros/klayout_tools.lym` | [unification.md](docs/design/unification.md#klayout-libraries-one-per-pdk) |
-| `python/klayout_tools/core` | Shared by all packages: PDK lookup, overlay layers and property keys, menu actions by ID, the sidecar's path and I/O | [unification.md](docs/design/unification.md#core) |
+| `python/klayout_tools/workbench` | The GUI wiring: the klayout-tools menu (built from the action IDs), the Layout sidebar, the layer panel's Overlays group, on-demand LVS and kpex extraction | [unification.md](docs/archive/unification.md) |
+| `python/klayout_tools/libraries.py` | The `sky130_tools` and `gf180mcu_tools` libraries, registered by `pymacros/klayout_tools.lym` | [unification.md](docs/archive/unification.md#klayout-libraries-one-per-pdk) |
+| `python/klayout_tools/core` | Shared by all packages: PDK lookup, overlay layers and property keys, menu actions by ID, the sidecar's path and I/O | [unification.md](docs/archive/unification.md#core) |
 | `python/klayout_tools/pdk` | One rule table per PDK, used by all of the above; gLayout `MappedPDK` export; rule probes against the PDK decks | [rule-table.md](docs/reference/rule-table.md) |
 
 ## Install
 
-Two Salt packages side by side: klayout-magic-pcells (the dependency, `grain.xml` names the version) and this one.
+klayout-tools runs on Linux (or in the IIC-OSIC-TOOLS container): every device is drawn by Magic, and the
+PDKs are found under `PDK_ROOT` (default `/foss/pdks`). It needs KLayout 0.30.5 or newer with Python, and numpy
+in KLayout's Python; SciPy, Matplotlib and PyYAML are needed by some tools (`doctor` says which).
+
+Once klayout-tools is listed on Salt Mine (DOC-2), install it in KLayout from **Tools > Manage Packages >
+Install New Packages**; Salt installs klayout-magic-pcells, the dependency, with it. Until then, and for
+development, check out both repositories and link them into the Salt folder:
 
 ```sh
 git clone https://github.com/uoftasic/klayout-magic-pcells.git /foss/designs/klayout-magic-pcells
-git -C /foss/designs/klayout-magic-pcells checkout v0.6.3        # the version grain.xml names
-git clone https://github.com/roshan0282/klayout-tools.git /foss/designs/klayout-tools
+git -C /foss/designs/klayout-magic-pcells checkout v0.6.4        # the version grain.xml names
+git clone https://github.com/uoftasic/klayout-tools.git /foss/designs/klayout-tools
 mkdir -p ~/.klayout/salt
 ln -sfn /foss/designs/klayout-magic-pcells ~/.klayout/salt/klayout-magic-pcells
 ln -sfn /foss/designs/klayout-tools ~/.klayout/salt/klayout-tools
 ```
 
-Optional: `scripts/third_party.sh` adds two adopted plugins (instance browser, instance freeze). Do not also
-install the old `klayout-power-pcells` or `klayout-live-verify` packages: they register the same libraries and
-menus. Importing a `.sch` needs xschem and the PDK's xschemrc (both in IIC-OSIC-TOOLS). Parasitic extraction needs
-kpex (`klayout-pex`, also in IIC-OSIC-TOOLS; tested with 0.11.1). Constraint files need PyYAML (in
-IIC-OSIC-TOOLS).
+Restart KLayout and run **klayout-tools > Check installation…** (or `python3 -m klayout_tools doctor`).
+
+Optional: `scripts/third_party.sh` adds two adopted plugins (instance browser, instance freeze). Importing a
+`.sch` needs xschem and the PDK's xschemrc (both in IIC-OSIC-TOOLS). Parasitic extraction needs kpex
+(`klayout-pex`, also in IIC-OSIC-TOOLS; tested with 0.11.1). Constraint files need PyYAML (in IIC-OSIC-TOOLS).
 
 ## Tests
 

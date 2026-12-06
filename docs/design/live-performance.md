@@ -2,7 +2,7 @@
 
 Roadmap: **VER-2**; investigation **S-3** (the open question at the end).
 
-Status (Nov 28, 2026):
+Status:
 
 - **Step 1 done:** `dirty.fingerprint` gates both live ticks. The buck's idle tick went from about 400 ms to
   about 15 ms (SDL) and about 8 ms (Live DRC).
@@ -15,7 +15,7 @@ Status (Nov 28, 2026):
   machine, where the flat one took 0.5-0.9 s. Same results.
 - **Next:** step 3.4 (cache terminals), then measure again before considering step 4.
 
-Measured with `tools/schematic/bench_live.py` (headless, KLayout 0.30.12, Windows).
+Measured with `tools/schematic/bench_live.py` (headless, KLayout 0.30.12).
 
 ## Why
 
@@ -172,7 +172,7 @@ Steps, in order:
 ### 4. If still not enough: incremental or off-thread
 
 - **Incremental:** keep the previous `LayoutToNetlist` and re-extract only clusters touching the changed area.
-  This is harder, because KLayout has no incremental L2N, so it would need our own union-find over cached
+  This is harder, because KLayout has no incremental L2N, so it would need a union-find of its own over cached
   per-cell clusters. Only worth it if step 3 falls short.
 - **Off the GUI thread:** run the check in a worker process like the DRC deck (`klayout_tools.verify/worker.py`). The
   layout has to be shipped over (write the top cell plus abstracts, or a clip), and stale results dropped. The
@@ -209,7 +209,7 @@ track the trend: the buck with its power FETs at 4× fingers, or the decap fille
   `has_undo`/`has_redo` and `transaction_for_undo()`, which returns the description (two moves in a row both
   read "Move"). `Layout.update_needed()` stayed False through every edit, and `CellView.is_dirty()` stays True
   after undoing back to the saved state. The fingerprint stays the change detector.
-- **`LayoutView.is_transacting()` is true only inside our own `view.transaction` blocks.** During KLayout's
+- **`LayoutView.is_transacting()` is true only inside klayout-tools' own `view.transaction` blocks.** During KLayout's
   interactive move (Move mode: click, move, click) the layout is not touched until the second click, which
   commits one "Move" transaction, so a tick mid-move sees the old geometry and no change. Not reproduced: a
   press-drag-release move in Select mode, which synthetic mouse events did not start.

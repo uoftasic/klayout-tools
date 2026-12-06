@@ -24,7 +24,7 @@ The package is KLayout-free (except `probe`), so scripts can import it without K
 Each entry is a `Rule`: the value in um (um2 for areas), the rule id as the deck or the
 foundry manual names it, where the value was read from (`kl` the KLayout deck, `mg`
 Magic's tech file, `cif` Magic's generated layers, `tcl` Magic's device generator,
-`drm` the foundry manual, `use` a choice of ours), and, for rules a probe can check,
+`drm` the foundry manual, `use` a choice made here), and, for rules a probe can check,
 the probe kind (`width`, `space`, `enc`, `area`, `exact`) and its layers.
 `probe_ids` lists the deck's own name when it differs from the manual's.
 

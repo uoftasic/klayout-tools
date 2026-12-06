@@ -136,9 +136,9 @@ def fill_implants(layout, top, table, a, ia, b, ib):
     stops 0.06 um short at each end, NP.2 wants 0.4): each layer's union closed by half its minimum spacing, near
     the shared strip only, put in a cell of its own (``ABUT_FILL_<a>_<b>``) placed in ``top``. Returns the number
     of layers filled."""
-    from klayout_tools.gen.rules import _NAMES
+    from klayout_tools import pdk as pdk_rules
     remove_fill(layout, top, a, b)
-    names = _NAMES.get(table.name, {})
+    names = pdk_rules.GENERIC_LAYERS.get(table.name, {})
     near = db.Box(ia.bbox() & ib.bbox())
     fills = {}
     for generic in ("nsdm", "psdm", "nwell"):

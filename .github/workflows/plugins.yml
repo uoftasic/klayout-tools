@@ -27,7 +27,7 @@ permissions:
 
 env:
   KMP_IMAGE: hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380
-  KMP_REF: v0.6.3
+  KMP_REF: v0.6.4
 
 jobs:
   tests:

@@ -27,6 +27,10 @@ what each tool does and `docs/ROADMAP.md` for what is planned.
   (PWR_FINGER, HW_FET, RTL blocks).
 - **Overlay layers and property keys live in `core`.** Don't invent new layer numbers or keys locally.
 - **Menu items are built from action IDs in `core`**; add an action there, not a raw menu entry.
+- **Imports run one way:** `core ← pdk ← schematic ← route, gen, verify, power, matching, rtl, sim ← workbench`.
+  `schematic` never imports `route`, `gen` or the others, not even inside a function. Shared data goes down
+  (`pdk`, `core.props`); code that needs a higher package is reached through `schematic.extensions` (register it
+  in the provider and name it in `PROVIDERS`). `tests.core.test_imports` (fast tier) checks this.
 - **Edits made in the GUI are one undo step** each (a move, an array, a room copy); keep it that way.
 
 ## Roadmap and docs conventions (checked by `tests/docs`)
@@ -38,6 +42,9 @@ what each tool does and `docs/ROADMAP.md` for what is planned.
 - Every design doc names its roadmap items in its first lines and is cited from the roadmap.
 - Relative links in Markdown must resolve.
 - Session notes go in commit messages, not in `docs/`.
+- The docs are public. No project history or dev-log stamps ("decided Nov 29", "done Dec 2"), no first person
+  ("our router", "we"), no internal framing (pace, who builds it, private plans). Keep a date only where it pins a
+  measurement or a source review, next to the tool version or commit.
 - Things that pass tests but need a person in KLayout go in `TO_TEST.md`, with leads if something is broken.
 
 ## Commits
@@ -50,8 +57,8 @@ what each tool does and `docs/ROADMAP.md` for what is planned.
 ## Tests
 
 The tests need the iic-osic-tools container (KLayout, Magic, netgen, xschem, the PDKs) and a
-klayout-magic-pcells checkout (`$KMP_REPO`, else `../klayout-magic-pcells`). This machine is Windows with
-Docker, so run them through the pinned image:
+klayout-magic-pcells checkout (`$KMP_REPO`, else `../klayout-magic-pcells`). Inside the container, run
+`scripts/check.sh` directly; from a host with Docker, run them through the pinned image:
 
 ```sh
 KMP_REPO=/path/to/klayout-magic-pcells scripts/in_image.sh 'scripts/check.sh'                  # fast tier, ~40 s

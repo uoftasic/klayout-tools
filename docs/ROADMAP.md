@@ -2,12 +2,12 @@
 
 The goal is a Virtuoso-style IC layout flow built on KLayout for the open PDKs: sky130A, gf180mcuD and IHP
 SG13G2. It should carry a whole analog, mixed-signal or power block from an xschem schematic to a clean,
-signed-off GDS, reusing mature tools where they exist. Our own effort goes where nobody else works: power devices
-and power-aware signoff, matching and constraints, schematic-driven layout and routing, RTL blocks inside an
-analog layout, and the editing details that make these usable.
+signed-off GDS, reusing mature tools where they exist. New work goes where existing open tools leave gaps: power
+devices and power-aware signoff, matching and constraints, schematic-driven layout and routing, RTL blocks inside
+an analog layout, and the editing details that make these usable.
 
-This file is **the only plan**. It was rewritten on Nov 29, 2026 to merge the separate plan files and drop the
-old phase numbers. [archive/README.md](archive/README.md) maps the old phases to the items below.
+This file is **the only plan**. [archive/README.md](archive/README.md) maps the phase numbers of earlier plans to
+the items below.
 
 **Who it is for:**
 
@@ -19,8 +19,8 @@ old phase numbers. [archive/README.md](archive/README.md) maps the old phases to
 | Teacher / student | Tutorials, reference designs, forgiving feedback in the editor |
 | Tool developer | A clean Python API and a shared rule table |
 
-**Effort** is a relative size, in weeks for one person working by hand at about 8 h/week. The project is built
-mostly by AI agents, so it is not calendar time: see [Effort](#effort) for the measured pace.
+**Effort** is a relative size, in part-time weeks for one person; it compares items and is not a schedule. See
+[Effort](#effort) for the totals.
 
 ## How this plan works
 
@@ -47,7 +47,7 @@ the pinned iic-osic-tools 2026.11 image.
 
 | Area | What exists | PDKs | Guide |
 |---|---|---|---|
-| Device libraries (dependency) | Magic-backed PCells for every device; Magic DRC, extraction and netgen LVS from a Magic menu | sky130A, gf180mcuD, IHP | [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells) 0.6.3 |
+| Device libraries (dependency) | Magic-backed PCells for every device; Magic DRC, extraction and netgen LVS from a Magic menu | sky130A, gf180mcuD, IHP | [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells) 0.6.4 |
 | Shared rule table | `klayout_tools.pdk`: layers, rules, conductor stack, device bodies, gLayout export, probes against the KLayout decks (63/63, 35/35) and Magic | sky130A, gf180mcuD | [rule-table.md](reference/rule-table.md) |
 | Schematic-driven layout | `.sch` or netlist import, hierarchy flattened, rooms and repeated layout, laid-out blocks kept as cells, GDS-safe link, terminals from geometry, opens/shorts/flight lines (live), ECO; MOS, poly resistors, MIM/MOM caps, diodes, BJTs | sky130A, gf180mcuD | [schematic.md](guide/schematic.md) |
 | Routing | Hand wiring that follows the cursor, maze routing by flight line or to a locked destination, Route all, Label ports, Unroute branch, Move Routed | sky130A, gf180mcuD | [routing.md](guide/routing.md) |
@@ -62,17 +62,16 @@ the pinned iic-osic-tools 2026.11 image.
 | CC_ARRAY | Common-centroid arrays of any Magic device, dummies, report with mismatch estimate, balanced MOS router | sky130A; gf180mcuD spacing | [centroid.md](guide/centroid.md) |
 | GUARD_RING, VIA_STACK | Ring along any Manhattan outline; via stack sized by area or current | sky130A, gf180mcuD | [generators.md](guide/generators.md) |
 | Reference designs | 5T OTA (both PDKs), LDO, buck stage, Miller OTA, bandgap, mixed-signal top (sky130A); all DRC-clean and LVS-matched in both engines | sky130A, gf180mcuD | [designs/README.md](../designs/README.md) |
-| Shared core | `klayout_tools.core`: PDK lookup, overlay-layer and property-key registries, menu actions by ID, sidecar paths and I/O; every package uses it (PLT-1) | — | [unification.md](design/unification.md#core) |
+| Shared core | `klayout_tools.core`: PDK lookup, overlay-layer and property-key registries, menu actions by ID, sidecar paths and I/O; every package uses it (PLT-1) | — | [unification.md](archive/unification.md#core) |
 | Adopted tools | JKU productivity suite (in the image), mwolodzk instance browser and freeze (`scripts/third_party.sh`), KLayout's net tracer | — | — |
 
-## Decisions (Nov 29, 2026)
+## Decisions
 
-- **One package, renamed.** Python moves under one namespace, `klayout_tools`. Each PDK gets one library
-  (`sky130_tools`, `gf180mcu_tools`, `sg13g2_tools`) holding all our cells for that PDK. There is one autorun
-  macro and one top-level menu. The product name stays `klayout-tools` for now. Details:
-  [design/unification.md](design/unification.md).
+- **One package.** The Python code lives under one namespace, `klayout_tools`. Each PDK gets one library
+  (`sky130_tools`, `gf180mcu_tools`, `sg13g2_tools`) holding all of klayout-tools' cells for that PDK. There is
+  one autorun macro and one top-level menu. Details: [archive/unification.md](archive/unification.md).
 - **Rooms and RTL pin plans leave the GDS.** One sidecar, `<layout>.kt.json`, holds the schematic link, rooms,
-  pin plans and run state ([design/overlays.md](design/overlays.md)).
+  pin plans and run state ([archive/overlays.md](archive/overlays.md)).
 - **RTL blocks are a full workstream**, since mixed-signal designs need them. A digital box's supplies are
   explicit pins on its xschem symbol.
 - **Three PDKs.** sky130A, gf180mcuD and IHP SG13G2 are all in scope. Where an item is hard, it is done on
@@ -80,11 +79,10 @@ the pinned iic-osic-tools 2026.11 image.
 - **HW_FET is ported with full functionality** to every PDK, including the rotated 45° waffle that gf180mcuD and
   IHP allow. The finding that HW_FET loses 2.2–3.6× on Ron·area (metal and contacts counted on both devices) is
   provisional until `ron` is validated (PWR-1).
-- **Virtuoso gap triage** ([design/layout-xl.md](design/layout-xl.md)): wells and taps for a group, standard
-  cells in SDL, MOS abutment (stage A) and per-net router rules are planned. Live R and C while routing and our
-  own multi-gate MOS row are in the backlog. PDK migration and stretch handles are not planned. Changed Dec 1–2:
-  dragging route segments (RTE-10) and updating the schematic's device parameters from the layout (SCH-8) are
-  planned.
+- **Gaps against Virtuoso Layout XL** ([design/layout-xl.md](design/layout-xl.md)): wells and taps for a
+  group, standard cells in SDL, MOS abutment (stage A), per-net router rules, dragging route segments (RTE-10)
+  and updating the schematic's device parameters from the layout (SCH-8) are planned. Live R and C while routing
+  and a native multi-gate MOS row are in the backlog. PDK migration and stretch handles are not planned.
 - **New generators:** VIA_WALL, DECAP_FILL, the tapped resistor string and the bandgap BJT array.
 - **Initial placement aims at a good first draft** ([design/placement.md](design/placement.md)).
 - **Upstream findings stay on hold:** they are recorded with repros, not filed.
@@ -117,9 +115,9 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
   widths per route, RTE-11, which its power nets need, are built). RTL on
   gf180mcuD (RTL-9).
 - **Layer options:** sky130A's (PDK-3) before gf180mcuD's metal stacks (PDK-4).
-- **ASIC Zoo (TPO):** in the order its plan sets: TPO-1, TPO-7 and TPO-8 first (small, and enough for a member
-  to start safely), then TPO-2 and TPO-3 with the ASIC Zoo cell template as their first real template, TPO-4,
-  then TPO-5 and TPO-6.
+- **Shared tapeout programs (TPO):** TPO-1, TPO-7 and TPO-8 first (small, and enough for a new user to start
+  safely), then TPO-2 and TPO-3 with ASIC Zoo's cell template as their first real template, TPO-4, then TPO-5
+  and TPO-6.
 - **Later:** everything else, in the cut order below.
 
 ## Workstreams
@@ -163,7 +161,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-10 | Drag route segments: move a run perpendicular to itself with its neighbours stretching, end jogs, snap and merge with a parallel run, corner flip, split a run to add a bend; centrelines recorded per leg and redrawn through the router's clean-up and checks | Planned | Should | 2.5–3.5 (phase A 1–1.5) | — | [layout-xl.md §7](design/layout-xl.md#proposed-dragging-route-segments-rte-10) |
 | RTE-11 | Wire width per route (first step before RTE-7): a width for the leg being drawn in the Route tool (`[` / `]` or a width field, snapped to the grid, never below the minimum) and a `width` argument to the maze router and Route all; clearances, dressing and checks sized from that width instead of the layer's minimum; a layer change on a wide wire gets a via array sized to the wire (the VIA_STACK cut rules); the width kept in the branch record so Move Routed, Unroute and RTE-10 keep it (done: the engine, `[` `]` and Route width in the Route tool, via arrays with gf180mcuD's array spacing, the width kept on the branch, clean in both decks on both PDKs; the keys checked under Xvfb, every route suite passing; left: Move with routing on a wide branch of a reference design, where 1 um routes refuse to move while thinner ones do, see TO_TEST.md) | Partial | Should | 0.25 | — | [routing.md](guide/routing.md#wire-width) |
 | RTE-12 | Unroute connection: click a wire and remove only the stretch between the two nearest junctions (a tee, a via stack to other routing, or a device or block pin), whatever order the branches were drawn in; Unroute branch refuses or takes too much when a later branch landed on the one clicked. Junctions from the routed metal's connectivity, not from branch tags; what is left dangling goes the way Remove stubs takes it; one undo step | Done | Should | — | — | [routing.md](guide/routing.md#unroute-a-connection) |
-| RTE-13 | Faster editing on mid-size designs: lag in the Route tool and while routing on designs as small as the Miller OTA. The fixes S-17 points to (likely: incremental extraction after a route instead of the whole cell, connectivity re-checked only around what changed, previews built on a cached grid) (done Dec 2, 2026: bounded searches with a shared budget, byte-sized grid masks and an exact 3D heuristic, the hover grid no longer rebuilt on every move, capped Ctrl-hover previews, Remove stubs on cached cell abstracts (V. Prajapati); a hover over a spot no wire can reach fails at once: on the Miller OTA such previews took 63 ms on average and up to 272 ms, now 1 ms and 6 ms; Move Routed previews wait for the cursor to rest (twice the last plan's time, up to 0.8 s) and are kept per offset, so a drag no longer stalls on a plan per grid step (0.22 s per plan on the Miller OTA, 0.51 s with 2 um wires). the router's extraction now runs on the placed cells' cached abstracts (Move Routed plans share them with their scratch copy): a plan on the buck 5.0 s on average to 1.2 s, on the Miller OTA with 2 um wires 0.51 s to 0.34 s. Left: the maze search and grid build per reconnecting wire, which now dominate) | Partial | Should | 0.75–1.5 | S-17 | — |
+| RTE-13 | Faster editing on mid-size designs: lag in the Route tool and while routing on designs as small as the Miller OTA. The fixes S-17 points to (likely: incremental extraction after a route instead of the whole cell, connectivity re-checked only around what changed, previews built on a cached grid) (done: bounded searches with a shared budget, byte-sized grid masks and an exact 3D heuristic, the hover grid no longer rebuilt on every move, capped Ctrl-hover previews, Remove stubs on cached cell abstracts (V. Prajapati); a hover over a spot no wire can reach fails at once: on the Miller OTA such previews took 63 ms on average and up to 272 ms, now 1 ms and 6 ms; Move Routed previews wait for the cursor to rest (twice the last plan's time, up to 0.8 s) and are kept per offset, so a drag no longer stalls on a plan per grid step (0.22 s per plan on the Miller OTA, 0.51 s with 2 um wires). the router's extraction now runs on the placed cells' cached abstracts (Move Routed plans share them with their scratch copy): a plan on the buck 5.0 s on average to 1.2 s, on the Miller OTA with 2 um wires 0.51 s to 0.34 s. Left: the maze search and grid build per reconnecting wire, which now dominate) | Partial | Should | 0.75–1.5 | S-17 | — |
 | RTE-14 | Fix an antenna by hand: on a hand-routed trace (or from a marker of the antenna check, PLT-6), add the PDK's antenna diode at the gate end and wire it to the trace, or break the trace with a jump to a higher metal near the gate; placed through the router so it is DRC clean, one undo step, the antenna check run again on the net | Planned | Should | 0.5–1 | PLT-6 | — |
 | RTE-15 | Routing order: priority groups of nets (set like a layer list in Route > Routing order...) that Route all routes first, group by group, then the rest; stored in the link | Done | Should | — | — | [routing.md](guide/routing.md#routing-order) |
 
@@ -206,14 +204,14 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| PWR-1 | Validate `ron` and `finger.ron_metal` against Magic `extresist` (small array) and Elmer (3×3); add the diffusion under the squares and current crowding if the error is large; rerun the HW_FET vs PWR_FINGER comparison (done Dec 3, 2026: diffusion added, finger FETs to W 200 agree with `extresist` within -7 to +18 %, kpex confirms metal and contacts within 4–14 %, and the comparison is rerun with the diffusion on both devices, HW_FET still 2.5–3.7× worse on Ron·A. Left, blocked: Elmer is not in the 2026.11 image, so HW_FET's diffusion (27–49 % below `extresist` on the 4x4) has no independent check and its figures stay a lower bound) | Partial | Must | 1–1.5 | — | [power-analysis.md](guide/power-analysis.md) |
+| PWR-1 | Validate `ron` and `finger.ron_metal` against Magic `extresist` (small array) and Elmer (3×3); add the diffusion under the squares and current crowding if the error is large; rerun the HW_FET vs PWR_FINGER comparison (done: diffusion added, finger FETs to W 200 agree with `extresist` within -7 to +18 %, kpex confirms metal and contacts within 4–14 %, and the comparison is rerun with the diffusion on both devices, HW_FET still 2.5–3.7× worse on Ron·A. Left, blocked: Elmer is not in the 2026.11 image, so HW_FET's diffusion (27–49 % below `extresist` on the 4x4) has no independent check and its figures stay a lower bound) | Partial | Must | 1–1.5 | — | [power-analysis.md](guide/power-analysis.md) |
 | PWR-2 | Gate RC for PWR_FINGER, so Ron·Qg compares generator against generator | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#the-same-for-pwr_finger-gate---finger) |
 | PWR-3 | `ron` and `gate` for any net or device (pad to device), with the same heatmap | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#any-net-pad-to-devices-pwr-3) |
 | PWR-4 | EM/IR from simulated currents (CACE/ngspice branch currents mapped onto nets, `ron.Mesh` for density and IR); limits as inputs flagged unverified | Done | Must | — | — | [power-analysis.md](guide/power-analysis.md#em-and-ir-from-simulated-currents-pwr-4) |
 | PWR-5 | Power and general ERC: voltage-aware spacing, latch-up for any layout, SOA, ESD clamp path, floating gates and wells, missing taps (left: ESD clamp paths, SOA from waveforms, latch-up on gf180mcuD) | Partial | Should | 0.5 | — | [erc.md](guide/erc.md) |
 | PWR-6 | Average power and power density from a transient simulation, mapped onto the layout | Planned | Should | 1 | PWR-4 | — |
 | PWR-7 | PWR_FINGER on gf180mcuD (`nfet_03v3`, `pfet_03v3`, `nfet_05v0`, `pfet_05v0`; metal2 or metal2+metal3 buses, body tied to the source or its own B pin; one tile): DRC-clean in KLayout and Magic, LVS-matched in KLayout and netgen; Ron, Ron·area and Ron·Qg from `finger.point` with gf180's resistances and models | Done | Should | — | — | [pwr-finger.md](guide/pwr-finger.md#on-gf180mcud) |
-| PWR-12 | PWR_FINGER on IHP SG13G2 (split from PWR-7 on Dec 3, 2026, so the gf180mcuD part did not wait on PDK-1) | Planned | Should | 0.5–1 | PDK-1 | — |
+| PWR-12 | PWR_FINGER on IHP SG13G2 (split from PWR-7 so the gf180mcuD part does not wait on PDK-1) | Planned | Should | 0.5–1 | PDK-1 | — |
 | PWR-13 | Qg with the gate wiring: the gate net's capacitance from kpex added to the model's charge, in `finger.point` and `sweep.point` on both PDKs, and HW_FET compared with PWR_FINGER again | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#qg-with-the-gate-wiring-pwr-13) |
 | PWR-8 | HW_FET on gf180mcuD and IHP SG13G2 with full functionality, including the rotated 45° waffle | Planned | Should | 3–4 | PDK-1, PWR-12 | [hw-fet.md](guide/hw-fet.md#limits) |
 | PWR-9 | HV devices in both power generators (gf180mcuD 10 V LDMOS, IHP HV) | Planned | Could | 1 | S-12, PWR-8 | — |
@@ -225,7 +223,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
 | RTL-1 | Supply pins as explicit pins on the RTL symbol; edge supply pins with strict signal-pin matching | Done | Must | — | — | [rtl-blocks.md](guide/rtl-blocks.md) |
-| RTL-2 | Pin editing: placed buses and port ranges flip to the opposite edge or rotate to an adjacent one in one undo step; named pin groups kept with the room; ports spread evenly over an edge (done Dec 2, 2026: rotation, named groups, spreading; splitting is two ranges). Left: groups that follow a mirrored room, a picker that stays open with multiple selections, a one-step fix in the pin check for every displaced pin at once (after a library change: each snapped to the nearest free track on its edge, previewed, one undo step; today each pin is placed by hand); found (bug): after pins are moved and the block is hardened again, the pin-plan overlay (255/21, dashed grey) still shows the old pin positions | Partial | Should | 0.75 | — | [rtl.md](design/rtl.md#defining-the-pins) |
+| RTL-2 | Pin editing: placed buses and port ranges flip to the opposite edge or rotate to an adjacent one in one undo step; named pin groups kept with the room; ports spread evenly over an edge (done: rotation, named groups, spreading; splitting is two ranges). Left: groups that follow a mirrored room, a picker that stays open with multiple selections, a one-step fix in the pin check for every displaced pin at once (after a library change: each snapped to the nearest free track on its edge, previewed, one undo step; today each pin is placed by hand); found (bug): after pins are moved and the block is hardened again, the pin-plan overlay (255/21, dashed grey) still shows the old pin positions | Partial | Should | 0.75 | — | [rtl.md](design/rtl.md#defining-the-pins) |
 | RTL-3 | Timing: per-port and per-bus overrides, min/max delays, load and slew, expert SDC files | Done | Should | — | — | [rtl-blocks.md](guide/rtl-blocks.md) |
 | RTL-4 | Floorplan: user-drawn exclusion regions, routing obstructions, validated buffer reservations | Planned | Could | 1–2 | S-4, S-5, S-6 | [rtl.md](design/rtl.md#library-selection-and-floorplanning-preview) |
 | RTL-5 | Live DRC at the box edge and its pins against the surrounding layout | Done | Should | — | — | [rtl-blocks.md](guide/rtl-blocks.md) |
@@ -265,11 +263,11 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| PLT-1 | Shared `core`: one PDK lookup, overlay layer and property-key registries, action registry, sidecar I/O | Done | Must | — | — | [unification.md](design/unification.md) |
-| PLT-2 | The rename: `klayout_tools` namespace, one library per PDK, one autorun macro, one top-level menu, `grain.xml`; every reference design regenerated and signed off again; version 0.12 | Done | Must | — | — | [unification.md](design/unification.md) |
-| PLT-3 | RTL split out of `schematic`; sidebar and menus moved into `workbench`, so dependencies run one way | Done | Must | — | — | [unification.md](design/unification.md) |
-| PLT-4 | Overlays: layer-panel group, CC_ARRAY labels to 255/30, failed PCells fail signoff, Save tapeout GDS, lost-room warning | Done | Should | — | — | [overlays.md](design/overlays.md) |
-| PLT-5 | Rooms and RTL pin plans in `<layout>.kt.json`, edited through an overlay layout | Done | Should | — | — | [overlays.md](design/overlays.md#part-c-as-built) |
+| PLT-1 | Shared `core`: one PDK lookup, overlay layer and property-key registries, action registry, sidecar I/O | Done | Must | — | — | [unification.md](archive/unification.md) |
+| PLT-2 | The rename: `klayout_tools` namespace, one library per PDK, one autorun macro, one top-level menu, `grain.xml`; every reference design regenerated and signed off again; version 0.12 | Done | Must | — | — | [unification.md](archive/unification.md) |
+| PLT-3 | RTL split out of `schematic`; sidebar and menus moved into `workbench`, so dependencies run one way | Done | Must | — | — | [unification.md](archive/unification.md) |
+| PLT-4 | Overlays: layer-panel group, CC_ARRAY labels to 255/30, failed PCells fail signoff, Save tapeout GDS, lost-room warning | Done | Should | — | — | [overlays.md](archive/overlays.md) |
+| PLT-5 | Rooms and RTL pin plans in `<layout>.kt.json`, edited through an overlay layout | Done | Should | — | — | [overlays.md](archive/overlays.md#part-c-as-built) |
 | PLT-6 | Tapeout target: density per 700 µm window (from 70 µm tiles), fill as a separate cell with keepouts from the sidecar, Magic antenna check; then seal ring, merge and one "run everything" target (done: sky130A density, `python3 -m klayout_tools.verify.fill`; the antenna check with Magic on both PDKs, `verify.antenna`; Verify > Tapeout checks with both in the marker browser; fill with Magic as a cell of its own, thinned to the limits, merged for the foundry, Magic DRC clean; gf180mcuD density (whole die) and fill (the PDK's KLayout script, keepouts on NDMY); keepouts drawn on their own overlay (Draw fill keepout); Save tapeout GDS with fill in the background; the seal ring from each PDK's generator; one command from the working layout to the checked foundry GDS, `python3 -m klayout_tools.verify.tapeout`, on both PDKs) | Done | Should | — | PLT-4 | [tapeout-checks.md](design/tapeout-checks.md#plt-6-density-fill-and-antenna) |
 | PLT-7 | GUI regression: switching cells with a deck job pending, tab and live-check settings kept when the dock collapses | Done | Should | — | PLT-3 | `tests/gui/test_regress_gui.py` |
 | PLT-8 | Visual layout diff in pull requests (per-layer XOR). The comparison CLI writes an inspectable GDS with `--xor-gds diff.gds`; left: publish the diff on pull requests | Partial | Could | 1 | — | [compare_gds.py](../tools/compare_gds.py) |
@@ -291,18 +289,18 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 What a shared chip or a Tiny Tapeout program needs from klayout-tools, kept general: ASIC Zoo (80 × 50 µm analog
 cells on a Tiny Tapeout tile) is the first user, and its specifics (the cell template, pin map, current limits,
 tutorial, examples) live in a repository of its own that only fills these in. The rule for the split: if another
-program would use it, it is here. The ASIC Zoo plan numbers these K1–K8.
+program would use it, it is here.
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| TPO-1 | Layer and device limits (K1): a per-layout setting in the sidecar, the highest metal and any forbidden devices (sky130 MIM puts its top plate on met4); the Route tool, the router, VIA_STACK and the device list obey it, live DRC flags any shape outside it | Planned | Should | 0.25 | — | — |
-| TPO-2 | Cell templates (K2): a YAML format for a cell's outline, pins (name, edge, layer, size), power pads and limits (TPO-1); New layout from template draws the outline, pins and pads, and the same file writes a matching xschem symbol so the schematic import links to the pins. The pads take the strap-to-pad stacks of VIA_STACK and RTL-6 | Planned | Should | 0.5–1 | TPO-1 | — |
-| TPO-3 | Check against a template (K3): under Verify, everything inside the outline, only allowed layers and devices, each pin present by name on its edge, power pads clear and connected, optionally each matched pair a CC_ARRAY; results in the marker browser and the signoff receipt (VER-8) | Planned | Should | 0.25 | TPO-2 | — |
-| TPO-4 | Tiny Tapeout analog export (K4): any tile size, a pin map file (template pin to ua / ui_in / uo_out), unused outputs tied low, met4 power stripes onto the template's pads; writes `gds/<top>.gds`, `lef/<top>.lef` (Magic `lef write -pinonly`), `src/project.v` as a black box and the `info.yaml` fields | Planned | Should | 0.5–1 | TPO-2 | — |
-| TPO-5 | Testbenches from a template's ports (K5): pins carry a role (supply, ground, bias current, enable, input, output, unused); a CACE file with the stimulus for each, schematic and kpex views, the corners (SIM-7), Monte Carlo, and supply-current checks whose limits the template sets | Planned | Should | 1.5–2 | TPO-2, SIM-2 | — |
-| TPO-6 | Run a target (K6): one command running a list of steps from a file (DRC, LVS, template check, extraction, CACE, export). PLT-6's `verify.tapeout` is the fixed foundry-GDS sequence it generalises | Planned | Should | 0.25 | PLT-6 | — |
-| TPO-7 | Fix the install (K7): klayout-tools lives in a private repository (`roshan0282/klayout-tools`), and the README, `grain.xml` and the power-library guide clone or link it there; publish it where members can install it (beside `uoftasic/klayout-magic-pcells`, where the PCells are maintained) and point those at it; then DOC-2 (Salt Mine, IIC-OSIC-TOOLS) | Planned | Should | 0.1 | — | [README](../README.md) |
-| TPO-8 | Check Tiny Tapeout accepts our GDS (K8): run Tiny Tapeout's gds and precheck actions on a saved tapeout GDS of the 5T OTA; confirm the hierarchy stays as Magic wants it | Planned | Should | 0.25 | — | — |
+| TPO-1 | Layer and device limits: a per-layout setting in the sidecar, the highest metal and any forbidden devices (sky130 MIM puts its top plate on met4); the Route tool, the router, VIA_STACK and the device list obey it, live DRC flags any shape outside it | Planned | Should | 0.25 | — | — |
+| TPO-2 | Cell templates: a YAML format for a cell's outline, pins (name, edge, layer, size), power pads and limits (TPO-1); New layout from template draws the outline, pins and pads, and the same file writes a matching xschem symbol so the schematic import links to the pins. The pads take the strap-to-pad stacks of VIA_STACK and RTL-6 | Planned | Should | 0.5–1 | TPO-1 | — |
+| TPO-3 | Check against a template: under Verify, everything inside the outline, only allowed layers and devices, each pin present by name on its edge, power pads clear and connected, optionally each matched pair a CC_ARRAY; results in the marker browser and the signoff receipt (VER-8) | Planned | Should | 0.25 | TPO-2 | — |
+| TPO-4 | Tiny Tapeout analog export: any tile size, a pin map file (template pin to ua / ui_in / uo_out), unused outputs tied low, met4 power stripes onto the template's pads; writes `gds/<top>.gds`, `lef/<top>.lef` (Magic `lef write -pinonly`), `src/project.v` as a black box and the `info.yaml` fields | Planned | Should | 0.5–1 | TPO-2 | — |
+| TPO-5 | Testbenches from a template's ports: pins carry a role (supply, ground, bias current, enable, input, output, unused); a CACE file with the stimulus for each, schematic and kpex views, the corners (SIM-7), Monte Carlo, and supply-current checks whose limits the template sets | Planned | Should | 1.5–2 | TPO-2, SIM-2 | — |
+| TPO-6 | Run a target: one command running a list of steps from a file (DRC, LVS, template check, extraction, CACE, export). PLT-6's `verify.tapeout` is the fixed foundry-GDS sequence it generalises | Planned | Should | 0.25 | PLT-6 | — |
+| TPO-7 | Fix the install: publish klayout-tools at `uoftasic/klayout-tools`, beside klayout-magic-pcells, and point the README, `grain.xml` and the power-library guide there (done: published with tag v0.12.0; both grain URLs end in `.git` so Salt fetches them with git; `doctor` checks numpy, SciPy, Matplotlib and PyYAML; left: klayout-magic-pcells' grain names no `<url>`); then DOC-2 (Salt Mine, IIC-OSIC-TOOLS) | Partial | Should | 0.1 | — | [README](../README.md#install) |
+| TPO-8 | Check Tiny Tapeout accepts klayout-tools' GDS: run Tiny Tapeout's gds and precheck actions on a saved tapeout GDS of the 5T OTA; confirm the hierarchy stays as Magic wants it | Planned | Should | 0.25 | — | — |
 
 ### DOC: Documentation and adoption
 
@@ -326,17 +324,17 @@ program would use it, it is here. The ASIC Zoo plan numbers these K1–K8.
 | S-10 | Do the PDKs' SPICE models read layout-dependent parameters (SA/SB, SCA) at all? | LDE extraction (backlog) |
 | S-11 | Which mismatch parameters (Pelgrom A_VT, A_β; resistor and capacitor matching) each PDK publishes | MAT-5 |
 | S-12 | Which HV devices each PDK offers with a usable model and DRC | PWR-9 |
-| S-13 | Which placement encoding (coordinates, sequence pair, B*-tree). Answered Dec 3, 2026: coordinates with a constraint-graph legaliser are enough for a first draft; sequence pairs when symmetry constraints come (PLC-4) | PLC-1 |
+| S-13 | Which placement encoding (coordinates, sequence pair, B*-tree). Answered: coordinates with a constraint-graph legaliser are enough for a first draft; sequence pairs when symmetry constraints come (PLC-4) | PLC-1 |
 | S-14 | OpenOrchestrator's licence, if cross-probing uses it rather than xschem's Tcl server (moot: SCH-1 uses xschem's Tcl server) | SCH-1 |
 | S-15 | Which reference designs already exist as open designs that could be reused rather than redrawn | REF |
 | S-16 | GF180MCU-D and IHP SG13G2 library fit measured. For the encoder, the best fit on each PDK is the GF180 7-track 3.3 V library and IHP's 1.2 V library | RTL-9 |
-| S-17 | Where the time goes when routing and editing mid-size designs (the Miller OTA, then the buck and the bandgap): a profile of hand wiring, Ctrl+click, Route all, Move with routing and live connectivity, separating extraction (`check.extract` runs on the whole cell after every inserted route), the connectivity check after each wire, the grid build, the A* search, clean-up and checks, and marker drawing; which of them grow with the design and not with the edit First finding (Dec 2, 2026): plain hover over a blocked spot ran the detour search to its limit on every mouse move; second: what grows with the design is the router's flat whole-cell extraction, run after every wire a Move Routed plan adds (0.25 s each on the buck, 76 % of a 5 s plan; fixed with the cell abstracts). Then the maze search and grid build per wire (~30 ms each, more with wide wires) | RTE-13 |
+| S-17 | Where the time goes when routing and editing mid-size designs (the Miller OTA, then the buck and the bandgap): a profile of hand wiring, Ctrl+click, Route all, Move with routing and live connectivity, separating extraction (`check.extract` runs on the whole cell after every inserted route), the connectivity check after each wire, the grid build, the A* search, clean-up and checks, and marker drawing; which of them grow with the design and not with the edit. First finding: plain hover over a blocked spot ran the detour search to its limit on every mouse move; second: what grows with the design is the router's flat whole-cell extraction, run after every wire a Move Routed plan adds (0.25 s each on the buck, 76 % of a 5 s plan; fixed with the cell abstracts). Then the maze search and grid build per wire (~30 ms each, more with wide wires) | RTE-13 |
 
 ## Backlog
 
 Not scheduled. An item moves into a workstream when it is needed.
 
-- **Editing:** live R and C while routing ([§3](design/layout-xl.md#3-electrically-aware-editing-ead)), our own multi-gate
+- **Editing:** live R and C while routing ([§3](design/layout-xl.md#3-electrically-aware-editing-ead)), a native multi-gate
   MOS row with folding ([§1 stage B](design/layout-xl.md#1-abutment-chaining-and-folding)), a dedicated
   room-pick mode, a translucent room fill (shelved).
 - **Devices and generators:** a sense FET in HW_FET (PWR_FINGER's is PWR-11) and segmented FET (HW_FET and PWR_FINGER), capacitor DAC generator,
@@ -386,17 +384,10 @@ Summed from the item rows above (backlog and investigations not included):
 | DOC | 2 | — |
 | **Total** | **about 69.35–85.1** | **1.25–1.75** |
 
-By hand that would be two to two and a half years at 8 h/week (recomputed Dec 3, 2026). **Measured pace:** the
-project started on Nov 24, 2026 and is built mostly by AI agents (Claude, Codex) with a person reviewing and
-testing. From Nov 29, when items got IDs, to Dec 3, items first estimated at 44–50 weeks were finished
-(35–38 weeks done, about 8.5–12 more on partial items), so about 9 estimated weeks per calendar day. At that pace
-the remaining work is about two weeks of calendar time. Treat that as a lower bound. The work done so far was
-mostly sky130A work on tools the agents can run headless. What is left includes a new PDK (IHP SG13G2), hand
-testing in KLayout ([TO_TEST.md](../TO_TEST.md)), a new user trying the tutorial (M6), and upstream blockers
-(kpex on the buck, REF-1; Elmer, PWR-1). The checks a person has to do may set the pace, not the coding. The
-earlier plan came to 36–50 weeks; the difference is the decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL workstream,
-the triaged Virtuoso gaps, the new generators and the TPO workstream) plus items that were previously unestimated.
-The open Must items alone are 1.25–1.75 weeks.
+The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
+workstream, the Layout XL gaps, the new generators and the TPO workstream). Besides the coding, the pace is set by
+checks that need a person: hand testing in KLayout ([TO_TEST.md](../TO_TEST.md)), a new user trying the tutorial
+(M6), and upstream blockers (kpex on the buck, REF-1; Elmer, PWR-1). The open Must items alone are 1.25–1.75 weeks.
 
 ## If time runs short, cut in this order
 
@@ -417,15 +408,15 @@ milestone.
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| Magic's generators or the PDK decks change under us | Terminal finders, maps or LVS settings break | CI pins the image and klayout-magic-pcells; the reference designs catch it on an upgrade, as the 2026.08 → 2026.11 move did |
-| HW_FET has no regime where it wins | Weakens the power story | PWR_FINGER, the analysis tools and the 45° waffle on gf180mcuD/IHP keep the work useful; publish the result either way |
+| Magic's generators or the PDK decks change | Terminal finders, maps or LVS settings break | CI pins the image and klayout-magic-pcells; the reference designs catch it on an upgrade, as the 2026.08 → 2026.11 move did |
+| HW_FET has no regime where it wins | Less reason to use HW_FET over PWR_FINGER | PWR_FINGER, the analysis tools and the 45° waffle on gf180mcuD/IHP keep the work useful; publish the result either way |
 | Open PDKs publish no EM limits or mismatch data | EM/IR and mismatch checks can't sign off | Limits as inputs, flagged unverified |
 | LibreLane changes its template or PDN behaviour | RTL hardening breaks | Pin the LibreLane version with the image; the mixed-signal reference runs in CI |
 | Undine or another environment absorbs the same features | Duplicate work | Re-survey every 3 months ([survey.md](reference/survey.md)); keep generators and checkers usable from other hosts |
 | Scope: the decisions above more than doubled the plan | The core path slips | Must items tracked separately; the cut order above |
-| A single contributor | Bus factor of one | Docs and tutorials per milestone |
+| Few contributors | Work stalls when one is away | Docs and tutorials per milestone; tests a newcomer can run |
 
-## How we know it works
+## How to tell it works
 
 - **Reference designs:** every design passes DRC, LVS and its own testbench on sky130A, then gf180mcuD and IHP
   SG13G2.
@@ -442,7 +433,7 @@ milestone.
 - **Build where the existing tool can't be bent.** `sdl` replaced JKU's NetlistImport because its link does not
   survive GDS and its device map can't express Magic's per-finger width
   ([prior-art-sdl.md](archive/prior-art-sdl.md)).
-- **Keep klayout-magic-pcells' parity guarantee.** Our cells place its devices and add metal around them; they
+- **Keep klayout-magic-pcells' parity guarantee.** klayout-tools' cells place its devices and add metal around them; they
   never edit its geometry.
 - **Depend on a tool rather than copy its code,** and pin versions in CI.
 - **Check the licence before copying code.** klayout-magic-pcells, klink, CACE and Undine are Apache-2.0; the JKU

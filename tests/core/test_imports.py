@@ -107,11 +107,36 @@ class TestImports(unittest.TestCase):
     def test_no_foreign_ui(self):
         self.assertEqual(self.ui, [])
 
+    def _above(self, src, allowed):
+        """{module: package} for imports from package ``src`` into a package outside ``allowed``."""
+        return {m: b for (a, b), mods in self.edges.items() if a == src and b not in allowed for m in mods}
+
     def test_layers(self):
         """core imports nothing; pdk only core; schematic nothing above it."""
-        self.assertEqual({b for a, b in self.edges if a == "core"}, set())
-        self.assertLessEqual({b for a, b in self.edges if a == "pdk"}, {"core"})
-        self.assertLessEqual({b for a, b in self.edges if a == "schematic"}, {"core", "pdk", "verify"})
+        hint = ("move shared data down (pdk, core) or reach the other package at call time through "
+                "schematic.extensions (register in the provider, add it to PROVIDERS)")
+        self.assertEqual(self._above("core", set()), {}, "core imports klayout_tools packages; " + hint)
+        self.assertEqual(self._above("pdk", {"core"}), {}, "pdk imports above core; " + hint)
+        self.assertEqual(self._above("schematic", {"core", "pdk", "verify"}), {},
+                         "schematic imports a package that builds on it; " + hint)
+
+    def test_extensions_register_their_names(self):
+        """Every name in schematic.extensions.PROVIDERS is registered by importing its provider."""
+        import importlib
+        import sys
+        py = os.path.join(REPO, "python")
+        if py not in sys.path:
+            sys.path.insert(0, py)
+        try:
+            from klayout_tools.schematic import extensions
+            missing = []
+            for name, module in extensions.PROVIDERS.items():
+                importlib.import_module(module)
+                if name not in extensions._registry:
+                    missing.append((name, module))
+        except ImportError as e:            # klayout.db or a provider's optional dependency missing
+            self.skipTest("cannot import the providers: %s" % e)
+        self.assertEqual(missing, [], "these providers do not register the name PROVIDERS gives them")
 
 
 if __name__ == "__main__":

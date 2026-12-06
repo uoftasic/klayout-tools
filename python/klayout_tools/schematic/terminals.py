@@ -301,3 +301,13 @@ def terminals(layout, top, sidecar, table):
         elif kind in FINDERS:
             out.extend(FINDERS[kind](layout, inst, name, table))
     return out + well_groups.body_terminals(layout, top, sidecar, table)
+
+
+def by_net(layout, top, sidecar, table):
+    """{net: [Terminal]}: every linked instance terminal, by its schematic net."""
+    out = {}
+    for t in terminals(layout, top, sidecar, table):
+        net = sidecar["instances"][t.instance]["terminals"].get(t.name)
+        if net is not None:
+            out.setdefault(net, []).append(t)
+    return out

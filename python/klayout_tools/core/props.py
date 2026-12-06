@@ -48,6 +48,33 @@ MOS_SWAP = BY_NAME["MOS_SWAP"].key
 ROUTE_BRANCH = BY_NAME["ROUTE_BRANCH"].key
 ROUTE_WIDTH = BY_NAME["ROUTE_WIDTH"].key
 
+# The value of ROUTE_BRANCH: "<prefix><creation order>:<32-hex UUID>:<member number>". route.branches writes it;
+# anything that copies or reads routed shapes (schematic.rooms) uses these rather than importing route.
+ROUTE_PREFIX = "klayout-tools:route:"
+
+
+def route_tag(order, uid, member):
+    """The ROUTE_BRANCH value of member ``member`` of branch (``order``, ``uid``)."""
+    return "%s%d:%s:%d" % (ROUTE_PREFIX, order, uid, member)
+
+
+def route_branch(value):
+    """((order, uid), member) from a ROUTE_BRANCH value, or None when it is not one."""
+    if isinstance(value, str) and value.startswith(ROUTE_PREFIX):
+        parts = value[len(ROUTE_PREFIX):].split(":")
+        if len(parts) == 3:
+            order, uid, member = parts
+            if order.isdecimal() and member.isdecimal() and len(uid) == 32:
+                return (int(order), uid), int(member)
+    return None
+
+
+def route_ownership(shape):
+    """((order, uid), member) of a routed box, polygon or path (its ROUTE_BRANCH tag), else None."""
+    if not (shape.is_box() or shape.is_polygon() or shape.is_path()):
+        return None
+    return route_branch(shape.property(ROUTE_BRANCH))
+
 
 def clashes():
     """Pairs of key names that share a number and are not declared in ``SHARED``."""

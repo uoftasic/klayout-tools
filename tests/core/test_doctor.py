@@ -46,6 +46,20 @@ class TestDoctor(unittest.TestCase):
             import shutil
             shutil.rmtree(salt, ignore_errors=True)
 
+    def test_missing_python_packages(self):
+        real = __import__
+
+        def no_numpy_or_yaml(name, *args, **kwargs):
+            if name in ("numpy", "yaml"):
+                raise ImportError(name)
+            return real(name, *args, **kwargs)
+
+        with mock.patch.dict(os.environ, {"PDK": "none"}), mock.patch("builtins.__import__", no_numpy_or_yaml):
+            found = doctor.checks()
+        levels = {what: level for level, what, _ in found}
+        self.assertEqual(levels.get("numpy not installed"), "fail", found)
+        self.assertEqual(levels.get("PyYAML not installed"), "warn", found)
+
     @unittest.skipUnless(os.path.isdir(os.path.join(os.environ.get("PDK_ROOT", "/foss/pdks"), "sky130A")),
                          "needs sky130A")
     def test_cli(self):
