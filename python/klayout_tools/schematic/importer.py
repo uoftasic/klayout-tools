@@ -723,9 +723,11 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
         sorted(old[n]["terminals"]) != sorted(spec["terminals"]))
     report["renamed_instances"] = renames
     report["arrays_broken"] = arrays_broken
+    replaced = set(report.get("replaced", ()))
     report["changed_params"] = {
         n: {k: (old[n]["params"].get(k), v) for k, v in spec["params"].items() if old[n]["params"].get(k) != v}
-        for n, spec in want.items() if n in old and old[n]["params"] != spec["params"] and spec["kind"] != "array"}
+        for n, spec in want.items() if n in old and old[n]["params"] != spec["params"] and spec["kind"] != "array"
+        and base_name(n) not in replaced}           # a replaced device is another cell, reported as replaced
     sc = sidecar(circuit, want, pdk, netlist_path, overrides, spice)
     if sc.get("hierarchy") or any("rtl" in spec for spec in want.values()):
         from . import rooms

@@ -25,6 +25,13 @@ class TestReportText(unittest.TestCase):
                                  "changed_params": {"XM1": {"w": (2.0, 3.0)}}})
         self.assertEqual(t.splitlines(), ["added: XM6", "renamed nets: N1 -> NMIR", "parameters: XM1 w 2 -> 3"])
 
+    def test_parameters_that_are_new_or_not_numbers(self):
+        # an ECO's changed_params hold (None, new) for a parameter the device did not have, and strings for
+        # values such as a device name; the report is written after the ECO is committed, so it must not raise
+        t = session.report_text({"changed_params": {"XM1": {"W": (None, 10.0), "device": (None, "pfet_01v8"),
+                                                            "l": (0.5, 0.15), "model": ("a", "b")}}})
+        self.assertEqual(t, "parameters: XM1 W none -> 10, device none -> pfet_01v8, l 0.5 -> 0.15, model a -> b")
+
 
 class TestLinkPaths(unittest.TestCase):
     def test_save_as_to_another_folder_keeps_the_schematic(self):
@@ -116,6 +123,27 @@ class TestSession(unittest.TestCase):
         self.assertEqual(rep["renamed"], {"N1": "NMIR"})
         self.assertTrue(s.check(ly, ly.cell("ota5t"), gds).clean)
         self.assertIn("NMIR", str(importer.read_sidecar(sidecar.path(gds))["instances"]))    # the link follows
+
+    def test_replaced_device_is_not_a_parameter_change(self):
+        # a resistor changed to another model is replaced by another cell; its old and new parameters are not
+        # comparable (W appears, "device" is a string), so it is reported as replaced only, and the report reads
+        import klayout.db as db
+        a, b = os.path.join(self.work, "a.spice"), os.path.join(self.work, "b.spice")
+        with open(a, "w") as f:
+            f.write(".subckt t p n vss\nXR1 p n vss sky130_fd_pr__res_high_po_0p35 L=10 mult=1 m=1\n.ends\n")
+        with open(b, "w") as f:
+            f.write(".subckt t p n vss\nXR1 p n vss sky130_fd_pr__res_generic_po W=1 L=10 mult=1 m=1\n.ends\n")
+        ly = db.Layout()
+        top = ly.create_cell("t")
+        gds = os.path.join(self.work, "t.gds")
+        s = session.Session()
+        self.assertEqual(s.import_netlist(ly, top, a, path=gds, technology="sky130A")["added"], ["XR1"])
+        rep = s.update(ly, top, b, path=gds)
+        self.assertEqual(rep["replaced"], ["XR1"])
+        self.assertNotIn("XR1", rep["changed_params"])
+        text = session.report_text(rep)
+        self.assertIn("replaced (another cell, placed where it was): XR1", text)
+        self.assertNotIn("parameters:", text)
 
 
 if __name__ == "__main__":

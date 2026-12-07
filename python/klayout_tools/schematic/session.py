@@ -285,6 +285,15 @@ class Session:
         return ln
 
 
+def _value(v):
+    """A parameter value for the report: a number as %g, a missing one as "none", anything else as written."""
+    if v is None:
+        return "none"
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return "%g" % v
+    return str(v)
+
+
 def report_text(rep):
     """One line per kind of change of an import or ECO report."""
     lines = []
@@ -300,7 +309,7 @@ def report_text(rep):
         lines.append("rewired: " + ", ".join("%s.%s %s -> %s" % r for r in rep["rewired"]))
     if rep.get("changed_params"):
         lines.append("parameters: " + "; ".join(
-            "%s %s" % (n, ", ".join("%s %g -> %g" % (k, a, b) for k, (a, b) in sorted(ch.items())))
+            "%s %s" % (n, ", ".join("%s %s -> %s" % (k, _value(a), _value(b)) for k, (a, b) in sorted(ch.items())))
             for n, ch in sorted(rep["changed_params"].items())))
     if rep.get("kept"):
         lines.append("blocks placed as cells: " + ", ".join("%s (%s)" % kv for kv in sorted(rep["kept"].items())))
