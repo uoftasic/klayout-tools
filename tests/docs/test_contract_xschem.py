@@ -25,7 +25,6 @@ PY = os.path.join(REPO, "python")
 if PY not in sys.path:
     sys.path.insert(0, PY)
 
-from klayout_tools import pdk as pdk_rules  # noqa: E402
 from klayout_tools.sim import config as sim_config  # noqa: E402
 from klayout_tools.sim import pvt  # noqa: E402
 
@@ -165,23 +164,22 @@ class MatchesKlayoutTools(unittest.TestCase):
     def test_corners_and_pdks(self):
         models = self.schema["properties"]["models"]["properties"]
         self.assertEqual(tuple(models["corner"]["enum"]), pvt.CORNERS)
-        for name in models["pdk"]["enum"]:
-            self.assertTrue(pdk_rules.get(name).pvt, "%s has no PVT table" % name)
+        self.assertEqual(tuple(models["pdk"]["enum"]), tuple(pvt.MODELS))
 
     def test_model_line_table(self):
-        """sim-config.md's table of model lines and corner sections is each PDK's PVT table."""
+        """sim-config.md's table of model lines is sim.pvt.MODELS, row for row, in the order they are written."""
         text = _read("sim-config.md")
-        pdks = self.schema["properties"]["models"]["properties"]["pdk"]["enum"]
-        for name in pdks:
-            t = pdk_rules.get(name).pvt
-            row = next((ln for ln in text.splitlines() if ln.startswith("| %s |" % name)), None)
-            self.assertIsNotNone(row, "no model-line row for %s in sim-config.md" % name)
-            cells = [c.strip() for c in row.strip().strip("|").split("|")]
-            lines = cells[1]
-            self.assertIn(".lib $PDK_ROOT/%s/%s <section>" % (name, t["lib"]), lines)
-            for inc in t["include"]:
-                self.assertIn(".include $PDK_ROOT/%s/%s" % (name, inc), lines)
-            self.assertEqual([c.strip("`") for c in cells[2:]], [t["corners"][c] for c in pvt.CORNERS], name)
+        for name, m in pvt.MODELS.items():
+            want = [("pre_osdi $PDK_ROOT/%s/%s" % (name, o), ["", "", "", "", ""]) for o in m["osdi"]]
+            want += [(".include $PDK_ROOT/%s/%s" % (name, i), ["", "", "", "", ""]) for i in m["include"]]
+            want += [(".lib $PDK_ROOT/%s/%s <section>" % (name, f), [s[c] for c in pvt.CORNERS])
+                     for f, s in m["lib"]]
+            rows = []
+            for ln in text.splitlines():
+                if ln.startswith("| %s |" % name):
+                    cells = [c.strip().strip("`") for c in ln.strip().strip("|").split("|")]
+                    rows.append((cells[1], cells[2:]))
+            self.assertEqual(rows, want, name)
 
 
 if __name__ == "__main__":

@@ -144,12 +144,9 @@ DRC_DECK = ("libs.tech/klayout/tech/drc/gf180mcu.drc", "topcell",
             {"decks": "all,-density", "variant": "D", "run_mode": "deep"})
 EM_MA_PER_CUT = {}
 
-# Simulation conditions (roadmap SIM-7), as in sky130A's table: sm141064.ngspice names its typical section
-# "typical", and the design parameters come from design.ngspice, included first. 3.3 V devices at -10 / 0 / +10 %.
+# Simulation conditions (roadmap SIM-7), as in sky130A's table: 3.3 V devices at -10 / 0 / +10 %. The model
+# lines per corner (design.ngspice, then sm141064.ngspice's sections) are in sim.pvt.MODELS.
 PVT = {
-    "lib": "libs.tech/ngspice/sm141064.ngspice",
-    "include": ("libs.tech/ngspice/design.ngspice",),
-    "corners": {"tt": "typical", "ss": "ss", "ff": "ff", "sf": "sf", "fs": "fs"},
     "supply": (2.97, 3.3, 3.63),
     "temps": (-40.0, 27.0, 125.0),
     # one MOSFET in a deck written from scratch: W and L with their unit; {el} is the device's element (DEVICES)

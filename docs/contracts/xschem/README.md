@@ -61,6 +61,18 @@ The major stays 0 until both sides implement every part marked Proposed.
 
 ## Changelog
 
+### 0.6.0
+
+* sim-config: `models.pdk` gains `ihp-sg13g2`. The model lines are now one per device family, so a corner loads
+  every device the PDK has: gf180mcuD adds its BJT, diode, resistor, MIM and MOS cap sections (0.5.1 loaded the
+  FETs only, and a resistor or MIM cap had no model); ihp-sg13g2 loads its OSDI models with `pre_osdi` and one
+  corner file per family. A corner sets the FETs and the matching diode/BJT sections; resistors and capacitors
+  stay typical. The table is `MODELS` in klayout-tools' `sim/pvt.py`, run in ngspice for every PDK and corner.
+* messages.md: two TODO(verify) items resolved (checked with xschem 3.4.8RC): `sch_path` inside bit 1 of
+  `x2[1:0]` is `.x2[1].`; xschem prepends `spiceprefix` to a name that already starts with it (`XM9` → `XXM9`),
+  noted as a known limit of klayout-tools' position reader.
+* Fixtures: `sim-config/valid/ihp.sim.json`; `invalid/unknown_pdk.sim.json` now names `ihp-sg13g2a`.
+
 ### 0.5.1
 
 * messages.md: the TODO(verify) on unsaved changes is resolved: `xschem get modified` and `xschem save`

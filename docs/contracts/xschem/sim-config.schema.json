@@ -50,7 +50,7 @@
       "required": ["pdk", "corner"],
       "additionalProperties": false,
       "properties": {
-        "pdk": {"enum": ["sky130A", "gf180mcuD"]},
+        "pdk": {"enum": ["sky130A", "gf180mcuD", "ihp-sg13g2"]},
         "corner": {"enum": ["tt", "ss", "ff", "sf", "fs"]},
         "temperature": {"type": "number", "minimum": -273.15, "default": 27},
         "includes": {

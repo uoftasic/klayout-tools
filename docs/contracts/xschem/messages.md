@@ -212,7 +212,7 @@ xschem, the netlist and the layout spell the same instance differently.
 
 | Where | Example | Separator |
 |---|---|---|
-| xschem, as drawn | `M1`, `M5[1:0]`, `x2[1:0]` | sch_path `.x2[1].` (TODO(verify): the form of `sch_path` after descending into one bit of a vector block) |
+| xschem, as drawn | `M1`, `M5[1:0]`, `x2[1:0]` | sch_path `.x2[1].` after descending into bit 1 of `x2[1:0]` (checked in xschem 3.4.8RC) |
 | Netlist (LVS mode), flattened by the importer | `XM1`, `XM5[1]`, `x2[1]/XM1` | `/` |
 | Layout (instance property `sdl:<name>` and sidecar keys) | `XM1`, `XM1#2` (copies, m > 1), `x2[1]/XM1` | `/` |
 | ngspice and the sim config's `instances` | `X1.XOTA` | `.` |
@@ -244,8 +244,10 @@ The same rules as Follow xschem selection (`xfollow.targets`):
 5. Names are compared exactly, case included. TODO(verify): whether a case-insensitive fallback is needed for
    SPICE, which ignores case.
 
-TODO(verify): whether xschem prepends `spiceprefix` to a name that already starts with it (`XM1` with
-`spiceprefix=X`). klayout-tools' position reader assumes it does not (`schematic/xschem.py`).
+xschem prepends `spiceprefix` even to a name that already starts with it: `XM9` with `spiceprefix=X` is
+netlisted as `XXM9` (checked in xschem 3.4.8RC). Matching still finds it (rule 2 tries `XXM9`). **Known limit:**
+klayout-tools' position reader (`schematic/xschem.py`) assumes the prefix is not added again, so such a device
+gets no schematic position when it is placed.
 
 ## 4. Examples on the wire
 

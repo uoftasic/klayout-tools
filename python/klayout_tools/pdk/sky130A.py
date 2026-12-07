@@ -247,13 +247,10 @@ DENSITY = {
     "fill": {"engine": "magic"},
 }
 
-# Simulation conditions (roadmap SIM-7): the MOS corner sections of the ngspice model library (the corner names
-# sim.pvt uses, mapped to this PDK's section names), the 1.8 V core supply at -10 / 0 / +10 %, and the
-# temperatures (C) of the PDK's datasheet range. sim.pvt.grid builds MOS corner x supply x temperature from these.
+# Simulation conditions (roadmap SIM-7): the 1.8 V core supply at -10 / 0 / +10 %, and the temperatures (C) of
+# the PDK's datasheet range. sim.pvt.grid builds MOS corner x supply x temperature from these; the model lines per
+# corner are in sim.pvt.MODELS.
 PVT = {
-    "lib": "libs.tech/ngspice/sky130.lib.spice",
-    "include": (),
-    "corners": {"tt": "tt", "ss": "ss", "ff": "ff", "sf": "sf", "fs": "fs"},
     "supply": (1.62, 1.8, 1.98),
     "temps": (-40.0, 27.0, 125.0),
     # one MOSFET in a deck written from scratch: the models are subcircuits, W and L in um

@@ -112,18 +112,57 @@ The "schematic vs extracted" switch uses SIM-1's view keys; it adds nothing new.
 
 | Field | Meaning |
 |---|---|
-| `pdk` | `sky130A` or `gf180mcuD` |
+| `pdk` | `sky130A`, `gf180mcuD` or `ihp-sg13g2` |
 | `corner` | `tt`, `ss`, `ff`, `sf`, `fs`: the same names on every PDK (`sim/pvt.py`) |
 | `temperature` | °C, written as `.temp`. Default 27 |
 | `includes` | Extra files, written as `.include` after the PDK's lines |
 
-The PDK's lines, from its `PVT` table in klayout-tools' rule table (`tests/docs/test_contract_xschem.py` checks
-this table against it):
+A corner means the same on every PDK. The FETs are set to it. The PDK's other active devices (diodes, BJTs) go to
+the matching slow or fast section where the PDK names one (at `ss` and `ff`; typical at `tt`, `sf` and `fs`).
+Resistors and capacitors stay typical. That is what sky130's own corner sections do; gf180mcuD and ihp-sg13g2
+keep each device family in its own section, so they need one line per family.
 
-| PDK | Model lines (`<section>` per corner) | tt | ss | ff | sf | fs |
+The PDK's lines, in the order they are written: first the `pre_osdi` lines, all in one `.control` … `.endc`
+block, then `.include`, then one `.lib` per row with the corner's section. The table is `MODELS` in
+klayout-tools' `sim/pvt.py` (`tests/docs/test_contract_xschem.py` checks it against this table):
+
+| PDK | Line | tt | ss | ff | sf | fs |
 |---|---|---|---|---|---|---|
 | sky130A | `.lib $PDK_ROOT/sky130A/libs.tech/ngspice/sky130.lib.spice <section>` | `tt` | `ss` | `ff` | `sf` | `fs` |
-| gf180mcuD | `.include $PDK_ROOT/gf180mcuD/libs.tech/ngspice/design.ngspice`, then `.lib $PDK_ROOT/gf180mcuD/libs.tech/ngspice/sm141064.ngspice <section>` | `typical` | `ss` | `ff` | `sf` | `fs` |
+| gf180mcuD | `.include $PDK_ROOT/gf180mcuD/libs.tech/ngspice/design.ngspice` | | | | | |
+| gf180mcuD | `.lib $PDK_ROOT/gf180mcuD/libs.tech/ngspice/sm141064.ngspice <section>` | `typical` | `ss` | `ff` | `sf` | `fs` |
+| gf180mcuD | `.lib $PDK_ROOT/gf180mcuD/libs.tech/ngspice/sm141064.ngspice <section>` | `bjt_typical` | `bjt_ss` | `bjt_ff` | `bjt_typical` | `bjt_typical` |
+| gf180mcuD | `.lib $PDK_ROOT/gf180mcuD/libs.tech/ngspice/sm141064.ngspice <section>` | `diode_typical` | `diode_ss` | `diode_ff` | `diode_typical` | `diode_typical` |
+| gf180mcuD | `.lib $PDK_ROOT/gf180mcuD/libs.tech/ngspice/sm141064.ngspice <section>` | `res_typical` | `res_typical` | `res_typical` | `res_typical` | `res_typical` |
+| gf180mcuD | `.lib $PDK_ROOT/gf180mcuD/libs.tech/ngspice/sm141064.ngspice <section>` | `mimcap_typical` | `mimcap_typical` | `mimcap_typical` | `mimcap_typical` | `mimcap_typical` |
+| gf180mcuD | `.lib $PDK_ROOT/gf180mcuD/libs.tech/ngspice/sm141064.ngspice <section>` | `moscap_typical` | `moscap_typical` | `moscap_typical` | `moscap_typical` | `moscap_typical` |
+| ihp-sg13g2 | `pre_osdi $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/osdi/psp103.osdi` | | | | | |
+| ihp-sg13g2 | `pre_osdi $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/osdi/psp103_nqs.osdi` | | | | | |
+| ihp-sg13g2 | `pre_osdi $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/osdi/r3_cmc.osdi` | | | | | |
+| ihp-sg13g2 | `pre_osdi $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/osdi/mosvar.osdi` | | | | | |
+| ihp-sg13g2 | `pre_osdi $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/osdi/cap_cmomi.osdi` | | | | | |
+| ihp-sg13g2 | `pre_osdi $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/osdi/cap_cmomf.osdi` | | | | | |
+| ihp-sg13g2 | `.lib $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib <section>` | `mos_tt` | `mos_ss` | `mos_ff` | `mos_sf` | `mos_fs` |
+| ihp-sg13g2 | `.lib $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerMOShv.lib <section>` | `mos_tt` | `mos_ss` | `mos_ff` | `mos_sf` | `mos_fs` |
+| ihp-sg13g2 | `.lib $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerHBT.lib <section>` | `hbt_typ` | `hbt_typ` | `hbt_typ` | `hbt_typ` | `hbt_typ` |
+| ihp-sg13g2 | `.lib $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerRES.lib <section>` | `res_typ` | `res_typ` | `res_typ` | `res_typ` | `res_typ` |
+| ihp-sg13g2 | `.lib $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerCAP.lib <section>` | `cap_typ` | `cap_typ` | `cap_typ` | `cap_typ` | `cap_typ` |
+| ihp-sg13g2 | `.lib $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerDIO.lib <section>` | `dio_tt` | `dio_ss` | `dio_ff` | `dio_tt` | `dio_tt` |
+| ihp-sg13g2 | `.lib $PDK_ROOT/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSCAP.lib <section>` | `moscap_tt` | `moscap_tt` | `moscap_tt` | `moscap_tt` | `moscap_tt` |
+
+Notes on the table:
+
+* **ihp-sg13g2**'s compact models are OSDI files. `pre_osdi` loads them before ngspice reads the netlist, so the
+  deck doesn't depend on IHP's `.spiceinit` being found. If that `.spiceinit` is also found, the models load
+  twice, which ngspice accepts. The corner files' own includes are relative to them and resolve without
+  `sourcepath`. TODO(verify): whether IHP's `hbt_bcs` and `hbt_wcs` mean fast and slow; until then the HBTs stay
+  typical on every corner.
+* **gf180mcuD**'s corner sections (`typical`, `ss`, …) hold the FETs only. Contract 0.5.1 wrote only that line,
+  so a resistor or MIM cap had no model.
+* **sky130A** needs no `.param MC_MM_SWITCH` for these runs (same results with and without `=0`).
+* Every PDK and corner is run in ngspice with a FET, resistor, capacitor and diode (ihp-sg13g2 also an HV FET and
+  an HBT), with no `.spiceinit` (`tests/sim/test_pvt.py`).
+* Mismatch and Monte Carlo, and a separate resistor/capacitor corner, are not in this version.
 
 In SIMMODELS the PDK root is written through xschem's `tcleval(…)` so that no path is fixed in the
 schematic. Checked: xschem 3.4.8RC expands this to `/foss/pdks/…`:
@@ -135,5 +174,21 @@ tcleval(* kt-sim-config tb_inv.sim.json sha256=…
 )
 ```
 
-Corner sweeps (SIM-7's PVT grid, CACE) rewrite the `.lib` line and `.temp` in the netlist. A testbench that
-keeps its model lines only in SIMMODELS works with them.
+For ihp-sg13g2 the block starts with the OSDI loads:
+
+```text
+tcleval(* kt-sim-config tb_amp.sim.json sha256=…
+.control
+pre_osdi $::env(PDK_ROOT)/ihp-sg13g2/libs.tech/ngspice/osdi/psp103.osdi
+…
+.endc
+.lib $::env(PDK_ROOT)/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib mos_tt
+…
+.temp 27
+)
+```
+
+Corner sweeps (SIM-7's PVT grid, CACE) rewrite the sections of the `.lib` lines and `.temp` in the netlist. A
+testbench that keeps its model lines only in SIMMODELS works with them. SIM-7's grid also needs the PDK's supply
+and temperatures, from klayout-tools' rule table, which ihp-sg13g2 doesn't have yet: it has model lines here but
+no grid.
