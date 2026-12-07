@@ -37,7 +37,8 @@ it describes. Status per item is in the [roadmap](../ROADMAP.md); things waiting
   cell…** and set up with **Q**; they are not part of the schematic link (a matched array made from imported
   transistors is).
 - **Simulation:** from the command line, `python3 -m klayout_tools.sim <testbench> --config <tb>.sim.json`
-  ([simulation.md](simulation.md)); there is no menu entry.
+  and PVT batches with `python3 -m klayout_tools.sim.pvt` ([simulation.md](simulation.md)); there is no menu
+  entry.
 - **Power analysis:** Python only ([power-analysis.md](power-analysis.md)).
 - **xschem-tools:** its Layout menu needs its rc hook in the project's xschemrc;
   `python3 -m klayout_tools doctor --project <folder>` names the command that adds it.

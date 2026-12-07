@@ -8,9 +8,10 @@ share. Version: [VERSION](VERSION).
 |---|---|
 | [messages.md](messages.md), [messages.schema.json](messages.schema.json) | Cross-probing: the existing KLayout → xschem traffic over xschem's Tcl server, and the xschem → KLayout protocol (newline-delimited JSON) |
 | [sim-config.md](sim-config.md), [sim-config.schema.json](sim-config.schema.json) | The simulation config `<testbench>.sim.json`, the SIMCMD block that xschem-tools generates from it, the `.raw` output convention, schematic vs extracted netlists, corners |
+| [pvt-results.md](pvt-results.md), [pvt-results.schema.json](pvt-results.schema.json) | A PVT batch on a testbench (`python3 -m klayout_tools.sim.pvt`), its raw files, and the `results.json` it writes for xschem-tools |
 | [symbols.md](symbols.md) | Testbench-only stimulus symbols and how the importer keeps them out of a layout |
 | [environment.md](environment.md) | `PDK_ROOT`, ports, how xschem loads its rc files, the rules for hooking an xschemrc, and the checks `python3 -m klayout_tools doctor` runs for the xschem side |
-| [fixtures/](fixtures/) | Valid and invalid messages and sim configs, and a testbench + DUT schematic pair, for both repositories' tests |
+| [fixtures/](fixtures/) | Valid and invalid messages, sim configs and PVT results, and a testbench + DUT schematic pair, for both repositories' tests |
 
 ## Ports
 
@@ -29,8 +30,8 @@ defined here but not implemented on the side named; until it is, that side's tes
 
 | Owner | Owns |
 |---|---|
-| klayout-tools | This contract (the only editable copy). The KLayout listener for xschem → KLayout messages and what it does with them (selection, Update from schematic). Mapping xschem instance paths onto layout instances. The schematic importer and its rule for testbench sources. The meaning of the view keys of the sim config (SIM-1 in [ROADMAP.md](../../ROADMAP.md)) and the kpex netlists they point at. `doctor`. |
-| xschem-tools | Everything that runs inside xschem: hotkeys, placement, the simulation-command dialog, the stimulus symbols, writing `<testbench>.sim.json` and the SIMCMD and SIMMODELS blocks, sending xschem → KLayout messages, loading `.raw` files, the rc snippet (`xschemrc.snippet`) and `scripts/hook-xschemrc.sh`. A read-only copy of this folder in `contract/`. |
+| klayout-tools | This contract (the only editable copy). PVT batches and their `results.json`. The KLayout listener for xschem → KLayout messages and what it does with them (selection, Update from schematic). Mapping xschem instance paths onto layout instances. The schematic importer and its rule for testbench sources. The meaning of the view keys of the sim config (SIM-1 in [ROADMAP.md](../../ROADMAP.md)) and the kpex netlists they point at. `doctor`. |
+| xschem-tools | Everything that runs inside xschem: hotkeys, placement, the simulation-command dialog, the stimulus symbols, writing `<testbench>.sim.json` and the SIMCMD and SIMMODELS blocks, sending xschem → KLayout messages, loading `.raw` files, showing PVT results, the rc snippet (`xschemrc.snippet`) and `scripts/hook-xschemrc.sh`. A read-only copy of this folder in `contract/`. |
 | xschem | Its Tcl server (`xschem_listen_port`) and its subcommands. Neither side patches xschem or redefines its procedures. |
 
 ## Versioning
@@ -60,6 +61,19 @@ The major stays 0 until both sides implement every part marked Proposed.
    xschem-tools commit names the same version.
 
 ## Changelog
+
+### 0.8.0
+
+* New: [pvt-results.md](pvt-results.md) and [pvt-results.schema.json](pvt-results.schema.json), with fixtures in
+  `fixtures/pvt-results/`. klayout-tools (SIM-9): `python3 -m klayout_tools.sim.pvt <netlist> --config
+  <tb>.sim.json` runs a PVT grid on a testbench netlist (extracted views as in SIM-8, `--extract` as in
+  `python3 -m klayout_tools.sim`) and writes `<netlist>.kt/pvt/results.json`; without `--supply` the supply is
+  left as the netlist has it and tags drop their supply part (`ss_t125`); a testbench that measures nothing is
+  `ok` with empty `results`. Proposed on the xschem-tools side: run it from the Sweep dialog and show
+  `results.json`.
+* sim-config.md, Output: in a PVT batch the raw file of each condition is `<stem>.<tag>.raw` (the `write` lines
+  are rewritten in the batch's decks; the SIMCMD block in the schematic is unchanged).
+* sim-config.md, Models: ihp-sg13g2 has a PVT table: 1.08, 1.2, 1.32 V; −40, 27, 125 °C.
 
 ### 0.7.1
 

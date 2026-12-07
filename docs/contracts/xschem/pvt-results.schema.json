@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/uoftasic/klayout-tools/docs/contracts/xschem/pvt-results.schema.json",
+  "title": "PVT batch results results.json (contract 0.x)",
+  "description": "Written by python3 -m klayout_tools.sim.pvt after a PVT batch; read by xschem-tools. See pvt-results.md.",
+  "type": "object",
+  "required": ["version", "testbench", "config", "pdk", "supply", "axes", "conditions"],
+  "properties": {
+    "version": {"type": "string", "pattern": "^0\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"},
+    "testbench": {"type": "string", "minLength": 1},
+    "config": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "pdk": {"enum": ["sky130A", "gf180mcuD", "ihp-sg13g2"]},
+    "supply": {"type": ["string", "null"], "minLength": 1},
+    "axes": {
+      "type": "object",
+      "required": ["corner", "supply", "temperature"],
+      "properties": {
+        "corner": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/corner"}},
+        "supply": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": ["number", "null"]}},
+        "temperature": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "number"}}
+      }
+    },
+    "views": {"type": "object", "additionalProperties": {"type": "string"}},
+    "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "conditions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/condition"}}
+  },
+  "$defs": {
+    "corner": {"enum": ["tt", "ss", "ff", "sf", "fs"]},
+    "relpath": {"type": "string", "minLength": 1, "not": {"pattern": "^/"}},
+    "condition": {
+      "type": "object",
+      "required": ["tag", "corner", "supply", "temperature", "status", "error", "results", "deck", "raw", "record"],
+      "properties": {
+        "tag": {"type": "string", "pattern": "^[A-Za-z0-9_.+-]+$"},
+        "corner": {"$ref": "#/$defs/corner"},
+        "supply": {"type": ["number", "null"]},
+        "temperature": {"type": "number"},
+        "status": {"enum": ["ok", "failed"]},
+        "resumed": {"type": "boolean"},
+        "seconds": {"type": ["number", "null"], "minimum": 0},
+        "error": {"type": ["string", "null"]},
+        "results": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z_][a-z0-9_.]*$"},
+          "additionalProperties": {"type": "number"}
+        },
+        "deck": {"$ref": "#/$defs/relpath"},
+        "raw": {"oneOf": [{"$ref": "#/$defs/relpath"}, {"type": "null"}]},
+        "record": {"$ref": "#/$defs/relpath"}
+      },
+      "if": {"properties": {"status": {"const": "failed"}}},
+      "then": {"properties": {"error": {"type": "string"}}},
+      "else": {"properties": {"error": {"type": "null"}}}
+    }
+  }
+}

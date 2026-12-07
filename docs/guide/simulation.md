@@ -193,13 +193,15 @@ batch, resume after a deck or one of its inputs changed, a failing job among oth
 ## Corners, supply and temperature
 
 `sim.pvt` (roadmap SIM-7) gives sweeps one set of conditions on every PDK: MOS corner (`tt`, `ss`, `ff`, `sf`,
-`fs`) × supply × temperature. Each PDK's rule table (`PVT` in `pdk/<pdk>.py`) maps the corners to its model
-library's sections (gf180mcuD's typical section is `typical`) and sets its supply and temperatures:
+`fs`) × supply × temperature. `sim.pvt.MODELS` maps the corners to each PDK's model library sections
+(gf180mcuD's typical section is `typical`). Each PDK's rule table (`PVT` in `pdk/<pdk>.py`) sets its supply and
+temperatures; ihp-sg13g2, which has no rule table yet, takes them from `sim.pvt`:
 
 | PDK | Supply (low, nominal, high) | Temperatures |
 |---|---|---|
 | sky130A | 1.62, 1.8, 1.98 V | −40, 27, 125 °C |
 | gf180mcuD | 2.97, 3.3, 3.63 V | −40, 27, 125 °C |
+| ihp-sg13g2 | 1.08, 1.2, 1.32 V | −40, 27, 125 °C |
 
 `grid(pdk)` is all 45 conditions, ordered so a sweep that fails at all fails early: `ss` at low supply and
 125 °C first, then `ff` at high supply and −40 °C, then by how many of the three axes are off nominal, with
@@ -217,6 +219,28 @@ for c in pvt.grid("sky130A", corners=("tt", "ss", "ff")):
 The power-stage template takes the same corner names, with `Point(corner="ss", temp=125)`, and loads the
 right library on either PDK. The CACE datasheets of the reference designs take their conditions from this grid
 (`sim.datasheet.problems` checks that they still do; see [designs/README.md](../../designs/README.md#cace-datasheets-roadmap-sim-2)).
+
+## PVT batches from the command line
+
+`python3 -m klayout_tools.sim.pvt` (roadmap SIM-9) runs the grid on a testbench netlist and its sim config, the
+way xschem-tools runs a PVT batch from its Sweep dialog:
+
+```sh
+python3 -m klayout_tools.sim.pvt simulations/tb_inv.spice --config tb_inv.sim.json \
+    --corners tt,ss,ff --supply VDD --supplies 1.62,1.8,1.98 --temps -40,27,125
+```
+
+The config's view bindings apply first, as with `python3 -m klayout_tools.sim` (`--extract` extracts missing or
+stale views), and its `models.pdk` picks the PDK. Corners, supplies and temperatures default to the PDK's
+table. Without `--supply` the supply stays as the netlist has it and the tags drop their supply part
+(`ss_t125`).
+
+Each condition gets its own deck in `<netlist>.kt/pvt/` (or `--work`), `<stem>.<tag>.spice`, whose `write`
+lines are renamed to `<stem>.<tag>.raw`, so every condition keeps its waveforms. The decks run on SIM-6's runner
+(`--parallel N`, smoke run first, resume unless `--no-resume`). The command then writes `results.json` there:
+the axes, and per condition its status, measurements and the deck, raw file and run record. It prints that
+file's path last, and exits 0 when every condition ran, 1 when one failed, 2 when nothing ran. The file's
+format is the xschem contract's [pvt-results.md](../contracts/xschem/pvt-results.md).
 
 ## Not yet
 

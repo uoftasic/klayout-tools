@@ -1,0 +1,82 @@
+{
+  "version": "0.8.0",
+  "testbench": "/foss/designs/proj/simulations/tb_inv.spice",
+  "config": {
+    "path": "/foss/designs/proj/tb_inv.sim.json",
+    "sha256": "9da9e7bb00000000000000000000000000000000000000000000000000000000"
+  },
+  "pdk": "sky130A",
+  "supply": "VDD",
+  "axes": {
+    "corner": [
+      "tt",
+      "ss",
+      "ff"
+    ],
+    "supply": [
+      1.62,
+      1.8,
+      1.98
+    ],
+    "temperature": [
+      -40,
+      27,
+      125
+    ]
+  },
+  "views": {},
+  "date": "2026-12-07T18:00:00Z",
+  "conditions": [
+    {
+      "tag": "ss_v1620_t125",
+      "corner": "ss",
+      "supply": 1.62,
+      "temperature": 125,
+      "status": "ok",
+      "resumed": false,
+      "seconds": 2.41,
+      "error": null,
+      "results": {
+        "tpd_hl": 3.21e-11,
+        "tpd_lh": 4.02e-11
+      },
+      "deck": "tb_inv.ss_v1620_t125.spice",
+      "raw": "/abs/tb_inv.raw",
+      "record": "tb_inv.ss_v1620_t125.spice.run.json"
+    },
+    {
+      "tag": "ff_v1980_t-40",
+      "corner": "ff",
+      "supply": 1.98,
+      "temperature": -40,
+      "status": "ok",
+      "resumed": false,
+      "seconds": 2.41,
+      "error": null,
+      "results": {
+        "tpd_hl": 3.21e-11,
+        "tpd_lh": 4.02e-11
+      },
+      "deck": "tb_inv.ff_v1980_t-40.spice",
+      "raw": "tb_inv.ff_v1980_t-40.raw",
+      "record": "tb_inv.ff_v1980_t-40.spice.run.json"
+    },
+    {
+      "tag": "tt_v1800_t27",
+      "corner": "tt",
+      "supply": 1.8,
+      "temperature": 27,
+      "status": "ok",
+      "resumed": false,
+      "seconds": 2.41,
+      "error": null,
+      "results": {
+        "tpd_hl": 3.21e-11,
+        "tpd_lh": 4.02e-11
+      },
+      "deck": "tb_inv.tt_v1800_t27.spice",
+      "raw": "tb_inv.tt_v1800_t27.raw",
+      "record": "tb_inv.tt_v1800_t27.spice.run.json"
+    }
+  ]
+}

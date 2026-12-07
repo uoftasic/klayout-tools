@@ -1,0 +1,30 @@
+{
+  "version": "0.8.0",
+  "testbench": "/foss/designs/proj/simulations/tb_inv.spice",
+  "config": {
+    "path": "/foss/designs/proj/tb_inv.sim.json",
+    "sha256": "9da9e7bb00000000000000000000000000000000000000000000000000000000"
+  },
+  "pdk": "sky130A",
+  "supply": "VDD",
+  "axes": {
+    "corner": [
+      "tt",
+      "ss",
+      "ff"
+    ],
+    "supply": [
+      1.62,
+      1.8,
+      1.98
+    ],
+    "temperature": [
+      -40,
+      27,
+      125
+    ]
+  },
+  "views": {},
+  "date": "2026-12-07T18:00:00Z",
+  "conditions": []
+}

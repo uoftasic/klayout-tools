@@ -255,6 +255,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SIM-6 | Run records and a shared batch runner: every ngspice run writes `<deck>.run.json` (the view of each cell, deck and input hashes, kpex version, image tag, git revision); batches run a smoke test first, cap each job's memory and resume | Done | Should | — | SIM-1 | [simulation.md](guide/simulation.md#run-records-and-batches) |
 | SIM-7 | PVT grid for sweeps: MOS corner × supply × temperature, supplies per PDK, extremes run first | Done | Should | — | — | [simulation.md](guide/simulation.md#corners-supply-and-temperature) |
 | SIM-8 | The xschem contract's sim config: `Config.load` accepts `version`, `models`, `analyses`, `output` and `control` next to the view keys; `--deck-only` writes the assembled deck for xschem-tools to run | Done | Should | — | SIM-1 | [simulation.md](guide/simulation.md#configs), [contract](contracts/xschem/sim-config.md) |
+| SIM-9 | PVT batches for xschem-tools: `python3 -m klayout_tools.sim.pvt` runs SIM-7's grid on a testbench netlist with its sim config's views, one raw file per condition, and writes the contract's `results.json`; ihp-sg13g2 gets a PVT table | Done | Should | — | SIM-6, SIM-7, SIM-8 | [simulation.md](guide/simulation.md#pvt-batches-from-the-command-line), [contract](contracts/xschem/pvt-results.md) |
 
 ### PDK: PDK ports
 

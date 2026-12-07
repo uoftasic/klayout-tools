@@ -58,6 +58,36 @@ class TestGrid(unittest.TestCase):
                          [".temp -40", ".param vdd=1.62"])
 
 
+class TestWithoutSupply(unittest.TestCase):
+    def test_tag_and_grid(self):
+        self.assertEqual(pvt.Condition("ss", None, 125).tag, "ss_t125")
+        g = pvt.grid("sky130A", corners=("tt", "ss", "ff"), supplies=(None,), temps=(-40, 27, 125))
+        self.assertEqual(len(g), 9)
+        self.assertEqual(g[-1].tag, "tt_t27")
+        self.assertTrue(all(c.vdd is None for c in g))
+        self.assertNotIn(".param vdd", " ".join(pvt.Condition("tt", None, 27).spice("sky130A", root="/p")))
+
+    def test_apply_leaves_the_supply(self):
+        text = ".lib /x/sky130A/libs.tech/ngspice/sky130.lib.spice tt\nVDD vdd 0 1.8\n.end\n"
+        out = pvt.apply(text, pvt.Condition("ss", None, 125), "sky130A")
+        self.assertIn("VDD vdd 0 1.8\n", out)
+        with self.assertRaisesRegex(ValueError, "no supply value"):
+            pvt.apply(text, pvt.Condition("ss", None, 125), "sky130A", supply="VDD")
+
+
+class TestRawFiles(unittest.TestCase):
+    def test_rename_raw_in_control_blocks_only(self):
+        text = ("* write tb.raw\n.control\nop\nwrite tb.raw\nset appendwrite\ntran 1n 10n\nWRITE tb.raw v(out)\n"
+                "write 'out dir/tb.raw'\n.endc\nwrite tb.raw\n.end\n")
+        out = pvt.rename_raw(text, "ss_t125")
+        self.assertEqual(out.splitlines()[3], "write tb.ss_t125.raw")
+        self.assertEqual(out.splitlines()[6], "WRITE tb.ss_t125.raw v(out)")
+        self.assertEqual(out.splitlines()[7], "write 'out dir/tb.ss_t125.raw'")
+        self.assertEqual(out.splitlines()[0], "* write tb.raw")
+        self.assertEqual(out.splitlines()[9], "write tb.raw")             # outside a control block
+        self.assertEqual(pvt.raw_files(out), ["tb.ss_t125.raw", "out dir/tb.ss_t125.raw"])
+
+
 class TestApply(unittest.TestCase):
     def read(self, design, pdk):
         with open(os.path.join(DESIGNS, design, pdk, "tb_%s.spice" % design)) as f:
@@ -97,10 +127,14 @@ class TestApply(unittest.TestCase):
         self.assertEqual(out[:4], [lib + "ff", lib + "diode_ff", lib + "res_typical", lib + "res_statistical"])
         self.assertEqual(sum(ln.startswith(".lib") for ln in out), 4)
 
-    def test_no_grid_without_a_rule_table(self):
+    def test_ihp_grid_without_a_rule_table(self):
         self.assertTrue(pvt.Condition("ss", 1.2, 27).model_lines("ihp-sg13g2"))
-        with self.assertRaises((ValueError, KeyError, ImportError)):
-            pvt.grid("ihp-sg13g2")
+        g = pvt.grid("ihp-sg13g2")
+        self.assertEqual(len(g), 45)
+        self.assertEqual(g[0], pvt.Condition("ss", 1.08, 125))
+        self.assertEqual(g[-1], pvt.Condition("tt", 1.2, 27))
+        with self.assertRaisesRegex(ValueError, "no PVT table for xx"):
+            pvt.table("xx")
         with self.assertRaisesRegex(ValueError, "no model lines for xx"):
             pvt.Condition("tt", 1, 27).model_lines("xx")
 
@@ -166,6 +200,143 @@ class TestModelsInNgspice(unittest.TestCase):
                     i[corner] = self.run_deck(pdk, corner, d)
             self.assertLess(i["ss"], i["tt"], pdk)
             self.assertLess(i["tt"], i["ff"], pdk)
+
+
+# A testbench as xschem netlists it with the contract's SIMCMD and SIMMODELS blocks: a sky130A inverter driven by
+# a pulse, op and tran written to one raw file, two measurements.
+TB_INV = """** sch_path: tb_inv.sch
+.lib {root}/sky130A/libs.tech/ngspice/sky130.lib.spice tt
+.temp 27
+VDD vdd 0 1.8
+VIN in 0 PULSE(0 1.8 1n 50p 50p 2n 4n)
+XM1 out in 0 0 sky130_fd_pr__nfet_01v8 L=0.15 W=1 nf=1 m=1
+XM2 out in vdd vdd sky130_fd_pr__pfet_01v8 L=0.15 W=2 nf=1 m=1
+C1 out 0 5f
+* kt-sim-config tb_inv.sim.json sha256=0
+.control
+save all
+op
+write tb_inv.raw
+set appendwrite
+tran 10p 6n
+write tb_inv.raw
+meas tran tpd_HL trig v(in) val=0.9 rise=1 targ v(out) val=0.9 fall=1
+meas tran tpd_lh trig v(in) val=0.9 fall=1 targ v(out) val=0.9 rise=1
+.endc
+.end
+"""
+
+CONFIG = {"version": "0.8.0", "models": {"pdk": "sky130A", "corner": "tt"},
+          "analyses": [{"type": "op"}, {"type": "tran", "step": "10p", "stop": "6n"}]}
+
+
+class TestBatch(unittest.TestCase):
+    """``python3 -m klayout_tools.sim.pvt`` on a sky130A testbench in ngspice: the results.json of the xschem
+    contract (pvt-results.md), one raw file per condition, resume, and the exit codes."""
+
+    def setUp(self):
+        import json
+        import shutil
+        import tempfile
+        if not shutil.which("ngspice"):
+            self.skipTest("ngspice not installed")
+        if not os.path.isdir(os.path.join(pvt._pdk_root(), "sky130A")):
+            self.skipTest("sky130A not installed")
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.tb = os.path.join(self.dir, "tb_inv.spice")
+        with open(self.tb, "w") as f:
+            f.write(TB_INV.format(root=pvt._pdk_root()))
+        self.cfg = os.path.join(self.dir, "tb_inv.sim.json")
+        with open(self.cfg, "w") as f:
+            json.dump(CONFIG, f)
+
+    def schema_errors(self, doc):
+        import json
+        try:
+            import jsonschema
+        except ImportError:
+            return []
+        with open(os.path.join(REPO, "docs", "contracts", "xschem", "pvt-results.schema.json")) as f:
+            v = jsonschema.Draft202012Validator(json.load(f))
+        return [e.message for e in v.iter_errors(doc)]
+
+    def test_grid_with_a_supply(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = pvt.main([self.tb, "--config", self.cfg, "--corners", "tt,ss", "--supply", "VDD",
+                             "--supplies", "1.62,1.8", "--temps", "27,125", "--parallel", "2"])
+        self.assertEqual(code, 0, out.getvalue())
+        path = out.getvalue().strip().splitlines()[-1]
+        self.assertEqual(path, os.path.join(self.tb + ".kt", "pvt", "results.json"))
+        with open(path) as f:
+            doc = json.load(f)
+        self.assertEqual(self.schema_errors(doc), [])
+        self.assertEqual(doc["version"], "0.8.0")
+        self.assertEqual(doc["supply"], "VDD")
+        self.assertEqual(doc["axes"], {"corner": ["tt", "ss"], "supply": [1.62, 1.8], "temperature": [27, 125]})
+        self.assertEqual(doc["views"], {})
+        conds = doc["conditions"]
+        self.assertEqual(len(conds), 8)
+        self.assertEqual(conds[0]["tag"], "ss_v1620_t125")
+        self.assertEqual(conds[-1]["tag"], "tt_v1800_t27")
+        folder = os.path.dirname(path)
+        for c in conds:
+            self.assertEqual(c["status"], "ok", c)
+            self.assertEqual(sorted(c["results"]), ["tpd_hl", "tpd_lh"])
+            self.assertEqual(c["raw"], "tb_inv.%s.raw" % c["tag"])
+            self.assertTrue(os.path.isfile(os.path.join(folder, c["raw"])), c["raw"])
+            self.assertTrue(os.path.isfile(os.path.join(folder, c["record"])))
+            with open(os.path.join(folder, c["deck"])) as f:
+                self.assertIn("VDD vdd 0 %g" % c["supply"], f.read())
+        by = {c["tag"]: c["results"]["tpd_hl"] for c in conds}
+        self.assertGreater(by["ss_v1620_t125"], by["tt_v1800_t27"])    # slow, low and hot is slower
+        # a second run resumes every condition from its run record
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(pvt.main([self.tb, "--config", self.cfg, "--corners", "tt,ss", "--supply", "VDD",
+                                       "--supplies", "1.62,1.8", "--temps", "27,125"]), 0)
+        with open(path) as f:
+            self.assertTrue(all(c["resumed"] for c in json.load(f)["conditions"]))
+
+    def test_without_a_supply_and_without_measurements(self):
+        import json
+        with open(self.tb) as f:
+            text = f.read()
+        with open(self.tb, "w") as f:
+            f.write("\n".join(ln for ln in text.splitlines() if not ln.startswith("meas")) + "\n")
+        path, doc = pvt.run_batch(self.tb, self.cfg, work=os.path.join(self.dir, "w"), corners=["ff"],
+                                  temps=[-40])
+        self.assertEqual(self.schema_errors(doc), [])
+        self.assertEqual(doc["supply"], None)
+        self.assertEqual(doc["axes"]["supply"], [None])
+        [c] = doc["conditions"]
+        self.assertEqual((c["tag"], c["status"], c["results"], c["raw"]), ("ff_t-40", "ok", {}, "tb_inv.ff_t-40.raw"))
+        with open(path) as f:
+            self.assertEqual(json.load(f), doc)
+
+    def test_nothing_ran(self):
+        import io
+        from contextlib import redirect_stderr
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(pvt.main([self.tb, "--config", self.cfg, "--supply", "VX", "--corners", "tt",
+                                       "--temps", "27"]), 2)
+            self.assertEqual(pvt.main([self.tb, "--config", self.cfg, "--supplies", "1.8"]), 2)
+        self.assertIn("no voltage source VX", err.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(self.tb + ".kt", "pvt", "results.json")))
+
+    def test_a_failed_condition(self):
+        from klayout_tools.sim import runner
+        header, decks = pvt.write_decks(self.tb, self.cfg, self.dir, corners=["ss"], temps=[27])
+        [(c, deck)] = decks
+        entry = pvt.condition_entry(c, deck, runner.Outcome(deck, error="ngspice failed on it: Error: x"), self.dir)
+        doc = dict(header, date="2026-12-07T18:00:00Z", conditions=[entry])
+        self.assertEqual(self.schema_errors(doc), [])
+        self.assertEqual((entry["status"], entry["error"], entry["results"], entry["raw"]),
+                         ("failed", "ngspice failed on it: Error: x", {}, None))
 
 
 class TestPowerStage(unittest.TestCase):
