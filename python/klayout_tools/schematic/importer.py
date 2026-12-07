@@ -453,7 +453,8 @@ FORMAT2 = "sdl2"
 
 def read_link(path):
     """{cell name: sidecar} of a link file: one cell (format sdl1, the cell named by ``top``) or several (sdl2:
-    a top and the block cells it uses, each imported from its own schematic)."""
+    a top and the block cells it uses, each imported from its own schematic). Schematic and Verilog paths come
+    back absolute (they are stored relative to the link file's folder)."""
     data = sidecar_file.read(path)
     if data.get("format") == FORMAT:
         cells = {data["top"]: data}
@@ -463,6 +464,9 @@ def read_link(path):
         raise ValueError("%s: not an %s or %s sidecar" % (path, FORMAT, FORMAT2))
     folder = os.path.dirname(os.path.abspath(path))
     for cell in cells.values():
+        src = cell.get("source")
+        if src and src.get("path"):        # written relative to the link file's folder (``write_sidecar``)
+            src["path"] = os.path.abspath(os.path.join(folder, src["path"]))
         for spec in cell["instances"].values():
             if spec.get("rtl"):
                 spec["rtl"]["source"] = os.path.abspath(os.path.join(folder, spec["rtl"]["source"]))

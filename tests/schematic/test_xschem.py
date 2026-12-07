@@ -101,7 +101,8 @@ class TestSessionFromSch(unittest.TestCase):
             self.assertEqual(rep["unmapped"], [])
             self.assertTrue(os.path.isfile(os.path.join(sidecar.work_dir(gds), "ota5t.spice")))     # the netlist's place
             sc = importer.read_sidecar(sidecar.path(gds))
-            self.assertEqual(sc["source"]["path"], "ota5t.sch")
+            self.assertEqual(sc["source"]["path"], os.path.abspath(sch))
+            self.assertEqual(sidecar.read(sidecar.path(gds))["source"]["path"], "ota5t.sch")    # relative on disk
             self.assertIn("netlist_sha256", sc["source"])
             self.assertEqual(s.schematic(ly, gds), sch)
             self.assertFalse(s.stale(ly, gds))

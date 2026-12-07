@@ -56,7 +56,9 @@ class _OtaLayout(unittest.TestCase):
         ly = db.Layout()
         ly.read(self.gds)
         sc = importer.read_sidecar(sidecar.path(self.gds))
-        self.assertEqual(sc["source"]["path"], os.path.relpath(os.path.join(self.here, "ota5t.spice"), self.work))
+        self.assertEqual(sc["source"]["path"], os.path.abspath(os.path.join(self.here, "ota5t.spice")))
+        on_disk = sidecar.read(sidecar.path(self.gds))["source"]["path"]       # stored relative to the link
+        self.assertEqual(on_disk, os.path.relpath(os.path.join(self.here, "ota5t.spice"), self.work))
         r = check.check(ly, ly.cell("ota5t"), sc, pdk_rules.get(self.PDK))
         self.assertTrue(r.clean, r.summary())
         self.assertEqual(r.nets, 8)

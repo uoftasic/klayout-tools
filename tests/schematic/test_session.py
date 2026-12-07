@@ -26,6 +26,33 @@ class TestReportText(unittest.TestCase):
         self.assertEqual(t.splitlines(), ["added: XM6", "renamed nets: N1 -> NMIR", "parameters: XM1 w 2 -> 3"])
 
 
+class TestLinkPaths(unittest.TestCase):
+    def test_save_as_to_another_folder_keeps_the_schematic(self):
+        import klayout.db as db
+        root = tempfile.mkdtemp(prefix="sdl_link_")
+        self.addCleanup(shutil.rmtree, root, True)
+        a, b = os.path.join(root, "A"), os.path.join(root, "B", "sub")
+        os.makedirs(a)
+        os.makedirs(b)
+        spice = os.path.join(a, "ota.spice")
+        with open(spice, "w") as f:
+            f.write(".subckt ota a b\n.ends\n")
+        sc = {"format": importer.FORMAT, "pdk": "sky130A", "top": "TOP", "ports": [], "instances": {},
+              "source": {"path": spice, "sha256": "x"}}
+        importer.write_sidecar(sc, os.path.join(a, "x.gds.kt.json"))
+        self.assertEqual(sidecar.read(os.path.join(a, "x.gds.kt.json"))["source"]["path"], "ota.spice")
+        self.assertEqual(importer.read_sidecar(os.path.join(a, "x.gds.kt.json"))["source"]["path"], spice)
+        ly = db.Layout()
+        ly.create_cell("TOP")
+        s = session.Session(write_on_change=False)
+        self.assertEqual(s.schematic(ly, os.path.join(a, "x.gds")), spice)
+        s.save(ly, os.path.join(b, "x.gds"))
+        self.assertEqual(sidecar.read(os.path.join(b, "x.gds.kt.json"))["source"]["path"],
+                         os.path.relpath(spice, b))
+        self.assertEqual(s.schematic(ly, os.path.join(b, "x.gds")), spice)
+        self.assertEqual(importer.read_sidecar(os.path.join(b, "x.gds.kt.json"))["source"]["path"], spice)
+
+
 @unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")
 class TestSession(unittest.TestCase):
     def setUp(self):
