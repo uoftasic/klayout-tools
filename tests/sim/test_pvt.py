@@ -362,6 +362,33 @@ class TestBatch(unittest.TestCase):
         self.assertEqual((entry["status"], entry["error"], entry["results"], entry["raw"]),
                          ("failed", "ngspice failed on it: Error: x", {}, None))
 
+    def test_raw_left_from_an_earlier_run_is_not_reported(self):
+        from unittest import mock
+        from klayout_tools.sim import runner
+        work = os.path.join(self.dir, "w")
+        _, decks = pvt.write_decks(self.tb, self.cfg, work, corners=["tt", "ss"], temps=[27])
+        for _, deck in decks:                       # raw files of an earlier run of these conditions
+            for p in pvt._raw_paths(deck):
+                with open(p, "w") as f:
+                    f.write("old")
+
+        def ngspice_wrote_nothing(paths, before_run=None, **kw):
+            for p in paths:
+                before_run(p)
+            return [runner.Outcome(p, error="ngspice failed") for p in paths]
+        with mock.patch.object(runner, "run_many", ngspice_wrote_nothing):
+            _, doc = pvt.run_batch(self.tb, self.cfg, work=work, corners=["tt", "ss"], temps=[27])
+        self.assertEqual([c["raw"] for c in doc["conditions"]], [None, None])
+        for _, deck in decks:
+            self.assertEqual([p for p in pvt._raw_paths(deck) if os.path.exists(p)], [])
+
+    def test_conditions_with_one_tag_are_refused(self):
+        with self.assertRaisesRegex(pvt.BatchError, "share the tag tt_v1800_t27"):
+            pvt.write_decks(self.tb, self.cfg, self.dir, corners=["tt"], supply="VDD", supplies=[1.8, 1.8004],
+                            temps=[27])
+        with self.assertRaisesRegex(pvt.BatchError, "share the tag tt_t27p0"):
+            pvt.write_decks(self.tb, self.cfg, self.dir, corners=["tt"], temps=[27.03, 27.04])
+
 
 class TestPowerStage(unittest.TestCase):
     def test_corner_and_temperature_on_both_pdks(self):

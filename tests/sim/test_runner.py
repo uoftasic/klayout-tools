@@ -216,6 +216,16 @@ class TestRunMany(_Fake):
         with open(record.path_of(decks[0])) as f:
             self.assertEqual(json.load(f)["status"], "ok")
 
+    def test_before_run_on_full_runs_only(self):
+        from klayout_tools.sim import runner
+        decks = [self.deck("p%d.spice" % i, deck_text()) for i in range(2)]
+        seen = []
+        runner.run_many(decks, before_run=lambda d: seen.append(os.path.basename(d)))
+        self.assertEqual(sorted(seen), ["p0.spice", "p1.spice"])        # not the smoke copy
+        seen.clear()
+        runner.run_many(decks, before_run=seen.append)
+        self.assertEqual(seen, [])                                      # both resumed
+
 
 if __name__ == "__main__":
     unittest.main()
