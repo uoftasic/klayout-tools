@@ -145,6 +145,40 @@ class TestSession(unittest.TestCase):
         self.assertIn("replaced (another cell, placed where it was): XR1", text)
         self.assertNotIn("parameters:", text)
 
+    def test_failed_update_changes_nothing(self):
+        # XR1 changes model (replaced: its old instance is deleted) and XR2 changes L, but XR1's new PCell is in no
+        # library: the update raises before it deletes or changes anything, so the GUI's transaction is empty
+        from unittest import mock
+        import klayout.db as db
+        a, b = os.path.join(self.work, "a.spice"), os.path.join(self.work, "b.spice")
+        with open(a, "w") as f:
+            f.write(".subckt t p n vss\nXR1 p n vss sky130_fd_pr__res_high_po_0p35 L=10 mult=1 m=1\n"
+                    "XR2 p n vss sky130_fd_pr__res_high_po_0p35 L=10 mult=1 m=1\n.ends\n")
+        with open(b, "w") as f:
+            f.write(".subckt t p n vss\nXR1 p n vss sky130_fd_pr__res_generic_po W=1 L=10 mult=1 m=1\n"
+                    "XR2 p n vss sky130_fd_pr__res_high_po_0p35 L=12 mult=1 m=1\n.ends\n")
+        ly = db.Layout()
+        top = ly.create_cell("t")
+        gds = os.path.join(self.work, "t.gds")
+        s = session.Session()
+        s.import_netlist(ly, top, a, path=gds, technology="sky130A")
+
+        def state():
+            return sorted((importer.instance_name(i), i.cell.name, i.dbbox().to_s(),
+                           str(sorted(i.pcell_parameters_by_name().items()))) for i in top.each_inst())
+        before = state()
+        plan = importer.plan
+
+        def missing_library(*args, **kw):
+            want, unmapped = plan(*args, **kw)
+            want["XR1"] = dict(want["XR1"], library="no_such_library")
+            return want, unmapped
+        with mock.patch.object(importer, "plan", missing_library):
+            with self.assertRaisesRegex(RuntimeError, "no_such_library has no PCell"):
+                s.update(ly, top, b, path=gds)
+        self.assertEqual(state(), before)
+        self.assertEqual(sorted(s.update(ly, top, b, path=gds)["replaced"]), ["XR1"])     # and then it works
+
 
 if __name__ == "__main__":
     unittest.main()

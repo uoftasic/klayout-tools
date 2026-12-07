@@ -315,6 +315,41 @@ def _initial_positions(layout, top, cells, pdk, symbols, report, mode=None, anch
     return positions
 
 
+def _has_pcell(layout, library, cell):
+    """Whether ``layout.create_cell(cell, library, params)`` can make the PCell: the library is registered (for
+    the layout's technology, else for any) and holds a PCell of that name."""
+    import klayout.db as db
+    for lib in (db.Library.library_by_name(library, layout.technology_name), db.Library.library_by_name(library)):
+        if lib is not None and lib.layout().pcell_declaration(cell) is not None:
+            return True
+    return False
+
+
+def check_before_editing(layout, have, want):
+    """Raise what ``apply`` would otherwise raise half way through, before anything is changed: an instance that
+    changed between RTL and analog, a device whose PCell no library has, a new block whose cell is missing.
+    ``have``: {name: placed instance}; ``want``: the plan. Returns {instance name: array name} of the devices
+    placed as letters of a matched array (``matching.arrays``), which ``apply`` leaves alone."""
+    for name in have.keys() & want.keys():
+        if (have[name].property(props.RTL_INSTANCE) == "sdl:rtl") != ("rtl" in want[name]):
+            raise ValueError(f"{name} changed between RTL and analog. Rename the new schematic instance.")
+    arrays_mod = extensions.get("arrays")
+    in_arrays = arrays_mod.owners({n: s for n, s in want.items() if s.get("kind") == "array" and n in have}, want)
+    for name, spec in sorted(want.items()):
+        if "rtl" in spec or spec["kind"] == "array" or name in in_arrays:
+            continue
+        inst = have.get(name)
+        if spec["kind"] == "block":
+            if inst is None and layout.cell(spec["cell"]) is None:
+                raise RuntimeError("block %s: the layout has no cell %s" % (name, spec["cell"]))
+            continue
+        if inst is not None and _cell_of(inst) == (spec["library"], spec["cell"]):
+            continue                    # stays, only its parameters may change
+        if not _has_pcell(layout, spec["library"], spec["cell"]):
+            raise RuntimeError("library %s has no PCell %s (is it registered?)" % (spec["library"], spec["cell"]))
+    return in_arrays
+
+
 def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, source=None, planned=None, *,
           symbol_positions=None, placement=None, groups=()):
     """Create or update ``top`` from ``circuit``. Returns the report:
@@ -324,12 +359,7 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
     import klayout.db as db
     want, unmapped = planned if planned is not None else plan(circuit, pdk, devmap, overrides, blocks, source)
     have = instances_by_name(top)
-    for name in have.keys() & want.keys():
-        if (have[name].property(props.RTL_INSTANCE) == "sdl:rtl") != ("rtl" in want[name]):
-            raise ValueError(f"{name} changed between RTL and analog. Rename the new schematic instance.")
-    # devices placed as letters of a matched array (matching.arrays): the arrays the layout holds
-    arrays_mod = extensions.get("arrays")
-    in_arrays = arrays_mod.owners({n: s for n, s in want.items() if s.get("kind") == "array" and n in have}, want)
+    in_arrays = check_before_editing(layout, have, want)
     replaced = _replace_changed(have, want, in_arrays)
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
               "unmapped": unmapped, "replaced": sorted(replaced)}
@@ -671,6 +701,14 @@ def instance_renames(old, new):
     return {paths[0]: cand for cand, paths in claimed.items() if len(paths) == 1}
 
 
+def _renamed(name, renames, old):
+    """The name the device ``name`` of the link ``old`` has after the block renames ``renames`` (as ``eco``)."""
+    for was, now in renames.items():
+        if name in old and name.startswith(was + "/"):
+            return now + name[len(was):]
+    return name
+
+
 def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, overrides=None, work=None,
         blocks=None, flatten=()):
     """Re-import a changed schematic onto a placed (and routed) layout.
@@ -693,8 +731,11 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
     arrays = extensions.get("arrays")
     arrays_broken = arrays.carry(old, planned[0], set(instances_by_name(top)))
     renames = instance_renames(old, planned[0])
+    # what apply would raise, checked on the layout as it will be after the renames, before anything is renamed
+    # or deleted: a failed update leaves the layout as it was
+    have = instances_by_name(top)
+    check_before_editing(layout, {_renamed(n, renames, old): inst for n, inst in have.items()}, planned[0])
     if renames:
-        have = instances_by_name(top)
         for was, now in renames.items():
             for name in [n for n in old if n.startswith(was + "/")]:
                 new_name = now + name[len(was):]
