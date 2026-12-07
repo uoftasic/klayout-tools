@@ -61,6 +61,17 @@ The major stays 0 until both sides implement every part marked Proposed.
 
 ## Changelog
 
+### 0.2.0
+
+Breaking for xschem-tools' install; provisional, still being investigated:
+
+* The add-on loads through one entry file, `$XSCHEM_TOOLS/xschemrc.tcl`, which sets `xschem_listen_port` and
+  adds the add-on to `tcl_files`. An rc sources it with one line marked `;# xschem-tools`, replacing 0.1's
+  block of lines in `~/.xschem/xschemrc` ([environment.md](environment.md#one-entry-file-one-line-per-rc)).
+* xschem-tools' installer adds the line to `~/.xschem/xschemrc`, or with `--project DIR` to a project's own
+  `xschemrc`, which replaces the home rc when xschem starts there.
+* Proposed `doctor` checks look at the rc xschem would load from a given folder.
+
 ### 0.1.1
 
 Decisions and checks, no change in behaviour:
