@@ -35,7 +35,7 @@ from klayout_tools import pdk as pdk_rules
 from klayout_tools.core import actions, overlay_store, overlays
 from klayout_tools.core.busy import working
 
-from klayout_tools.verify import dirty
+from klayout_tools.core import dirty
 
 from . import check as chk, extensions, rooms, xschem
 from . import session as sess

@@ -44,7 +44,7 @@ contain the selected violation, the sidebar keeps it selected without changing t
 4. **Filter.** `results.py` keeps markers that touch the area and drops
    those within half a halo of the clip's edge, because cutting the
    layout causes those.
-5. **Dirty area.** `dirty.py` XORs the view's geometry against the
+5. **Dirty area.** `core/dirty.py` XORs the view's geometry against the
    previous snapshot. KLayout has no "layout changed" event, so polling
    the geometry catches every kind of edit.
 

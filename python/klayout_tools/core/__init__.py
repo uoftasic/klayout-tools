@@ -5,6 +5,7 @@
     core.props     every integer user-property key, each with one owner
     core.actions   menu and toolbar actions by ID, for menus, the sidebar and tests
     core.sidecar   where a layout's sidecar and work folder are, and reading and writing the sidecar
+    core.dirty     content fingerprints and changed areas of a cell (live DRC, cached abstracts)
 
 ``core`` imports nothing else from klayout-tools, so any package may import it.
 """
