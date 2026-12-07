@@ -791,11 +791,13 @@ def _area_extensions(box, short, width, grid, *, narrow=False):
                          -(-cand.right // grid) * grid, -(-cand.top // grid) * grid)
 
 
-def fix_min_area(router, insert=True):
+def fix_min_area(router, insert=True, near=None):
     """Metal pieces under their layer's minimum area grown to it, where they can be: the gate contact pad a route
     didn't land on (gf180mcuD's pfet_03v3 has one at each end), an unconnected via pad. Try the full edge first,
-    then a minimum-width extension at different offsets for rectangular pads. Returns ([(layer, DBox added)],
-    [(layer, DBox of a piece left as it is)])."""
+    then a minimum-width extension at different offsets for rectangular pads. ``near`` ({metal name: Region}
+    in database units) limits it to the pieces touching that region on their layer, and leaves alone any piece
+    with metal drawn in an instance (a device's pad). Returns ([(layer, DBox added)], [(layer, DBox of a piece
+    left as it is)])."""
     ly, top, T = router.ly, router.top, router.T
     dbu, g = ly.dbu, router.grid
     fixed, left = [], []
@@ -803,10 +805,23 @@ def fix_min_area(router, insert=True):
         if not layer.area:
             continue
         metal = router._region(layer.name).merged()
+        if near is not None:
+            seed = near.get(layer.name)
+            if seed is None or seed.is_empty():
+                continue
+            li = ly.find_layer(*T.layer(layer.name))
+            owned = db.Region()
+            if li is not None:
+                it = top.begin_shapes_rec(li)
+                it.min_depth = 1
+                owned = db.Region(it)
+            candidates = metal.interacting(seed).not_interacting(owned)
+        else:
+            candidates = metal
         need_area = round(layer.area / (dbu * dbu), 6)
         cuts = [router._region(cut) for cut in {cut for lower, cut, upper in T.connect
                                                if layer.name in (lower, upper)}]
-        for poly in list(metal.each()):
+        for poly in list(candidates.each()):
             short = need_area - poly.area()
             if short <= 0:
                 continue

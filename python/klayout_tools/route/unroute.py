@@ -17,7 +17,8 @@ clicked. This works on the routing's geometry instead of its branch tags:
    the junctions.
 
 The shapes are then cut to what is left (their branch and width properties kept), the cuts that went are deleted,
-and pieces left under the minimum area grown as Grow small metal does. One undo step in the GUI.
+and the pieces it left behind that are under the minimum area grown as Grow small metal does (never metal drawn in
+an instance, such as a device pad). One undo step in the GUI.
 
     from klayout_tools.route import unroute
     removed = unroute.connection(layout, cell, table, at)       # {layer name: um2 removed}
@@ -290,9 +291,15 @@ def connection(layout, cell, table, at, sidecar=None, layer=None, grow=True):
             s.delete()
             for poly in left.each():
                 cell.shapes(li).insert(db.PolygonWithProperties(poly, props))
+    # where the stretch was: removed metal on its own layer, removed cuts on every metal (they leave pads behind)
+    seed = db.Region()
     for _, s in cut_shapes:
         if s.is_valid():
+            seed.insert(s.polygon)
             s.delete()
     if grow and out:
-        fix_min_area(Router(layout, cell, table))
+        near = {names[li]: (region + seed).sized(1) for li, region in removed.items() if li in names}
+        for name in names.values():
+            near.setdefault(name, seed.sized(1))
+        fix_min_area(Router(layout, cell, table), near=near)
     return out

@@ -263,14 +263,16 @@ because a later branch landed on the one clicked. A **junction** is a tee, a via
 ways, or where the wire lands on metal the router didn't draw (a device or block pin, a hand-drawn wire) or on a
 port label. The removal runs on both sides of the click, through layer changes along the way; a via left joining
 routing on one layer only goes too, its pad on that layer stays. What stays keeps its branch tags and width, and
-pieces left under the minimum area are grown. One undo step. Clicking right where the wire lands on a pin is
+pieces it leaves under the minimum area are grown; metal elsewhere in the cell, and any metal drawn inside an
+instance (a device pad), is left as it is. One undo step. Clicking right where the wire lands on a pin is
 refused (click the wire away from it). Shift+click and Ctrl+click keep their meaning (whole net, stubs).
 
 `route.unroute.connection` works on the geometry, not the tags: the clicked wire's routing is cut into pieces
 wherever other metal touches it, the cuts of a via together with their pads are one node, and pieces are pruned
 from the click outwards until a junction. Checked (`tests/route/test_unroute_connection.py`): a plain connection, a
 branch off a trunk, one side of a tee whatever the drawing order, a layer change along the way, a via onto a
-trunk, the tags kept; on the routed 5T OTA, each unrouted connection opens only its net, shorts nothing, and Route
+trunk, the tags kept, growth limited to what the removal left (an under-area device pad elsewhere is not touched);
+on the routed 5T OTA, each unrouted connection opens only its net, shorts nothing, and Route
 all closes it again.
 
 ### Unroute a whole net, and the rip-up after an ECO
