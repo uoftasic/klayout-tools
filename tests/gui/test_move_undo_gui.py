@@ -1,4 +1,5 @@
-"""Undo after two moves with Move with routing, in the KLayout GUI under Xvfb (tests/gui/move_undo_gui.py).
+"""Undo after two moves with Move with routing, and Esc after a pick, in the KLayout GUI under Xvfb
+(tests/gui/move_undo_gui.py).
 
     python3 -m unittest tests.gui.test_move_undo_gui
 """
@@ -39,7 +40,11 @@ class TestMoveUndoGui(unittest.TestCase):
             self.assertEqual(notes["blocked"]["still_picked"], True)
             self.assertTrue(notes["cached_refusal"])
             self.assertEqual(notes["nudge_deferred"], [True, True])    # no plan on the UI thread per key press
-            self.assertEqual(notes["away"], [])          # three undos: the blocked move added no undo step
+            # Esc after a pick leaves the layout and the undo history as they were
+            self.assertEqual(notes["cancel"], {"adopted": True, "tags_back": True, "no_undo": True, "same": True})
+            self.assertEqual(notes["away"], [])          # two undos: the blocked move added no undo step
+            # and the adoption of the wiring went with the first move's undo step
+            self.assertEqual(notes["undone"], {"tags_back": True, "no_undo": True})
         finally:
             shutil.rmtree(work, ignore_errors=True)
 

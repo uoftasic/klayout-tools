@@ -1,7 +1,9 @@
 # KLayout macro (klayout -e -rm tests/gui/move_undo_gui.py, under Xvfb) for tests/gui/test_move_undo_gui.py:
-# two moves with Move with routing and a Save tapeout GDS between them, a blocked move, then Undo three times: every device is
-# back where it was (scratch copies made with layout.dup() kept the view's undo manager, and planning on them
-# wiped the undo history, so only the last move could be undone). Writes $UNDO_OUT (JSON), ends with os._exit.
+# a pick cancelled with Esc (the wiring adopted at the pick is taken back, no undo step is left), two moves with
+# Move with routing and a Save tapeout GDS between them, a blocked move, then Undo twice: every device is back where
+# it was and the wiring's tags are as loaded (scratch copies made with layout.dup() kept the view's undo manager,
+# and planning on them wiped the undo history, so only the last move could be undone; the adoption of the design's
+# wiring was an undo step of its own). Writes $UNDO_OUT (JSON), ends with os._exit.
 
 import json
 import os
@@ -33,9 +35,37 @@ def run():
 
         def where():
             return {n: str(i.dbbox().center()) for n, i in instances_by_name(cv.cell).items()}
+        from klayout_tools.route.branches import ownership
+
+        def tagged():
+            return sum(ownership(s) is not None for li in cv.layout().layer_indexes()
+                       for s in cv.cell.shapes(li).each())
+        # the reference design is stored with its wiring adopted: take the tags off, as a design script leaves it
+        # (outside a transaction, before there is any undo history)
+        from klayout_tools.core import props
+        for li in cv.layout().layer_indexes():
+            shapes = cv.cell.shapes(li)
+            items = []
+            for s in shapes.each():
+                values = {k: x for k, x in (s.properties() or {}).items() if k != props.ROUTE_BRANCH}
+                if s.is_text():
+                    items.append(pya.TextWithProperties(s.text, values) if values else s.text)
+                else:
+                    items.append(pya.PolygonWithProperties(s.polygon, values) if values else s.polygon)
+            shapes.clear()
+            for item in items:
+                shapes.insert(item)
         events()
         start = where()
+        tags0 = tagged()
         tool = move_ui.MovePlugin(v)
+        # picked (the script-drawn wiring becomes the router's), then Esc: nothing stays behind
+        assert tool.pick(instances_by_name(cv.cell)["XM1"].dbbox().center())
+        adopted = tagged()
+        tool.key_event(move_ui.ESCAPE, 0)
+        events()
+        notes["cancel"] = {"adopted": adopted > tags0, "tags_back": tagged() == tags0,
+                           "no_undo": not mw.manager().has_undo(), "same": where() == start}
         moved = []
         for name, d in (("XM1", pya.Vector(300, 0)), ("XM5", pya.Vector(0, -300))):
             assert tool.pick(instances_by_name(cv.cell)[name].dbbox().center()), name
@@ -64,10 +94,11 @@ def run():
         tool.key_event(next(iter(move_ui.ARROWS)), 0)
         notes["nudge_deferred"] = [len(tool.plans) == 1, tool.timer.isActive()]
         tool.reset()
-        for _ in range(3):              # the second move, the first move, the adoption of the wiring
+        for _ in range(2):              # the second move, the first move with the adoption of the wiring
             mw.cm_undo()
             events()
         notes["away"] = sorted(n for n, p in where().items() if p != start[n])
+        notes["undone"] = {"tags_back": tagged() == tags0, "no_undo": not mw.manager().has_undo()}
     except Exception:
         notes["error"] = traceback.format_exc()
     with open(OUT, "w") as f:

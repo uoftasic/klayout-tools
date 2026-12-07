@@ -6,6 +6,7 @@ import pya
 
 from klayout_tools.schematic.importer import instances_by_name
 
+from .branches import adopt
 from .maze import NoRoute
 from .move import group_at, plan_move
 from .stubs import remove as remove_stubs
@@ -14,6 +15,7 @@ TOOL = "klayout_tools_move_routed"
 ARROWS = {0x01000012: (-1, 0), 0x01000013: (0, 1), 0x01000014: (1, 0), 0x01000015: (0, -1)}
 ENTER = (0x01000004, 0x01000005)
 ESCAPE = 0x01000000
+UNDO_TEXT = "Move routed device"
 # The preview plans the move on the UI thread (0.2-0.7 s on the Miller OTA, the most with wide wires), so it waits
 # for the cursor to rest: twice the last plan's time, between these bounds (ms). Plans are kept per offset.
 PREVIEW_MS, PREVIEW_MAX_MS = 130, 800
@@ -35,6 +37,7 @@ class MovePlugin(pya.Plugin):
         self.companions = []
         self.dragging = False
         self.plans = {}
+        self.adoption = None
 
     def activated(self):
         self.set_cursor(pya.Cursor.Cross)
@@ -43,7 +46,11 @@ class MovePlugin(pya.Plugin):
     def deactivated(self):
         self.reset()
 
-    def reset(self):
+    def reset(self, placed=False):
+        """Drop the pick. Unless it was placed, the wiring made editable when it was picked is made plain again."""
+        if not placed:
+            self._undo_adoption()
+        self.adoption = None
         self.timer.stop()
         self.timer.interval = PREVIEW_MS
         self.markers = []
@@ -55,6 +62,31 @@ class MovePlugin(pya.Plugin):
     def drag_cancel(self):
         self.reset()
 
+    def _adopt(self, layout, cell, table):
+        """Wiring a design script or a hand drew has no branch tags: make it the router's (``branches.adopt``) in
+        an undo step the placed move joins, so the move stays one undo step and a cancelled one can take the
+        adoption back."""
+        manager = self.mw.manager()
+        tid = manager.transaction(UNDO_TEXT)
+        try:
+            made = adopt(layout, cell, table)
+        finally:
+            manager.commit()
+        self.adoption = tid if made else None
+
+    def _undo_adoption(self):
+        """Undo the adoption made at the pick if it is still the last undo step (joining an empty transaction
+        with it tells: KLayout joins only the last one, and drops an empty one)."""
+        if self.adoption is None or self.view.destroyed():
+            self.adoption = None
+            return
+        manager = self.mw.manager()
+        last = manager.transaction(UNDO_TEXT, self.adoption) == self.adoption
+        manager.commit()
+        self.adoption = None
+        if last:
+            manager.undo()
+
     def pick(self, at):
         from .ui import _context
 
@@ -62,11 +94,11 @@ class MovePlugin(pya.Plugin):
         if ctx is None:
             return False
         layout, cell, sc, table = ctx
-        # wiring a design script or a hand drew has no branch tags: make it the router's first (one undo step)
-        from .ui import adopt_wiring
-        adopt_wiring(self.view, quiet=True)
+        self.reset()
+        self._adopt(layout, cell, table)
         picked = group_at(cell, sc, at)
         if picked is None:
+            self.reset()
             self.mw.message("Move Routed: click a linked device, or the guard ring around a group", 5000)
             return False
         self.name, self.companions, what = picked
@@ -173,7 +205,11 @@ class MovePlugin(pya.Plugin):
         old_box = instance.dbbox()
         for other in self.companions:
             old_box += other.dbbox()
-        self.view.transaction("Move routed device")
+        manager = self.mw.manager()
+        if self.adoption is not None:
+            manager.transaction(UNDO_TEXT, self.adoption)       # one undo step with the pick's adoption
+        else:
+            manager.transaction(UNDO_TEXT)
         try:
             plan.insert(self.layout, self.cell, self.table, instance)
             # the old wires' ends at the device's old place, and legs the reconnection made redundant (RTE-3)
@@ -184,8 +220,8 @@ class MovePlugin(pya.Plugin):
             stubs = remove_stubs(self.layout, self.cell, _context(self.view)[2], self.table,
                                  window=window.enlarged(2.0, 2.0))
         finally:
-            self.view.commit()
-        self.reset()
+            manager.commit()
+        self.reset(placed=True)
         _recheck()
         if stubs:
             self.mw.message("Move Routed: placed; %d dead-end shapes removed" % stubs, 5000)

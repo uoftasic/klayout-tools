@@ -310,7 +310,8 @@ Drag a linked device, or click it once and move the cursor to preview its new pl
 The status bar names what was picked.
 
 Moves (and Unroute branch, Remove stubs) work on wiring the router owns. Wiring drawn by a design script or by
-hand has no owner, so the first pick in Move with routing **makes it editable** (one undo step of its own):
+hand has no owner, so the first pick in Move with routing **makes it editable** (in the move's undo step; Esc
+after the pick leaves it as it was):
 in each connected piece of wiring, the shapes on its highest metal become one branch (the trunk) and each piece
 hanging off it a later branch, as the router would have drawn them (`route.branches.adopt`). **klayout-tools >
 More tools > Route > Make wiring editable** does the same on demand. The reference designs are stored with
