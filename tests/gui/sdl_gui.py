@@ -9,6 +9,7 @@ import json
 import os
 import traceback
 import time
+from contextlib import contextmanager
 from unittest.mock import Mock, patch
 
 import pya
@@ -1055,6 +1056,21 @@ def run():
         assert array.pcell_parameters_by_name()["variation"] == mismatch
         assert array.cell.child_instances() == 24
         notes["cc_array_placement"] = True
+        from klayout_tools.core import busy
+
+        original_working = busy.working
+        mesh_popups = []
+
+        @contextmanager
+        def checked_mesh_popup(*args, **kwargs):
+            view = mw.current_view()
+            assert not view.is_transacting(), "mesh progress opened during a layout transaction"
+            assert not view.active_cellview().layout().under_construction()
+            mesh_popups.append(args[0])
+            with original_working(*args, **kwargs) as dialog:
+                yield dialog
+                assert not view.is_transacting(), "mesh progress closed during a layout transaction"
+
         # Save a plane over the original routed OTA and reopen it in a fresh view.
         mw.load_layout(GDS, "sky130A", 1)
         saved_view = mw.current_view()
@@ -1073,7 +1089,8 @@ def run():
         saved_params = generators.params_of(reopened_inst.cell)
         assert saved_params["layers"] == generators.parse_layers(generators.DEFAULT_LAYERS)
         assert saved_params["net"] == "VSS" and saved_params["avoid"]
-        edited, _ = generators.edit_mesh(reopened_view, reopened_inst, layers=[("met1", "plane", 1.0, 5.0)])
+        with patch.object(busy, "working", checked_mesh_popup):
+            edited, _ = generators.edit_mesh(reopened_view, reopened_inst, layers=[("met1", "plane", 1.0, 5.0)])
         assert generators.params_of(edited)["layers"] == [("met1", "plane", 1.0, 5.0)]
         mw.cm_undo()
         assert generators.params_of(edited)["layers"] == saved_params["layers"]
@@ -1112,6 +1129,8 @@ def run():
                 def press():
                     try:
                         buttons = [child for child in dialog.children() if isinstance(child, pya.QPushButton)]
+                        # A pending refresh can clear the selection while the options are open.
+                        polygon_view.clear_object_selection()
                         next(button for button in buttons if button.text == label).click()
                         assert not dialog.visible, "%s left the mesh dialog open" % label
                     except Exception:
@@ -1131,8 +1150,12 @@ def run():
 
         cancelled = press_mesh_button("Cancel")
         assert cancelled is None and source.is_valid()
-        slit_mesh = press_mesh_button("OK")
+        polygon_view.object_selection = [selected]
+        with patch.object(busy, "working", checked_mesh_popup):
+            slit_mesh = press_mesh_button("OK")
         assert slit_mesh is not None
+        assert len(mesh_popups) == 2, mesh_popups
+        assert not polygon_view.is_transacting()
         dbu = polygon_layout.dbu
         metal = pya.Region(polygon_top.begin_shapes_rec(m2)).merged()
         assert metal.count() == 1
