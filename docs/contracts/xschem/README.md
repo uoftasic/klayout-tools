@@ -12,6 +12,16 @@ share. Version: [VERSION](VERSION).
 | [environment.md](environment.md) | `PDK_ROOT`, the xschemrc lines, ports, and the checks `python3 -m klayout_tools doctor` runs for the xschem side |
 | [fixtures/](fixtures/) | Valid and invalid messages and sim configs, and a testbench + DUT schematic pair, for both repositories' tests |
 
+## Ports
+
+| Port | Who listens | Variable | Notes |
+|---|---|---|---|
+| 2021 | xschem's Tcl server (KLayout → xschem) | `KT_XSCHEM_PORT` | xschem's usual port; the PDKs' xschemrc files ship it commented out |
+| **2023** | klayout-tools (xschem → KLayout) | `KT_LAYOUT_PORT` | Chosen for this contract. 2022 is taken: the sky130A xschemrc sets `bespice_listen_port 2022` |
+
+Both listen on this machine only (the KLayout listener binds `127.0.0.1`). Set the variable in the environment
+both programs start from to use another port.
+
 Anything marked **TODO(verify)** has not been checked against the tool yet. Anything marked **Proposed** is
 defined here but not implemented on the side named; until it is, that side's tests do not cover it.
 
@@ -50,6 +60,17 @@ The major stays 0 until both sides implement every part marked Proposed.
    xschem-tools commit names the same version.
 
 ## Changelog
+
+### 0.1.1
+
+Decisions and checks, no change in behaviour:
+
+* The KLayout listener's port is 2023 (`KT_LAYOUT_PORT`), now listed under [Ports](#ports).
+* `ack` stays. Its fields may change in a later minor version, depending on how much reporting found and
+  missing instances interrupts the user.
+* `select_instances` is sent only on an explicit command while Follow xschem selection keeps polling.
+* xschem's rc loading checked: one user rc, `./xschemrc` replacing `~/.xschem/xschemrc`
+  ([environment.md](environment.md#the-xschemrc-lines)).
 
 ### 0.1.0
 

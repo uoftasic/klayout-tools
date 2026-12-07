@@ -12,13 +12,22 @@ below.
 | `PDK_ROOT` | `/foss/pdks` | The container image's environment | Both. klayout-tools falls back to `/foss/pdks` when unset (`schematic/xschem.py`, `sim/pvt.py`); xschem-tools reads `$::env(PDK_ROOT)`, also in SIMMODELS ([sim-config.md](sim-config.md#models)) |
 | `PDK` | `ihp-sg13g2` in the container | The container image; the user changes it per shell | The PDKs' xschemrc files pick their symbols and models from it. Interactive xschem for a sky130A or gf180mcuD design needs `PDK=sky130A` or `PDK=gf180mcuD` set before it starts. klayout-tools sets it per call when it netlists |
 | `KT_XSCHEM_PORT` | `2021` | The user | klayout-tools: the port of xschem's Tcl server. xschem-tools' rc line uses the same value |
-| `KT_LAYOUT_PORT` | `2023` (TODO(verify): free in the container) | The user | Both: the port klayout-tools listens on for xschem → KLayout messages ([messages.md](messages.md#2-xschem--klayout-proposed)) |
+| `KT_LAYOUT_PORT` | `2023` ([Ports](README.md#ports)) | The user | Both: the port klayout-tools listens on for xschem → KLayout messages ([messages.md](messages.md#2-xschem--klayout-proposed)) |
 | `XSCHEM_TOOLS` | `/foss/designs/xschem-tools` | The user | xschem's rc lines (where the add-on is), `doctor` (where the vendored contract is) |
 
 ## The xschemrc lines
 
-xschem reads its system xschemrc, then the user's. In the container that is `~/.xschem/xschemrc`, which holds
-`source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc`. xschem-tools adds these lines after it:
+xschem reads its system xschemrc, then **one** user rc. Checked with xschem 3.4.8RC:
+
+| xschem started | User rc it loads |
+|---|---|
+| From a folder with an `./xschemrc` | That file only; `~/.xschem/xschemrc` is not read |
+| From any other folder | `~/.xschem/xschemrc` |
+| With `--rcfile X` | X only (klayout-tools' batch netlisting) |
+
+So lines added to `~/.xschem/xschemrc` do nothing in a folder that has its own `./xschemrc`. In the container,
+`~/.xschem/xschemrc` holds `source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc`. xschem-tools adds these
+lines after it (TODO: where the lines go for a real install, and a project-local rc, is still open):
 
 ```tcl
 # xschem-tools (contract 0.1.0)
@@ -34,9 +43,7 @@ lappend tcl_files $env(XSCHEM_TOOLS)/tcl/xschem_tools.tcl
   file name `tcl/xschem_tools.tcl`.
 * `$HOME` (`/headless`) is not on the persistent mount, so `~/.xschem/xschemrc` is lost when the container is
   recreated. xschem-tools' installer writes the block idempotently (replacing an earlier `# xschem-tools` block),
-  and `doctor` reports a missing block. TODO(verify): whether a project-local `./xschemrc` in a design folder
-  replaces `~/.xschem/xschemrc` or adds to it; the system xschemrc says "overridden by … ~/.xschem/xschemrc …
-  or by project-local ./xschemrc".
+  and `doctor` reports a missing block.
 * klayout-tools netlists `.sch` files in batch with `--rcfile $PDK_ROOT/<pdk>/libs.tech/xschem/xschemrc`, so
   the add-on is **not** loaded then. Netlisting must never depend on it: a testbench's SIMCMD and SIMMODELS
   blocks are plain code blocks that netlist without the add-on.

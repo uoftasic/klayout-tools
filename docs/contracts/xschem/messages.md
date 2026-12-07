@@ -75,7 +75,7 @@ highlighted nets, then one line `<instance><TAB><lab>` per selected instance (`l
 |---|---|
 | Protocol | TCP. klayout-tools listens, xschem-tools connects |
 | Address | `127.0.0.1` only. The listener never binds another interface |
-| Port | `$KT_LAYOUT_PORT`, else **2023**. Both sides read the same variable ([environment.md](environment.md)). TODO(verify): 2023 is unused in IIC-OSIC-TOOLS (2021 is xschem's server, 2022 is `bespice_listen_port`, which the sky130A xschemrc sets) |
+| Port | `$KT_LAYOUT_PORT`, else **2023**. Both sides read the same variable ([README.md](README.md#ports), [environment.md](environment.md)) |
 | When it listens | From when klayout-tools loads in KLayout's GUI until KLayout exits. If the port is taken, klayout-tools says so once (message and log) and does not listen. It does not try another port |
 | Encoding | UTF-8 without a BOM. One JSON object per line, ending in `\n` (a `\r` before it is tolerated). JSON escapes any newline inside a string, so a line is always one message |
 | Size | At most 65,536 bytes per line, `\n` included. A longer line gets `error` `too_large`, and the connection is closed |
@@ -169,6 +169,9 @@ Runs Update from schematic (ECO) on the layout linked to this schematic, without
 
 Answers `select_instances` and `push_to_layout`. Fields: `in_reply_to`; for `select_instances`, `found` and
 `missing`; `layout` {`file`, `cell`}.
+
+xschem-tools decides how much of an `ack` to show; a silent `ack` is fine. Its fields may change in a later
+minor version if reporting them turns out to interrupt the user too much.
 
 #### `error`
 
