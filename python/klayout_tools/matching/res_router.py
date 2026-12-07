@@ -138,7 +138,14 @@ def route(layout, cell, unit, units, pdk, series, dummy_tie):
     if "B" not in sites:
         from klayout_tools.gen import guard_ring
 
-        clearance = (table.um("psdm_s") + table.um("sdm_enc")) if pdk == "sky130A" else table.um("comp_s")
+        # The ring's implant, grown sdm_enc past its tap, stays an implant space from the units' implant. On
+        # gf180mcuD the tap is also diffusion near a high-value resistor (HRES.6, and Magic's 0.7 um round the
+        # whole resistor poly).
+        if pdk == "sky130A":
+            clearance = table.um("psdm_s") + table.um("sdm_enc")
+        else:
+            clearance = max(table.um("comp_s"), table.um("pplus_s") + table.um("sdm_enc"),
+                            table.um("hres_comp_s"), table.um("hres_diff_s"))
         ring = guard_ring.draw(layout, cell, cell.dbbox(), kind="ptap", label="", clearance=clearance,
                                pdk=pdk, met1=True)["met1"]
         ring_metal = ring.bbox()

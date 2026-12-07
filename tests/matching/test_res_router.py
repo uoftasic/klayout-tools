@@ -67,3 +67,31 @@ class TestResistorArrays(unittest.TestCase):
                                              setup, str(report)], cwd=work, capture_output=True, text=True, timeout=120)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertIn("Circuits match uniquely", report.read_text())
+
+    def test_gf180_units_without_guard(self):
+        """ppolyf_u_1k units with guard=0: the placer keeps their salicide block SB.2 apart and merges their RESISTOR
+        markers (HRES.1); the substrate ring the router draws round them clears their pplus (PP.2) and the
+        resistors (HRES.6; Magic's 0.7 um from resistor poly to diffusion)."""
+        import klayout.db as db
+        import klayout_magic_pcells as kmp
+        from klayout_tools import matching
+        from klayout_tools.verify import signoff
+
+        kmp.register("gf180mcuD")
+        matching.register()
+        for route in ("res_series", "none"):
+            with self.subTest(route=route), tempfile.TemporaryDirectory(prefix="cc_res_") as work:
+                layout = db.Layout()
+                layout.dbu = 0.001
+                top = layout.create_cell("CC_ARRAY", "gf180mcu_tools", {
+                    "unit": "gf180mcu_magic/ppolyf_u_1k", "unit_params": "w=1 l=5 guard=0", "devices": "A:2,B:2",
+                    "override": "AB/BA", "route": route, "dummies": "ring", "dummy_tie": "S",
+                })
+                self.assertEqual(top.child_instances(), 16)
+                gds = os.path.join(work, "res.gds")
+                layout.write(gds)
+                self.assertEqual(signoff.pcell_error_count(gds, top.name), {})
+                drc = signoff.klayout_drc(gds, top.name, work, "gf180mcuD")
+                drc.pop("DCF.1a", None)  # standalone unit array has no chip-level dummy COMP fill
+                self.assertEqual(drc, {})
+                self.assertEqual(signoff.magic_drc(gds, top.name, work, "gf180mcuD"), {})

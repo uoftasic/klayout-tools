@@ -69,6 +69,10 @@ class TestLegacyTables(unittest.TestCase):
         tables = {pdk: {k: v for k, v in t.items() if k not in ("label_layer", "mim", "mim_m4")}
                   for pdk, t in rules.PDKS.items()}
         del tables["gf180mcuD"]["bottom_plates"]
+        # gf180mcuD's salicide block (SB.2) and RESISTOR marker (HRES.1), added after the snapshot so poly resistor
+        # units keep their SAB 0.42 um apart and merge their markers
+        self.assertEqual(tables["gf180mcuD"]["layers"].pop((49, 0)), (0.42, "keep"))
+        self.assertEqual(tables["gf180mcuD"]["layers"].pop((62, 0)), (0.40, "merge"))
         self.assertEqual(self.legacy["centroid"]["gf180mcuD"].pop("bottom_plates", {}), {})
         legacy = {pdk: {k: v for k, v in t.items() if k != "label_layer"} for pdk, t in self.legacy["centroid"].items()}
         _close(self, _j(tables), legacy, "centroid")

@@ -15,7 +15,7 @@ LAYERS = {
     "pplus": (31, 0), "dualgate": (55, 0), "contact": (33, 0),
     "metal1": (34, 0), "via1": (35, 0), "metal2": (36, 0), "via2": (38, 0), "metal3": (42, 0),
     "via3": (40, 0), "metal4": (46, 0), "via4": (41, 0), "metal5": (81, 0),
-    "res_mk": (110, 5), "fusetop": (75, 0),
+    "res_mk": (110, 5), "fusetop": (75, 0), "sab": (49, 0), "resistor": (62, 0),
 }
 PIN = {"metal1": (34, 10), "metal2": (36, 10), "metal3": (42, 10), "metal4": (46, 10), "metal5": (81, 10)}
 LABEL = dict(PIN)
@@ -51,6 +51,15 @@ RULES = {
     "nplus_s": R(0.40, "NP.2", "drm", kind="space", on="nplus"),
     "pplus_s": R(0.40, "PP.2", "drm", kind="space", on="pplus"),
     "dualgate_s": R(0.44, "DV.2", "drm", kind="space", on="dualgate"),
+    "sab_s": R(0.42, "SB.2", "drm", kind="space", on="sab", note="salicide block over a poly resistor body"),
+    # high-value poly resistors (ppolyf_u_1k: Poly2 under SAB and the RESISTOR marker, 62/0)
+    "resistor_s": R(0.40, "HRES.1", "drm", note="RESISTOR markers of high-value resistors; closer ones are merged, "
+                    "as the rule says; needs a resistor under it, no probe"),
+    "hres_comp_s": R(0.30, "HRES.6", "drm", note="RESISTOR marker to COMP; needs a resistor around it, no probe"),
+    "hres_diff_s": R(0.70, "HRES.4/HRES.5", "mg",
+                     note="Magic grows the whole resistor poly, contact heads included, by 0.7 um and flags any "
+                          "diffusion in it (\"High value resistor spacing to diffusion\"); stricter than the "
+                          "KLayout deck's HRES.6"),
     "nwell_w": R(0.86, "NW.1a", "drm", kind="width", on="nwell"),
     "nwell_s": R(0.60, "NW.2a", "drm", note="same potential (the placer merges n-wells closer than this); "
                  "two separate n-wells are different potential to the deck (NW.2b 1.4), so no probe"),

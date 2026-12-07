@@ -9,7 +9,7 @@ They now all read one table per PDK:
 | File | Content |
 |---|---|
 | `python/klayout_tools/pdk/sky130A.py` | layers, pin/label layers, metal stack, 109 rules, HW_FET's device list, deck settings |
-| `python/klayout_tools/pdk/gf180mcuD.py` | layers, pin/label layers, metal stack, 50 rules, PWR_FINGER's device list (3.3 V and 5 V), poly resistor sheet resistance |
+| `python/klayout_tools/pdk/gf180mcuD.py` | layers, pin/label layers, metal stack, 69 rules, PWR_FINGER's device list (3.3 V and 5 V), poly resistor sheet resistance |
 | `python/klayout_tools/pdk/mapped.py` | export to gLayout's `MappedPDK` schema |
 | `python/klayout_tools/pdk/probe.py` | rule probes against the PDK's KLayout DRC deck |
 
@@ -62,6 +62,11 @@ spacings V1.2b–V3.2b (0.36 um) included. The deck checks Vn.2b only inside an 
 16 or more cuts at least 4 on a side, so their probe is a 4 x 4 array of cuts inside the
 metals above and below it (`wide`: cuts on a side), not two lone cuts.
 
+Dec 7, 2026 (open_pdks 1689ac3): gf180mcuD probes 36 of 69 rules and confirms all 36, the
+salicide block spacing SB.2 (0.42 um, layer 49/0) included. The high-value resistor rules
+(HRES.1, HRES.6, and Magic's 0.7 um from the resistor poly to diffusion) need a resistor
+under them and are covered by the CC_ARRAY resistor tests instead.
+
 The first run confirmed 57 of 63 sky130A rules. The other six had the right value
 under a name the deck doesn't use, and their ids were fixed: dnwell width and
 spacing are `dnwell.1`/`dnwell.2` in the deck (the old tables cited `dnwell.1` and
@@ -84,7 +89,7 @@ Result, Nov 26, 2026 (pinned in `tests/pdk/test_probes.py`):
 | PDK | Probed | Caught by the same Magic rule | Masked | Silent |
 |---|---|---|---|---|
 | sky130A | 63 | 42 | 3 | 18 |
-| gf180mcuD | 35 | 20 | 3 | 12 |
+| gf180mcuD | 36 | 20 | 3 | 13 |
 
 Every caught rule is caught by Magic's rule of the same meaning; no value differs
 from the table except one (below).
@@ -97,7 +102,7 @@ from the table except one (below).
   region and regenerates them.
 - **Silent:** Magic builds device and contact types from layer combinations. A lone
   implant or marker shape (hvi, hvntm, hvtp, lvtn, npc, nsdm, psdm, rpm, urpm, capm,
-  cap2m, dualgate, nplus, pplus), a bare licon or contact cut, or tap/COMP without an
+  cap2m, dualgate, nplus, pplus, SAB), a bare licon or contact cut, or tap/COMP without an
   implant become no type, or another one, so Magic checks them only inside real
   devices. Those rules are covered by the generators' DRC tests. gf180 V1.2b–V3.2b
   (via array spacing) are silent because `gf180mcuD.tech` has no such rule: Magic reads
