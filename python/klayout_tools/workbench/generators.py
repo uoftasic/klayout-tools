@@ -6,9 +6,9 @@ PCell from the PDK's library (so it can be edited later: openings, rows, top met
 net asked for. One undo step.
 
 Metal mesh: select a box or polygon in the current cell (on any layer: it is the outline, and is removed); one
-form asks the net, the layers (``met1 h 1 4, met2 v 1 4``: metal, direction, strip width and pitch in um), the
+form asks for the net, mesh pattern (such as ``met1 plane``), the
 offset, the slot width and whether to keep away from what is already there. The mesh is drawn as a cell of its
-own (``MESH_<net>``, placed once) by ``gen.metal_mesh``: each layer's strips keep that metal's spacing from the
+own (``MESH_<net>``, placed once) by ``gen.metal_mesh``: each layer's metal keeps its spacing from the
 shapes the cell already has on it, and pads between non-neighbouring layers keep theirs. The cell keeps its
 parameters (meta info ``kt_metal_mesh``, saved in the GDS): with the mesh selected, the same action opens the form filled in and
 draws it again over the same outline (``edit_mesh``). One undo step each. The status bar gives the report.
@@ -20,19 +20,22 @@ from klayout_tools.core import actions as core_actions
 
 ACTION = "gen.metal_mesh"
 WALL_ACTION = "gen.via_wall"
-DEFAULT_LAYERS = "met1 h 1 4, met2 v 1 4"
+DEFAULT_LAYERS = "met1 plane"
 
 
 def parse_layers(text):
-    """``met1 h 1 4, met2 v 1 4`` -> [("met1", "h", 1.0, 4.0), ...]. ValueError with what is wrong."""
+    """Read automatic plane, fixed plane, or strip layer specifications."""
     out = []
     for piece in [p for p in text.split(",") if p.strip()]:
         f = piece.split()
-        if len(f) != 4:
-            raise ValueError("%r: a layer is metal, h or v, width, pitch (as met1 h 1 4)" % piece.strip())
-        out.append((f[0], f[1], float(f[2]), float(f[3])))
+        if len(f) == 2 and f[1] == "plane":
+            out.append((f[0], "plane", 0.0, 0.0))
+        elif len(f) == 4:
+            out.append((f[0], f[1], float(f[2]), float(f[3])))
+        else:
+            raise ValueError("%r: use met1 plane or give a pattern, width, and pitch" % piece.strip())
     if not out:
-        raise ValueError("give at least one layer, as met1 h 1 4")
+        raise ValueError("give at least one layer, as met1 plane")
     return out
 
 
@@ -47,7 +50,8 @@ PROP = "kt_metal_mesh"      # the MESH_ cell's meta info (saved in the GDS): wha
 
 def _outline_json(outline):
     poly = pya.DPolygon(outline) if isinstance(outline, pya.DBox) else outline
-    return [[p.x, p.y] for p in poly.each_point_hull()]
+    return dict(hull=[[p.x, p.y] for p in poly.each_point_hull()],
+                holes=[[[p.x, p.y] for p in poly.each_point_hole(i)] for i in range(poly.holes())])
 
 
 def params_of(cell):
@@ -58,7 +62,11 @@ def params_of(cell):
         return None
     p = json.loads(raw)
     p["layers"] = [tuple(l) for l in p["layers"]]
-    p["outline"] = pya.DPolygon([pya.DPoint(x, y) for x, y in p["outline"]])
+    saved = p["outline"]
+    hull = saved["hull"] if isinstance(saved, dict) else saved
+    p["outline"] = pya.DPolygon([pya.DPoint(x, y) for x, y in hull])
+    for hole in saved["holes"] if isinstance(saved, dict) else ():
+        p["outline"].insert_hole([pya.DPoint(x, y) for x, y in hole])
     return p
 
 
@@ -75,22 +83,55 @@ def selected_mesh(view):
     return None
 
 
-def _draw_mesh(view, cell, top, p, pdk):
+def _draw_mesh(view, cell, top, p, pdk, picked=None):
     """Clear ``cell`` and draw the mesh of parameters ``p`` into it (keeping away from the rest of ``top``)."""
     import json
     from klayout_tools.core.busy import working
     from klayout_tools.gen import metal_mesh as mm
     layout = cell.layout()
     skip = [c.cell_index() for c in layout.each_cell() if c.name.startswith("MESH_")]
-    keep = mm.existing(layout, top, p["outline"], p["layers"], pdk, skip=skip) if p["avoid"] else ()
+    keep = mm.existing(layout, top, p["outline"], p["layers"], pdk, skip=skip, ignore=picked) if p["avoid"] else ()
+    protected = None
+    if p["layers"] and p["layers"][0][1] == "plane":
+        protected = mm.plane_connections(layout, top, p["outline"], p["layers"][0][0], pdk)
     with working("Drawing the metal mesh"):
         regs, rep = mm.mesh(p["outline"], layers=p["layers"], keepouts=keep, offset=p["offset"],
-                            slot_above=p["slot_above"], label=p["net"], dbu=layout.dbu, pdk=pdk)
+                            slot_above=p["slot_above"], label=p["net"], dbu=layout.dbu, pdk=pdk, protected=protected)
         cell.clear_shapes()
         mm.insert(layout, cell, regs, p["net"], p["layers"], pdk)
     value = json.dumps(dict(p, layers=[list(l) for l in p["layers"]], outline=_outline_json(p["outline"])))
     cell.add_meta_info(pya.LayoutMetaInfo(PROP, value, "klayout-tools metal mesh parameters", True))
     return rep
+
+
+def _picked_shape(view):
+    cv = view.active_cellview()
+    if not cv.is_valid():
+        return None
+    for sel in view.each_object_selected():
+        if sel.is_cell_inst() or sel.cv_index != cv.index() or sel.top != cv.cell_index or sel.path_length() != 0:
+            continue
+        shape = sel.shape
+        if shape.is_box() or shape.is_polygon():
+            return shape
+    return None
+
+
+def _mesh_defaults(view):
+    from klayout_tools import pdk as pdk_rules
+
+    shape = _picked_shape(view)
+    pdk = _pdk(view)
+    if shape is not None and pdk in ("sky130A", "gf180mcuD"):
+        table = pdk_rules.get(pdk)
+        names = pdk_rules.GENERIC_LAYERS[pdk]
+        layer = view.active_cellview().layout().get_info(shape.layer)
+        metals = {m for m, *_ in table.stack}
+        for generic, name in names.items():
+            if name in metals and table.layer(name) == (layer.layer, layer.datatype):
+                return dict(net="", layers=[(generic, "plane", 0.0, 0.0)], offset=0.0,
+                            slot_above=0.0, avoid=False)
+    return dict(net="VSS", layers=parse_layers(DEFAULT_LAYERS), offset=0.0, slot_above=0.0, avoid=True)
 
 
 def mesh_over(view, net, layers, slot_above=0.0, avoid=True, outline=None, offset=0.0):
@@ -106,16 +147,10 @@ def mesh_over(view, net, layers, slot_above=0.0, avoid=True, outline=None, offse
         raise ValueError("the layout's technology is not sky130A or gf180mcuD")
     picked = None
     if outline is None:
-        for sel in view.each_object_selected():
-            if sel.is_cell_inst() or sel.cv_index != cv.index():
-                continue
-            shape = sel.shape
-            if shape.is_box() or shape.is_polygon():
-                picked = shape
-                outline = shape.dbox if shape.is_box() else shape.dpolygon
-                break
-        if outline is None:
+        picked = _picked_shape(view)
+        if picked is None:
             raise ValueError("select a box or polygon in this cell: the mesh's outline")
+        outline = picked.dbox if picked.is_box() else picked.dpolygon
     p = dict(net=net, layers=list(layers), offset=offset, slot_above=slot_above, avoid=bool(avoid),
              outline=pya.DPolygon(outline) if isinstance(outline, pya.DBox) else outline)
     view.transaction("Metal mesh")
@@ -123,7 +158,7 @@ def mesh_over(view, net, layers, slot_above=0.0, avoid=True, outline=None, offse
         name = layout.unique_cell_name("MESH_%s" % (net or "mesh"))
         cell = layout.create_cell(name)
         try:
-            rep = _draw_mesh(view, cell, top, p, pdk)
+            rep = _draw_mesh(view, cell, top, p, pdk, picked=picked)
         except mm.MeshError:
             layout.delete_cell(cell.cell_index())
             raise
@@ -158,11 +193,12 @@ def edit_mesh(view, inst, **changes):
 
 def summary(rep):
     text = "; ".join("%s %d pieces, %.0f%%" % (m, r["pieces"], 100 * r["density"]) for m, r in rep["layers"].items())
-    text += "; cuts: " + ", ".join("%s %d" % kv for kv in rep["cuts"].items())
+    if rep["cuts"]:
+        text += "; vias: " + ", ".join("%s %d" % kv for kv in rep["cuts"].items())
     if rep["dropped"]:
         text += "; dropped (would float): " + ", ".join("%s %d" % kv for kv in rep["dropped"].items())
     if not rep["density_ok"]:
-        text += "; above the PDK's maximum density"
+        text += "; outline density above the PDK maximum"
     return text
 
 
@@ -174,8 +210,11 @@ def mesh_dialog(p, title="Metal mesh", exec_dialog=True):
     dlg.windowTitle = title
     form = pya.QFormLayout(dlg)
     net = pya.QLineEdit(p["net"], dlg)
-    layers = pya.QLineEdit(", ".join("%s %s %g %g" % tuple(l) for l in p["layers"]), dlg)
-    layers.toolTip = "metal, h or v, strip width and pitch (um), comma separated: met1 h 1 4, met2 v 1 4"
+    layer_text = [f"{m} plane" if d == "plane" and w == pitch == 0 else f"{m} {d} {w:g} {pitch:g}"
+                  for m, d, w, pitch in p["layers"]]
+    layers = pya.QLineEdit(", ".join(layer_text), dlg)
+    layers.toolTip = ("Use met1 plane for automatic slotting, or met1 plane 0.4 1.2 for a fixed web and pitch. "
+                      "Strips: met1 h 1 4, met2 v 1 4.")
     offset = pya.QDoubleSpinBox(dlg)
     offset.setRange(0, 1000)
     offset.decimals = 3
@@ -185,7 +224,7 @@ def mesh_dialog(p, title="Metal mesh", exec_dialog=True):
     slot.setRange(0, 1000)
     slot.decimals = 3
     slot.value = p["slot_above"]
-    slot.toolTip = "strips wider than this are drawn as parallel slots (0: never)"
+    slot.toolTip = "split wide strips into parallel rails (0: disabled). Applies to strip patterns."
     avoid = pya.QCheckBox("Keep away from the metal already in the cell", dlg)
     avoid.checked = p["avoid"]
     form.addRow("Net", net)
@@ -230,8 +269,7 @@ def ask_mesh(view):
             pya.MessageBox.warning("Metal mesh", str(e), pya.MessageBox.Ok)
             return None
     else:
-        values = mesh_dialog(dict(net="VSS", layers=parse_layers(DEFAULT_LAYERS), offset=0.0, slot_above=0.0,
-                                  avoid=True))
+        values = mesh_dialog(_mesh_defaults(view))
         if values is None:
             return None
         try:

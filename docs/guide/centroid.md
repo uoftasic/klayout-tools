@@ -3,7 +3,7 @@
 `python/klayout_tools/matching` turns device unit counts into a common-centroid
 array of unit cells, with dummies. The unit cells come from the `*_magic`
 libraries of klayout-magic-pcells. Its original design notes and literature review are in
-[common-centroid-prep.md](../archive/common-centroid-prep.md); open work is MAT-2, MAT-3 and MAT-8 in the
+[common-centroid-prep.md](../archive/common-centroid-prep.md); open work is MAT-2 and MAT-8 in the
 [roadmap](../ROADMAP.md).
 
 ![A:8,B:8 optimized, nfet units with guard rings, dummy ring](../img/cc_array.png)
@@ -24,10 +24,11 @@ the library browser and set:
 | Pattern override | a hand-written grid such as `ABBA/BAAB` (`.` = dummy); one that is not common-centroid is drawn with a warning, or refused with Common centroid "exact only" |
 | Common centroid | "nearest when exact is impossible, with a warning" (default) or "exact only: refuse otherwise". See [Near common centroid](#near-common-centroid) |
 | Dummies | full ring, left/right columns, or none |
-| Gap x, Gap y | space between unit bounding boxes; 0 = the DRC minimum for the PDK (sky130A only so far) |
+| Gap x, Gap y | space between unit bounding boxes. Use 0 for automatic spacing. Routed arrays also reserve room for their wires |
 | Seed | for the optimized style |
 | Labels | on by default: each unit gets a text with its device name (`A`, `B`, ..., `dummy`) at its centre |
 | Mismatch inputs | optional effective unit area and pair coefficients, for example `area=1 avt=3 abeta=1` |
+| Routing | place only, MOS tracks, MIM common-plate routing, or poly resistor strings and banks |
 
 Drag **CC_ARRAY** from the `sky130_tools` or `gf180mcu_tools` library in the Libraries panel into the layout; it
 draws the PDK's default unit (24 units with dummies). Select it and press **Q** to edit its parameters.
@@ -330,6 +331,26 @@ routing included, 0.4 um clear of it, with pin `B`:
 
 `ptap` and `ntap` force the kind. With the ring, the diff pair and the pfet mirror above are also clean in
 Magic, latch-up rules included, and match netgen LVS with `B` as their body pin.
+
+## Routing poly resistor arrays (MAT-3)
+
+Choose **poly resistor units in series per device** or **poly resistor units in parallel per device** in
+**Routing**. Each letter in the centroid pattern has its own pair of ports, such as `A_P` and `A_N`.
+Series strings connect that letter's units in row order, from top to bottom and left to right within each
+row. Parallel banks tie all upper contacts and all lower contacts of the same letter together.
+
+Use a straight poly resistor unit with metal1 contacts at both ends. Tested units include SKY130A
+`res_xhigh_po_0p35` with `l=5 guard=0` and GF180MCU D `ppolyf_u_1k` with `w=1 l=5 guard=1`.
+For narrow SKY130 resistor units, leave adjacent columns close enough to share the poly implant. Choose
+dummy columns or a dummy ring if the pattern has only one column. The generator ties the unit guards to
+`B`, or places a shared substrate guard when the units have no guards. Leave **Guard ring around the array**
+set to **none** for these modes. Dummy ends are shorted to `B` or to the optional `DUM` pin.
+
+The generator reserves channels between rows for metal3 buses. Metal2 connects the unit contacts to those
+buses, and metal4 trunks to the left carry the array ports and the internal series connections.
+`tests/matching/test_res_router.py` checks both routing modes in KLayout and Magic DRC and compares the
+extracted circuits against independent netlists with Netgen. The standalone GF180 test excludes the
+chip-level dummy active fill rule DCF.1a.
 
 ## Routing MIM capacitor arrays (MAT-3)
 

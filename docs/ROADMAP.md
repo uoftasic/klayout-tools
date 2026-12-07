@@ -110,7 +110,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
   or RTL features are built on the current storage. In parallel: Ron validation (PWR-1) and RTL supply pins
   (RTL-1).
 - **Next:** first the signoff and simulation groundwork found in the serdes_sky130 review (VER-8 and PLT-6
-  done): more SIM-4 sweeps on SIM-6's runner and SIM-7's grid (both done). Then the core path to M3 and M4: the rest of the CC_ARRAY work (MAT-3). The IHP base (PDK-1) and the power FET ports (PWR-7, PWR-8). Editing milestone E (its
+  done): more SIM-4 sweeps on SIM-6's runner and SIM-7's grid (both done). Then the IHP base (PDK-1) and the power FET ports (PWR-7, PWR-8). Editing milestone E (its
   items RTE-3 and VER-3 are done; left: the buck stage laid out by click-and-route as its check, now that wire
   widths per route, RTE-11, which its power nets need, are built). RTL on
   gf180mcuD (RTL-9).
@@ -187,7 +187,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 |---|---|---|---|---|---|---|
 | MAT-1 | Constraint file (YAML next to the schematic): matching groups, symmetry axes, net classes, shielding; pre-filled by MAGICAL/ALIGN-style detection; compatible with Undine's intent format (left: the Undine converter) | Done | Must | — | — | [constraints.md](guide/constraints.md) |
 | MAT-2 | Constraint checker: centroid, symmetry, net-class width, via count; diffusion sharing and an array guard ring in CC_ARRAY (done: the checker, the array guard ring round the whole array or round the units with the trunks beside it, sources shared between neighbouring units) | Done | Must | — | — | [constraints.md](guide/constraints.md#the-checker-mat-2) |
-| MAT-3 | CC_ARRAY capacitor routing (MIM top-plate trunks, common bottom plate, dummies, parasitic report), then resistor arrays (done: sky130A cap_mim_m3_1 arrays with a common bottom plate or, for a capacitor DAC, a common top plate with equal coupling per unit; cap_mim_m3_2 and gf180mcuD's cap_mim_2p0fF with a common top plate; spiral and block-chessboard patterns; counts with no exact common centroid (a DAC's one-unit LSB and termination) placed as near as possible with a warning; clean in both DRCs and netgen LVS; the 6-bit DAC REF-3, its kpex extraction agreeing with Magic's; left: resistor arrays) | Partial | Should | 0.5–1 | — | [centroid.md](guide/centroid.md#routing-mim-capacitor-arrays-mat-3), [cap-routing-prior-art.md](design/cap-routing-prior-art.md) |
+| MAT-3 | CC_ARRAY routing for MIM capacitors and poly resistors. Capacitors support common-plate routing, dummies and a parasitic report. Resistor units support series strings or parallel banks per device with a shared body connection. Both PDKs have KLayout and Magic DRC and Netgen LVS coverage | Done | Should | — | — | [Resistor routing](guide/centroid.md#routing-poly-resistor-arrays-mat-3), [MIM routing](guide/centroid.md#routing-mim-capacitor-arrays-mat-3), [capacitor routing design](design/cap-routing-prior-art.md) |
 | MAT-4 | Analog building blocks (diff pair, ratioed mirror, cascode, cross-coupled pair) with their own constraint entries; shielding and isolation structures | Planned | Should | 2 | MAT-2 | — |
 | MAT-5 | Mismatch estimates in the constraint checker, with variation statistics: tolerance factors, yield confidence intervals, RSS budgets, and a Pelgrom fit from a CACE Monte Carlo run where a PDK publishes no coefficients (S-11) | Partial | Should | 0.75 | MAT-2 | [centroid.md](guide/centroid.md#local-process-mismatch) |
 | MAT-6 | Bandgap BJT array: 1:N PNPs in common centroid with dummies and balanced routing | Planned | Should | 2 | — | [layout-xl.md](design/layout-xl.md#preliminary-to-check) |
@@ -199,7 +199,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| GEN-1 | METAL_MESH: strips per layer, via arrays at crossings, slots for wide-metal and density rules, over a rectangle or any outline with keep-outs, tied to a net (done: the PCell in both libraries, any metals with pads between, slots, floating pieces dropped, the density against the PDK's maximum; Generators > Metal mesh over selection keeps clear of existing metal; DRC-clean in both decks on both PDKs) | Done | Should | — | — | [generators.md](guide/generators.md#metal_mesh) |
+| GEN-1 | METAL_MESH: staggered slits inside a single metal polygon with edge and via connections preserved, or strips joined by vias across metals. The selection tool saves editable settings in the GDS. KLayout and Magic metal checks and net extraction cover both PDKs | Done | Should | — | — | [generators.md](guide/generators.md#metal_mesh) |
 | GEN-2 | VIA_WALL along an outline (done: the PCell in both libraries on a p-tap or n-tap ring or none, one or two rows, openings per metal, Generators > Via wall around selection; DRC-clean in both decks on both PDKs; left: measuring the coupling it removes with kpex, and openings offered by the Route tool) | Partial | Should | 0.5 | — | [layout-xl.md](design/layout-xl.md#via-wall-via_wall) |
 | GEN-3 | DECAP_FILL as one block, with its equivalent device written back to the schematic | Planned | Should | 4 | — | [layout-xl.md](design/layout-xl.md#decoupling-capacitor-filler-decap_fill) |
 
@@ -377,7 +377,7 @@ Summed from the item rows above (backlog and investigations not included):
 | PLC | 3.5 | — |
 | RTE | 11.75–15.75 | — |
 | VER | 2.5–4 | — |
-| MAT | 7.25–7.75 | — |
+| MAT | 6.75 | — |
 | GEN | 4.5 | — |
 | PWR | 8–10.5 | PWR-1 |
 | RTL | 7–9 | — |
@@ -387,7 +387,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 3.6–5.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 70.35–85.85** | **1.25–1.75** |
+| **Total** | **about 69.85–84.85** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the Layout XL gaps, the new generators and the TPO workstream). Besides the coding, the pace is set by

@@ -994,9 +994,9 @@ def run():
         mcell, mrep = generators.mesh_over(mesh_view, "VSS", generators.parse_layers(generators.DEFAULT_LAYERS),
                                            outline=box)
         mine = pya.Region(mcell.shapes(m1))
-        notes["metal_mesh"] = {"made": mrep["cuts"].get("via", 0) > 0 and not mine.is_empty(),
+        notes["metal_mesh"] = {"made": not mrep["cuts"] and not mine.holes().is_empty(),
                                "kept_away": (mine.sized(130) & before_m1).is_empty()}
-        # edit it: select the instance, the form comes filled in, a wider pitch draws fewer strips
+        # edit it: select the instance, the form comes filled in, a fixed, fine pitch draws more openings
         minst = next(i for i in mesh_top.each_inst() if i.cell.name == mcell.name)
         sel = pya.ObjectInstPath()
         sel.cv_index, sel.top = mesh_cv.index(), mesh_top.cell_index()
@@ -1004,21 +1004,22 @@ def run():
         mesh_view.object_selection = [sel]
         found = generators.selected_mesh(mesh_view)
         dlg, read, widgets = generators.mesh_dialog(generators.params_of(mcell), exec_dialog=False)
-        widgets["layers"].text = "met1 h 1 8, met2 v 1 8"
+        widgets["layers"].text = "met1 plane 0.4 1.2"
         values = read()
         dlg._destroy()
-        pieces = mrep["layers"]["met1"]["pieces"]
-        ecell, erep = generators.edit_mesh(mesh_view, found, **values)
+        holes = mine.holes().count()
+        ecell, _ = generators.edit_mesh(mesh_view, found, **values)
         mine = pya.Region(ecell.shapes(m1))
         notes["metal_mesh"]["edited"] = {
             "found": found is not None and found.cell.name == mcell.name,
             "prefilled": values["net"] == "VSS" and values["avoid"] is True,
-            "fewer": erep["layers"]["met1"]["pieces"] < pieces,
+            "more": mine.holes().count() > holes,
             "kept_away": (mine.sized(130) & before_m1).is_empty(),
-            "stored": generators.params_of(ecell)["layers"][0] == ("met1", "h", 1.0, 8.0)}
+            "stored": generators.params_of(ecell)["layers"][0] == ("met1", "plane", 0.4, 1.2)}
         mesh_view.clear_object_selection()
         mw.cm_undo()
-        notes["metal_mesh"]["edit_undone"] = generators.params_of(mcell)["layers"][0][3] == 4.0
+        notes["metal_mesh"]["edit_undone"] = generators.params_of(mcell)["layers"] == generators.parse_layers(
+            generators.DEFAULT_LAYERS)
         mw.cm_undo()
         notes["metal_mesh"]["undone"] = not any(c.name.startswith("MESH_") for c in mesh_ly.each_cell())
         # Via wall around the selected instances: a VIA_WALL PCell outside their outline
@@ -1054,6 +1055,69 @@ def run():
         assert array.pcell_parameters_by_name()["variation"] == mismatch
         assert array.cell.child_instances() == 24
         notes["cc_array_placement"] = True
+        # Save a plane over the original routed OTA and reopen it in a fresh view.
+        mw.load_layout(GDS, "sky130A", 1)
+        saved_view = mw.current_view()
+        saved_cv = saved_view.active_cellview()
+        saved_top = saved_cv.cell
+        saved_mesh, _ = generators.mesh_over(
+            saved_view, "VSS", generators.parse_layers(generators.DEFAULT_LAYERS), outline=saved_top.dbbox())
+        mesh_name = saved_mesh.name
+        saved_path = os.path.join(os.path.dirname(OUT), "ota_with_mesh.gds")
+        saved_cv.layout().write(saved_path)
+        notes["mesh_drc_top"] = saved_top.name
+        mw.load_layout(saved_path, "sky130A", 1)
+        reopened_view = mw.current_view()
+        reopened_cv = reopened_view.active_cellview()
+        reopened_inst = next(inst for inst in reopened_cv.cell.each_inst() if inst.cell.name == mesh_name)
+        saved_params = generators.params_of(reopened_inst.cell)
+        assert saved_params["layers"] == generators.parse_layers(generators.DEFAULT_LAYERS)
+        assert saved_params["net"] == "VSS" and saved_params["avoid"]
+        edited, _ = generators.edit_mesh(reopened_view, reopened_inst, layers=[("met1", "plane", 1.0, 5.0)])
+        assert generators.params_of(edited)["layers"] == [("met1", "plane", 1.0, 5.0)]
+        mw.cm_undo()
+        assert generators.params_of(edited)["layers"] == saved_params["layers"]
+        notes["mesh_reopened"] = True
+        # Slit a real metal polygon and preserve an edge connection, a via and an existing aperture.
+        polygon_cv = mw.create_layout("sky130A", 1)
+        polygon_view = mw.current_view()
+        polygon_layout = polygon_cv.layout()
+        polygon_cv.cell = polygon_layout.create_cell("SLIT_POLYGON")
+        polygon_top = polygon_cv.cell
+        m2 = polygon_layout.layer(69, 20)
+        plate = pya.DPolygon(pya.DBox(0, 0, 20, 12))
+        hole = pya.DBox(10, 6, 11, 7)
+        plate.insert_hole(list(pya.DPolygon(hole).each_point_hull()))
+        source = polygon_top.shapes(m2).insert(plate)
+        contact_y = 1.8
+        polygon_top.shapes(polygon_layout.layer(68, 44)).insert(pya.DBox(4.925, contact_y - 0.075, 5.075,
+                                                                       contact_y + 0.075))
+        polygon_top.shapes(polygon_layout.layer(68, 20)).insert(pya.DBox(4.8, contact_y - 0.2, 5.2,
+                                                                       contact_y + 0.2))
+        polygon_top.shapes(m2).insert(pya.DBox(20, 5, 23, 6))
+        polygon_top.shapes(polygon_layout.layer(69, 5)).insert(pya.DText("PLATE", 16, 3))
+        selected = pya.ObjectInstPath()
+        selected.cv_index, selected.top, selected.layer, selected.shape = (
+            polygon_cv.index(), polygon_top.cell_index(), m2, source)
+        polygon_view.object_selection = [selected]
+        defaults = generators._mesh_defaults(polygon_view)
+        assert defaults["layers"][0][:2] == ("met2", "plane")
+        assert defaults["net"] == "" and not defaults["avoid"]
+        with patch.object(generators, "mesh_dialog", side_effect=lambda params, **kw: params):
+            slit_mesh = generators.ask_mesh(polygon_view)
+        assert slit_mesh is not None
+        dbu = polygon_layout.dbu
+        metal = pya.Region(polygon_top.begin_shapes_rec(m2)).merged()
+        assert metal.count() == 1
+        assert 1 < metal.holes().count() < 20
+        assert (metal & pya.Region(hole.to_itype(dbu))).is_empty()
+        enc = pya.DBox(4.84, contact_y - 0.16, 5.16, contact_y + 0.16).to_itype(dbu)
+        assert (pya.Region(enc) - metal).is_empty()
+        label = pya.DBox(15.99, 2.99, 16.01, 3.01).to_itype(dbu)
+        assert (pya.Region(label) - metal).is_empty()
+        polygon_layout.write(os.path.join(os.path.dirname(OUT), "slit_polygon.gds"))
+        notes["mesh_slit_polygon"] = True
+
         finish(0)
     except Exception:
         notes["error"] = traceback.format_exc()
