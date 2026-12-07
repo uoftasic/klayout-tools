@@ -53,6 +53,11 @@ def main():
         patch.object(pya.QMessageBox, "exec_",
                      lambda self, *a: seen.append(("dialog", str(self.text)[:200])) or pya.QMessageBox.Cancel),
     ]
+    # QMessageBox's static boxes (question(parent, title, text, ...)) are modal too
+    for name in ("question", "warning", "information", "critical"):
+        patches.append(patch.object(pya.QMessageBox, name, staticmethod(
+            lambda *a, _k=name: seen.append(("dialog " + _k, " ".join(str(x) for x in a if isinstance(x, str))[:200]))
+            or pya.QMessageBox.Cancel)))
     for cls in (pya.InputDialog, pya.FileDialog):
         for name in [n for n in dir(cls) if n.startswith("ask")]:
             patches.append(patch.object(cls, name, said("ask")))
