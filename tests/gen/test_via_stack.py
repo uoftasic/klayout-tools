@@ -36,6 +36,24 @@ class TestPlan(unittest.TestCase):
         with self.assertRaisesRegex(StackError, "larger"):
             plan("met1", "met2", 0.5, 0.5, current_ma=5.0, ma_per_cut=0.1)
 
+    def test_sides_on_grid(self):
+        """The stack is centred on the origin: an odd number of grid steps (0.505 um) would put its sides half a
+        step off the grid. Every size is rounded up to an even number of steps, on both PDKs."""
+        from klayout_tools.gen.rules import PDKS
+        from klayout_tools.gen.via_stack import plan, stack
+        for pdk in ("sky130A", "gf180mcuD"):
+            g = PDKS[pdk]["grid"]
+            for wh in ((0.505, 0.505), (0.515, 1.005), (0.0, 0.0)):
+                with self.subTest(pdk=pdk, wh=wh):
+                    w, h, _ = plan("met1", "met2", *wh, pdk=pdk)
+                    for v in (w / 2, h / 2):
+                        self.assertAlmostEqual(v / g, round(v / g), places=6)
+                    regs, _ = stack("met1", "met2", *wh, pdk=pdk)
+                    for reg in regs.values():
+                        for p in reg.each():
+                            for pt in p.each_point_hull():
+                                self.assertEqual((pt.x % round(g * 1000), pt.y % round(g * 1000)), (0, 0))
+
     def test_refusals(self):
         from klayout_tools.gen.via_stack import StackError, plan
         with self.assertRaises(StackError):
@@ -49,6 +67,7 @@ class TestDRC(unittest.TestCase):
     CASES = {"vs_li_m1": {"bottom": "li", "top": "met1"}, "vs_m1_m2": {},
              "vs_li_m5": {"bottom": "li", "top": "met5"},
              "vs_m1_m3_box": {"top": "met3", "width": 4.0, "height": 1.5},
+             "vs_m1_m2_odd": {"width": 0.505, "height": 0.505},
              "vs_m2_m4_em": {"bottom": "met2", "top": "met4", "current_ma": 3.0, "ma_per_cut": 0.25}}
 
     def test_drc_clean(self):

@@ -60,7 +60,7 @@ A via stack from any metal to any higher one (li, met1 to met5).
 | Parameter | Meaning |
 |---|---|
 | Bottom metal, Top metal | the span, e.g. li to met5 |
-| Width, Height | the stack's size; 0 = the smallest that holds one cut of every layer and meets every metal's width and area (met5: 1.6 um, 4 um²) |
+| Width, Height | the stack's size, rounded up to an even number of grid steps so the sides of a stack centred on its origin stay on the grid; 0 = the smallest that holds one cut of every layer and meets every metal's width and area (met5: 1.6 um, 4 um²) |
 | DC current | 0 = no EM sizing; otherwise every cut layer gets at least ceil(I / I_cut) cuts, and a stack of size 0 grows until it has them |
 | EM limit per cut | I_cut in mA |
 | Label | text on the bottom and top metals |
