@@ -555,6 +555,14 @@ def _blank_spice_subckts(text, names):
     return "".join(out)
 
 
+def netgen_matched(text):
+    """True when netgen's report says the circuits match: its final result is "Circuits match uniquely." and it
+    found no property errors. With W or L differing netgen still prints that final result, followed by "Property
+    errors were found."."""
+    return (re.search(r"^Final result:\s+Circuits match uniquely\.", text, flags=re.M) is not None
+            and "Property errors were found" not in text)
+
+
 def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, blackboxes=()):
     """Extract the GDS with Magic and compare its top circuit to the schematic."""
     if any(name.lower() == top.lower() for name in blackboxes):
@@ -583,7 +591,7 @@ def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, bl
     if proc.returncode or not os.path.isfile(report):
         raise RuntimeError(f"netgen wrote no successful report: {(proc.stdout + proc.stderr)[-800:]}")
     with open(report) as f:
-        matched = re.search(r"^Final result:\s+Circuits match uniquely\.", f.read(), flags=re.M) is not None
+        matched = netgen_matched(f.read())
     return matched, report
 
 
@@ -597,6 +605,8 @@ def netgen_lvs(spice, top, model, w_total, l, work, pdk="sky130A", timeout=3600,
         u = "" if pdk == "sky130A" else "u"
         f.write(".subckt %s %s\nXM1 D G S %s %s w=%g%s l=%g%s\n.ends\n" % (top, pins, body, model, w_total, u, l, u))
     rep = os.path.join(work, "lvs.out")
+    if os.path.exists(rep):
+        os.remove(rep)
     setup = os.path.join(PDK_ROOT, pdk, "libs.tech", "netgen", pdk + "_setup.tcl")
     p = subprocess.run(["netgen", "-batch", "lvs", "%s %s" % (spice, top), "%s %s" % (sch, top), setup, rep],
                        capture_output=True, text=True, timeout=timeout, cwd=work)
@@ -604,7 +614,7 @@ def netgen_lvs(spice, top, model, w_total, l, work, pdk="sky130A", timeout=3600,
     if os.path.isfile(rep):
         with open(rep) as f:
             text = f.read() + text
-    return "Circuits match uniquely" in text, text
+    return netgen_matched(text), text
 
 
 def verify(gds, report, top="HW_FET", pdk="sky130A", lvs=True, work=None):
