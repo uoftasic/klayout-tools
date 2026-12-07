@@ -42,7 +42,7 @@ the items below.
 
 ## Where things stand
 
-Package version 0.14.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
+Package version 0.15.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
 the pinned iic-osic-tools 2026.11 image.
 
 | Area | What exists | PDKs | Guide |
@@ -56,7 +56,7 @@ the pinned iic-osic-tools 2026.11 image.
 | Parasitic extraction | kpex 2.5D (RC, C, CC) from the menu or Python, port-to-device resistance and per-net capacitance, matched-net comparison; checked against `ron` on PWR_FINGER and HW_FET | sky130A (kpex also has gf180mcuD, IHP) | [extraction.md](guide/extraction.md) |
 | Menus and sidebar | Toolbar: the Route tool only. Top menu: the everyday steps, then More tools in folders. Layout sidebar: the same folders as a tree, live-check switches, Rooms / Opens / Issues tabs with click-to-zoom; Check installation (`python3 -m klayout_tools doctor`) | — | [tutorial-ota5t.md](guide/tutorial-ota5t.md) |
 | RTL blocks | xschem RTL symbol imported as a room; resize, settings, fit and PDN previews, size suggestion and verified-size search, track-snapped pins and groups, pin preflight and edge repair, background LibreLane hardening, verified GDS placed back; top-level black-box LVS in both engines | sky130A | [rtl-blocks.md](guide/rtl-blocks.md) |
-| PWR_FINGER | Metallised multi-finger power FET, buses, gate pad, body tie, tiles sharing tap runners (tiles on sky130A only); DRC/LVS-clean in both engines | sky130A, gf180mcuD | [pwr-finger.md](guide/pwr-finger.md) |
+| PWR_FINGER | Metallised multi-finger power FET, buses, gate pad, body tie, tiles sharing tap runners, long fingers between two pads with rows and a met3/met4 grid (tiles, rows and grid on sky130A only); DRC/LVS-clean in both engines | sky130A, gf180mcuD | [pwr-finger.md](guide/pwr-finger.md) |
 | HW_FET | Hybrid-waffle power FET: 1.8 V, 5 V, 16 V LDMOS, three runner styles | sky130A | [hw-fet.md](guide/hw-fet.md) |
 | Power analysis | `ron` (metal network, current density), `gate` (gate RC → SPICE), `sweep`; HW_FET vs PWR_FINGER comparison (provisional, see PWR-1) | sky130A | [power-analysis.md](guide/power-analysis.md) |
 | CC_ARRAY | Common-centroid arrays of any Magic device, dummies, report with mismatch estimate, balanced MOS router | sky130A; gf180mcuD spacing | [centroid.md](guide/centroid.md) |
