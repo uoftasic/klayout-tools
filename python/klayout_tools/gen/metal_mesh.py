@@ -14,7 +14,9 @@ are kept the layer's spacing away (its wide-metal spacing for strips past the PD
 narrower than the layer's minimum width, or smaller than its minimum area, is dropped. Where two consecutive
 layers cross, a via array joins them: the largest array of the PDK's fixed-size cuts that fits inside the
 crossing with both metals' enclosures (gf180mcuD's larger spacing for arrays of 4 x 4 and more), with a pad on
-every metal in between when the two layers are not neighbours in the stack. Pieces the vias do not join to the
+every metal in between when the two layers are not neighbours in the stack (grown to that metal's minimum area,
+merged where closer than its spacing; refused when still illegal). An outline notch narrower than a metal's
+spacing keeps that metal half its spacing away on each side. Pieces the vias do not join to the
 rest (cut off by a keep-out, or with no crossing large enough for a cut) would float: they are dropped and
 counted. ``slot_above`` (um): a strip wider than this is drawn as parallel strips, ``slot_above`` wide at most,
 the layer's wide spacing apart (slots), so no piece of the mesh is wide metal.
@@ -132,6 +134,60 @@ def _open(region, wmin, g):
     """``region`` without the parts narrower than ``wmin`` (dbu), on the grid."""
     h = int(_snap(wmin / 2.0, g))
     return region.sized(-h + 1).sized(h - 1) & region if h > 1 else region
+
+
+def _square(region, h):
+    """``region`` sized by ``h`` (dbu) with square corners (Manhattan in, Manhattan out)."""
+    return region.sized(h, h, 5)
+
+
+def _narrow_gaps(region, space, g):
+    """Where ``region``'s outline has a notch or gap narrower than ``space`` (dbu): metal on both sides of it
+    would be too close. Returned grown by half the spacing, on the grid, to be taken out of ``region``."""
+    h = int(_snap((space - 1) / 2.0, g))
+    if h <= 0 or region.is_empty():
+        return db.Region()
+    gaps = _square(_square(region, h), -h) - region
+    return _square(gaps, int(_snap(space / 2.0, g))) if not gaps.is_empty() else gaps
+
+
+def _pads(pads, metal, near, area_out, t, names, g, dbu):
+    """The pads on a metal between two mesh layers made legal: grown to the metal's minimum area (inside the
+    outline), merged where closer than its spacing (they are all the mesh's net). Raises MeshError when that
+    leaves a pad too narrow, too small or too close to a keep-out: the pitches are then too fine for pads."""
+    if pads.is_empty():
+        return pads
+    wmin = round(_metal_rule(t, names, metal, "w") / dbu)
+    space = round(_metal_rule(t, names, metal, "s") / dbu)
+    amin = (_metal_rule(t, names, metal, "area") or 0) / dbu / dbu
+    r = pads.merged()
+    for _ in range(4):
+        small = r.with_area(None, int(math.ceil(amin)), False) if amin else db.Region()
+        if small.is_empty():
+            break
+        grown = db.Region()
+        for p in small.each():
+            b = p.bbox()
+            # the smallest even growth that makes the pad's box amin
+            w, h = b.width(), b.height()
+            d = (-(w + h) + math.sqrt((w + h) ** 2 - 4 * (w * h - amin))) / 4
+            grown.insert(b.enlarged(int(_snap(max(d, 1), g)), int(_snap(max(d, 1), g))))
+        r = ((r - small) + (grown & area_out)).merged()
+        h = int(_snap((space - 1) / 2.0, g))
+        r = (_square(_square(r, h), -h) & area_out).merged() if h > 0 else r
+    bad = []
+    if not r.width_check(wmin).is_empty():
+        bad.append("width")
+    if not r.space_check(space).is_empty():
+        bad.append("spacing")
+    if amin and not r.with_area(None, int(math.ceil(amin)), False).is_empty():
+        bad.append("area")
+    if not near.is_empty() and not r.interacting(near.sized(space)).is_empty():
+        bad.append("spacing to what is already on %s" % metal)
+    if bad:
+        raise MeshError("the via pads on %s break its %s: give the layers coarser pitches or wider strips"
+                        % (metal, ", ".join(bad)), "layers")
+    return r
 
 
 def _balanced_slots(lo, hi, slit, clear, grid):
@@ -319,6 +375,7 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
             # Magic's wide-metal halo rounds outward when it checks attached shapes.
             clearance += g
         usable = area_out - keep_for(m).sized(clearance)
+        usable -= _narrow_gaps(usable, clearance, g)
         if d == "plane":
             r = _plane(usable, db.Region() if protected is None else protected, m, w, p, space, t, names, g, dbu)
         else:
@@ -408,7 +465,9 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
         for name in list(cuts):
             cuts[name] = cuts[name] & kept_metal.sized(0)
     for m, r in pads.items():
-        out[m] = out.get(m, db.Region()) + (r & kept_metal)
+        below = levels[order[order.index(m) - 1]][3]          # the cut layer under the pad
+        r = r.interacting(cuts.get(below, db.Region()))         # a pad of a kept, cut crossing
+        out[m] = out.get(m, db.Region()) + _pads(r, m, keep_for(m), area_out, t, names, g, dbu)
     for name, r in cuts.items():
         if not r.is_empty():
             out[name] = r

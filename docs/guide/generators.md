@@ -101,9 +101,12 @@ in the tapeout density windows.
 | Net | its label, on every layer of the mesh (LVS sees the mesh as that net's wire) |
 
 - **Clipping.** Strips are clipped to the outline; what is left narrower than the metal's minimum width or
-  smaller than its minimum area is dropped.
+  smaller than its minimum area is dropped. Where the outline has a notch narrower than the metal's spacing,
+  the metal keeps half that spacing from each side of it.
 - **Vias.** At each crossing, the largest centred array of the PDK's fixed-size cuts with both metals'
-  enclosures; gf180mcuD's larger spacing for arrays of 4 × 4 and more.
+  enclosures; gf180mcuD's larger spacing for arrays of 4 × 4 and more. A pad on a metal in between is grown to
+  that metal's minimum area and merged with pads closer than its spacing; when that still breaks its width,
+  spacing or area, or comes too close to what is already on it, the mesh is refused: give coarser pitches.
 - **Floating pieces.** A piece no via joins to the rest is dropped and counted in the result.
 - **Density.** The result line gives each layer's density over the outline and says when it is above the
   PDK's maximum (sky130A 60 %, met5 76 %), which fill cannot lower.
