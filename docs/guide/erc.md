@@ -49,9 +49,11 @@ The ratings are in `power.erc.RATINGS`, taken from SkyWater's sky130 device docu
 | `nfet_03v3_nvt` | 3.6 V |
 | `nfet_05v0_nvt` | 5.5 V |
 | `g5v0d10v5` | 5.5 V across the gate, 10.5 V drain to source |
-| `g5v0d16v0` | 5.5 V across the gate, 16 V drain to source |
+| `g5v0d16v0` (n and p) | 5.5 V across the gate, 16 V drain to source, 2.0 V body to source |
 
-They are a table in the ERC, not in the PDK's rule table. A device without a rating is reported.
+They are a table in the ERC, not in the PDK's rule table. A device without a rating is reported as unchecked
+("no rating for ..., its voltages are not checked"). gf180mcuD's MOS devices have none: its documentation gives
+breakdown voltages but no operating limits.
 
 ## Spacing by voltage
 
