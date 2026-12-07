@@ -33,6 +33,9 @@ def shapes():
         "gr_U_nomet": {"shape": U, "met1": False},
         "gr_path": {"shape": db.DPath([db.DPoint(0, 0), db.DPoint(20, 0), db.DPoint(20, 10)], 2.0)},
         "gr_dnw": {"shape": db.DBox(0, 0, 8, 6), "kind": "ntap", "deep_nwell": True},
+        # a small inside: the n-well ring's hole would be under nwell.2a, the deep n-well under dnwell.1
+        "gr_n_1um": {"shape": db.DBox(0, 0, 1, 1), "kind": "ntap"},
+        "gr_dnw_1um": {"shape": db.DBox(0, 0, 1, 1), "kind": "ntap", "deep_nwell": True},
     }
 
 
@@ -61,6 +64,25 @@ class TestGeometry(unittest.TestCase):
             ring(db.DPolygon([db.DPoint(0, 0), db.DPoint(5, 0), db.DPoint(0, 5)]), 0.001)
         with self.assertRaises(RingError):
             ring(db.DBox(0, 0, 5, 5), 0.001, kind="ptap", deep_nwell=True)
+
+    def test_small_inside(self):
+        """Round a 1 x 1 um box the n-well ring's hole is narrower than nwell.2a: it is filled. With a deep
+        n-well the ring moves out until the deep n-well is dnwell.1 wide and its p-well hole nwell.2a wide."""
+        import klayout.db as db
+        from klayout_tools import pdk as pdk_rules
+        from klayout_tools.gen.guard_ring import ring
+        t = pdk_rules.get("sky130A")
+        box = db.DBox(0, 0, 1, 1)
+        nw = ring(box, 0.001, kind="ntap")["nwell"]
+        self.assertTrue(nw.space_check(round(t.um("nwell_s") * 1000)).is_empty())
+        r = ring(box, 0.001, kind="ntap", deep_nwell=True)
+        self.assertTrue(r["dnwell"].width_check(round(t.um("dnwell_w") * 1000)).is_empty())
+        hole = r["dnwell"] - r["nwell"]
+        self.assertFalse(hole.is_empty())                                  # the p-well is still isolated
+        self.assertTrue(hole.width_check(round(t.um("nwell_s") * 1000)).is_empty())
+        # a large inside is drawn as before: no growth
+        big = ring(db.DBox(0, 0, 8, 6), 0.001, kind="ntap", deep_nwell=True)
+        self.assertEqual(big["tap"].bbox(), ring(db.DBox(0, 0, 8, 6), 0.001, kind="ntap")["tap"].bbox())
 
     def test_pcell_error_marker(self):
         import klayout.db as db

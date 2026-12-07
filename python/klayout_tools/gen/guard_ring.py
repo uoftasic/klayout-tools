@@ -17,6 +17,7 @@ import sys
 
 import klayout.db as db
 
+from klayout_tools import pdk as pdk_rules
 from klayout_tools.schematic import extensions
 
 from .rules import PDKS
@@ -95,6 +96,7 @@ def ring(shape, dbu=0.001, kind="ptap", width=0.0, clearance=0.3, met1=True, dee
     """{layer name: Region} for a guard ring around ``shape``. width 0 =
     the narrowest ring a contact fits in. Raises RingError."""
     R = PDKS[pdk]
+    nwell_s = pdk_rules.get(pdk).um("nwell_s")       # the n-well's spacing (nwell.2a, NW.2a)
     if kind not in ("ptap", "ntap"):
         raise RingError("kind: ptap or ntap", "kind")
     if deep_nwell and "dnwell_w" not in R:
@@ -116,6 +118,20 @@ def ring(shape, dbu=0.001, kind="ptap", width=0.0, clearance=0.3, met1=True, dee
             raise RingError("the shape must be Manhattan (sky130 tap is 0/90 degrees only)", "shape")
     inner = src.sized(_u(clearance, dbu)) if clearance > 0 else src
     wu = _u(w, dbu)
+    if deep_nwell:
+        # the deep n-well (the ring's outer n-well edge less nwell.5a) must be dnwell.1 wide, and the n-well hole
+        # it leaves (nwell.6 in from its edge) nwell.2a wide, or the p-well inside isn't isolated: move the ring
+        # out from the shape until both hold
+        need = max(_u(R["dnwell_w"], dbu), 2 * _u(R["nwell_dnwell_in"], dbu) + _u(nwell_s, dbu))
+        grow = wu + _u(R["nwell_ntap_enc"], dbu) - _u(R["nwell_dnwell_out"], dbu)
+        for _ in range(20):
+            short = [need - ep.distance() for ep in inner.sized(grow).width_check(need).each()]
+            if not short:
+                break
+            d = -(-(max(short) + 1) // 2)
+            inner = inner.sized(-(-d // g) * g)
+        else:
+            raise RingError("no deep n-well of %.2f um fits round this shape" % (need * dbu), "deep_nwell")
     outer = inner.sized(wu)
     tap = outer - inner
     out = {"tap": tap}
@@ -147,8 +163,9 @@ def ring(shape, dbu=0.001, kind="ptap", width=0.0, clearance=0.3, met1=True, dee
             hole = dn.sized(-_u(R["nwell_dnwell_in"], dbu))
             nw = (nw + (dn - hole)).merged()
             out["dnwell"] = dn
-        # fill n-well notches narrower than its width
-        h = _u(R["nwell_w"], dbu) // 2 + g
+        # fill n-well notches and holes narrower than its width or its spacing (nwell.1, nwell.2a); with a deep
+        # n-well the hole is the isolated p-well, kept nwell.2a wide above
+        h = max(_u(R["nwell_w"], dbu), _u(nwell_s, dbu)) // 2 + g
         nw = nw.sized(h).sized(-h) if not deep_nwell else nw
         out["nwell"] = nw
     return out
