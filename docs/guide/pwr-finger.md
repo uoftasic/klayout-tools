@@ -25,6 +25,8 @@ compared with ([power-analysis.md](power-analysis.md)).
 | bus_metals | `met2`, or `met2,met3` (doubled, with via2) |
 | body_to_source | tie the ring to the source fingers where they cross its top side (no B pin) |
 | tiles | split the fingers into this many cells sharing tap runners (below); **0 = automatic** |
+| rows | cut each finger along its length into this many poly segments of `w_finger`, each with its own gate bar (below) |
+| grid_w | width of the met3/met4 grid's stripes over the fingers; 0 = no grid (below) |
 
 The form's result line gives the fingers, the tiles, the area, W per area, and how far the farthest diffusion
 is from a tap.
@@ -61,6 +63,52 @@ From Python:
 from klayout_tools.power import finger
 f = finger.build("nfet_01v8", W=3200, w_finger=40.0, l=0.15, tiles=0)
 f.tiles, f.nf, f.tap_um          # 2, 80, 10.09
+```
+
+## Long fingers: rows and the met3/met4 grid
+
+A switch drawn between two pads, such as the high side between VIN and SW, has its fingers running from one pad
+to the other, so the finger length is set by the pad spacing: 50 to 200 um rather than 5. Drawn as one row, such a
+finger is poor on both counts:
+
+- **The gate.** Each poly finger is fed from its top end only, about 32 kohm per 100 um, so the gate's R_eq is
+  about 1 kohm at W 1000 um.
+- **The metal.** At the 0.48 um strip pitch each strip's met2 is 0.26 um wide, about 0.5 ohm per um. Along
+  100 um fingers it costs several times the channel resistance.
+
+`rows` stacks that many copies of Magic's cell along the fingers, each ring's bottom side on the previous one's top
+side, as `tiles` does sideways. A finger of `rows` x `w_finger` is then cut into poly segments of `w_finger`, each
+fed from its own gate bar. A met1 trunk left of the ring joins every bar to the gate pad, and the met2 fingers run
+unbroken over the bars and the shared ring sides to the buses. W counts every row: `W = rows x w_finger x
+fingers per row`.
+
+`grid_w` adds a met3/met4 grid over the fingers:
+
+- **met3** stripes of `grid_w` run across the fingers, S and D alternating (S next to the S bus). Each joins its own
+  net's met2 fingers with via2, and the met2 fingers widen to 0.28 um for it.
+- **met4** stripes of `grid_w` run along the fingers, S and D alternating. Each joins its own net's met3 stripes
+  with via3, the S stripes running up to the S bus and the D stripes down to the D bus.
+- **The buses** are drawn on met2, met3 and met4 with via arrays (`bus_metals` is then ignored), and the pins are
+  labelled on met4.
+
+`grid_w` is 0.3 to 3 um (under the 3.5 um wide-metal width). The stripes keep met3's and met4's wide spacing,
+0.4 um. A device too narrow for two met4 stripes is refused.
+
+nfet_01v8, L 0.15, W 1000 um, fingers 100 um long:
+
+| Drawn as | R_S / R_D (ohm) | gate R_eq (ohm) | slowest Elmore delay (ps) | area (um²) |
+|---|---|---|---|---|
+| 1 row of 100 um | 2.17 / 2.06 | 1096 | 2055 | 758 |
+| 5 rows of 20 um | 2.49 / 2.37 | 54 | 99 | 794 |
+| 5 rows of 20 um, grid 3 um | 0.63 / 0.61 | 54 | 99 | 794 |
+
+The channel is 0.66 ohm at this W. A device this narrow (7 um across) has room for only two met4 stripes, so they
+set the rest of R_S and R_D; at W 4000 um (28 um across) a 2 um grid takes R_S + R_D from 1.24 to 0.38 ohm. The
+comparison with HW_FET at these lengths is in [power-analysis.md](power-analysis.md#long-fingers-between-two-pads-s-18).
+`rows` and `grid_w` are sky130A only.
+
+```python
+f = finger.build("nfet_01v8", W=4000, w_finger=20.0, l=0.15, rows=5, grid_w=2.0)
 ```
 
 ## On gf180mcuD
@@ -111,7 +159,9 @@ bare W or L in metres, so the reference writes them with a `u`.
 
 `tests/power/test_finger.py`: DRC-clean in the KLayout deck and Magic, one device of W in KLayout LVS and netgen
 (1.8 V, 5 V, pfet with met3 buses, body tied to source), three tiles, automatic tiling of a tall-finger device,
-the PCell's errors, and the metal resistance (`finger.ron_metal`).
+the PCell's errors, and the metal resistance (`finger.ron_metal`). Rows and the grid: three rows of two tiles
+under a grid DRC-clean and one device in both LVS engines, the gate's R_eq falling more than tenfold from one row
+of 100 um to five of 20 um, and the grid cutting a long finger's metal resistance to under a third.
 On gf180mcuD (`TestFingerGf180`): `nfet_03v3`, `pfet_03v3`, `nfet_05v0`, `pfet_05v0` at W 20 um and `nfet_03v3` at
 W 40 um with metal2+metal3 buses, and both polarities with the body tied to the source, each DRC-clean in gf180mcu.drc and Magic and matching one device in KLayout LVS
 and netgen with no property errors; the PCell and what it refuses; Ron and Ron·Qg from `finger.point`.

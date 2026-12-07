@@ -11,6 +11,19 @@ What klayout-tools can do now, what is still to come, and what each version adde
 
 Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the work on one item.
 
+## 0.15.0 (2026-12-07)
+
+- PWR_FINGER draws long fingers for a switch between two pads: **rows** cuts each finger into segments with
+  their own gate bars, and **grid_w** adds a met3/met4 source/drain grid over the fingers, in the PCell and in
+  `power gate --finger` (PWR-14, sky130A). ([guide](docs/guide/pwr-finger.md#long-fingers-rows-and-the-met3met4-grid))
+- How wide PWR_FINGER and HW_FET compare when drawn between two pads: area for the same Ron, Ron·Qg and gate
+  speed at fingers of 50 to 200 um (S-18). ([guide](docs/guide/power-analysis.md#long-fingers-between-two-pads-s-18))
+- **PVT batches for xschem-tools:** `python3 -m klayout_tools.sim.pvt <netlist> --config <tb>.sim.json` runs
+  the corner × supply × temperature grid on a testbench with its config's views, writes one raw file per
+  condition and a `results.json` that xschem-tools shows in xschem. ihp-sg13g2 has a PVT table
+  (1.08, 1.2, 1.32 V). Contract xschem 0.8.1 (SIM-9).
+  ([guide](docs/guide/simulation.md#pvt-batches-from-the-command-line))
+
 ## 0.14.0 (2026-12-07)
 
 - **Show in layout** and **Push to layout** from xschem with the xschem-tools add-on: KLayout listens on

@@ -42,7 +42,7 @@ the items below.
 
 ## Where things stand
 
-Package version 0.14.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
+Package version 0.15.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
 the pinned iic-osic-tools 2026.11 image.
 
 | Area | What exists | PDKs | Guide |
@@ -56,7 +56,7 @@ the pinned iic-osic-tools 2026.11 image.
 | Parasitic extraction | kpex 2.5D (RC, C, CC) from the menu or Python, port-to-device resistance and per-net capacitance, matched-net comparison; checked against `ron` on PWR_FINGER and HW_FET | sky130A (kpex also has gf180mcuD, IHP) | [extraction.md](guide/extraction.md) |
 | Menus and sidebar | Toolbar: the Route tool only. Top menu: the everyday steps, then More tools in folders. Layout sidebar: the same folders as a tree, live-check switches, Rooms / Opens / Issues tabs with click-to-zoom; Check installation (`python3 -m klayout_tools doctor`) | — | [tutorial-ota5t.md](guide/tutorial-ota5t.md) |
 | RTL blocks | xschem RTL symbol imported as a room; resize, settings, fit and PDN previews, size suggestion and verified-size search, track-snapped pins and groups, pin preflight and edge repair, background LibreLane hardening, verified GDS placed back; top-level black-box LVS in both engines | sky130A | [rtl-blocks.md](guide/rtl-blocks.md) |
-| PWR_FINGER | Metallised multi-finger power FET, buses, gate pad, body tie, tiles sharing tap runners (tiles on sky130A only); DRC/LVS-clean in both engines | sky130A, gf180mcuD | [pwr-finger.md](guide/pwr-finger.md) |
+| PWR_FINGER | Metallised multi-finger power FET, buses, gate pad, body tie, tiles sharing tap runners, long fingers between two pads with rows and a met3/met4 grid (tiles, rows and grid on sky130A only); DRC/LVS-clean in both engines | sky130A, gf180mcuD | [pwr-finger.md](guide/pwr-finger.md) |
 | HW_FET | Hybrid-waffle power FET: 1.8 V, 5 V, 16 V LDMOS, three runner styles | sky130A | [hw-fet.md](guide/hw-fet.md) |
 | Power analysis | `ron` (metal network, current density), `gate` (gate RC → SPICE), `sweep`; HW_FET vs PWR_FINGER comparison (provisional, see PWR-1) | sky130A | [power-analysis.md](guide/power-analysis.md) |
 | CC_ARRAY | Common-centroid arrays of any Magic device, dummies, report with mismatch estimate, balanced MOS router | sky130A; gf180mcuD spacing | [centroid.md](guide/centroid.md) |
@@ -217,6 +217,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | PWR-7 | PWR_FINGER on gf180mcuD (`nfet_03v3`, `pfet_03v3`, `nfet_05v0`, `pfet_05v0`; metal2 or metal2+metal3 buses, body tied to the source or its own B pin; one tile): DRC-clean in KLayout and Magic, LVS-matched in KLayout and netgen; Ron, Ron·area and Ron·Qg from `finger.point` with gf180's resistances and models | Done | Should | — | — | [pwr-finger.md](guide/pwr-finger.md#on-gf180mcud) |
 | PWR-12 | PWR_FINGER on IHP SG13G2 (split from PWR-7 so the gf180mcuD part does not wait on PDK-1) | Planned | Should | 0.5–1 | PDK-1 | — |
 | PWR-13 | Qg with the gate wiring: the gate net's capacitance from kpex added to the model's charge, in `finger.point` and `sweep.point` on both PDKs, and HW_FET compared with PWR_FINGER again | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#qg-with-the-gate-wiring-pwr-13) |
+| PWR-14 | PWR_FINGER with long fingers, for a switch drawn between two pads: `rows` cuts each finger into poly segments with their own gate bars, `grid_w` adds a met3/met4 S/D grid over the fingers (sky130A); DRC-clean in both decks and one device in both LVS engines, in the PCell; the metal and contacts agree with kpex within 5 %, rows without the grid with `extresist` within 3–11 % (on a grid device `extresist` reads 1.8× the model, unexplained) | Done | Should | — | — | [pwr-finger.md](guide/pwr-finger.md#long-fingers-rows-and-the-met3met4-grid) |
 | PWR-8 | HW_FET on gf180mcuD and IHP SG13G2 with full functionality, including the rotated 45° waffle | Planned | Should | 3–4 | PDK-1, PWR-12 | [hw-fet.md](guide/hw-fet.md#limits) |
 | PWR-9 | HV devices in both power generators (gf180mcuD 10 V LDMOS, IHP HV) | Planned | Could | 1 | S-12, PWR-8 | — |
 | PWR-10 | Redo the gate-resistance figures of `tools/power/gate_resistance.py` for the current HW_FET | Done | Could | — | — | [hw-fet.md](guide/hw-fet.md#limits) |
@@ -254,6 +255,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SIM-6 | Run records and a shared batch runner: every ngspice run writes `<deck>.run.json` (the view of each cell, deck and input hashes, kpex version, image tag, git revision); batches run a smoke test first, cap each job's memory and resume | Done | Should | — | SIM-1 | [simulation.md](guide/simulation.md#run-records-and-batches) |
 | SIM-7 | PVT grid for sweeps: MOS corner × supply × temperature, supplies per PDK, extremes run first | Done | Should | — | — | [simulation.md](guide/simulation.md#corners-supply-and-temperature) |
 | SIM-8 | The xschem contract's sim config: `Config.load` accepts `version`, `models`, `analyses`, `output` and `control` next to the view keys; `--deck-only` writes the assembled deck for xschem-tools to run | Done | Should | — | SIM-1 | [simulation.md](guide/simulation.md#configs), [contract](contracts/xschem/sim-config.md) |
+| SIM-9 | PVT batches for xschem-tools: `python3 -m klayout_tools.sim.pvt` runs SIM-7's grid on a testbench netlist with its sim config's views, one raw file per condition, and writes the contract's `results.json`; ihp-sg13g2 gets a PVT table | Done | Should | — | SIM-6, SIM-7, SIM-8 | [simulation.md](guide/simulation.md#pvt-batches-from-the-command-line), [contract](contracts/xschem/pvt-results.md) |
 
 ### PDK: PDK ports
 
@@ -335,7 +337,7 @@ program would use it, it is here.
 | S-15 | Which reference designs already exist as open designs that could be reused rather than redrawn | REF |
 | S-16 | GF180MCU-D and IHP SG13G2 library fit measured. For the encoder, the best fit on each PDK is the GF180 7-track 3.3 V library and IHP's 1.2 V library | RTL-9 |
 | S-17 | Where the time goes when routing and editing mid-size designs (the Miller OTA, then the buck and the bandgap): a profile of hand wiring, Ctrl+click, Route all, Move with routing and live connectivity, separating extraction (`check.extract` runs on the whole cell after every inserted route), the connectivity check after each wire, the grid build, the A* search, clean-up and checks, and marker drawing; which of them grow with the design and not with the edit. First finding: plain hover over a blocked spot ran the detour search to its limit on every mouse move; second: what grows with the design is the router's flat whole-cell extraction, run after every wire a Move Routed plan adds (0.25 s each on the buck, 76 % of a 5 s plan; fixed with the cell abstracts). Then the maze search and grid build per wire (~30 ms each, more with wide wires) | RTE-13 |
-| S-18 | How PWR_FINGER and HW_FET compare when they are wide: Ron (metal and diffusion), gate RC and Ron·Qg at W per finger of 100 to 200 um (PWR_FINGER, total W in the mm range) against an HW_FET of the same total W, on sky130A. Today's comparison stops at W 85 (HW_FET 4x4) and W 200 in total; long fingers add the strip's own metal drop and the gate's RC along the finger, which may change which generator wins. Needs PWR-1's open HW_FET diffusion gap kept in mind | — |
+| S-18 | How PWR_FINGER and HW_FET compare when they are wide: Ron (metal and diffusion), gate RC and Ron·Qg at W per finger of 100 to 200 um (PWR_FINGER, total W in the mm range) against an HW_FET of the same total W, on sky130A. Today's comparison stops at W 85 (HW_FET 4x4) and W 200 in total; long fingers add the strip's own metal drop and the gate's RC along the finger, which may change which generator wins. Needs PWR-1's open HW_FET diffusion gap kept in mind. Answered ([power-analysis.md](guide/power-analysis.md#long-fingers-between-two-pads-s-18)): drawn between two pads with rows and a met3/met4 grid (PWR-14), PWR_FINGER takes 1.7–3.4× less area for the same Ron with fingers up to 100 um and is about even at 150 um; Ron·Qg is about even at 50 um and HW_FET's by 1.2–1.4× from 100 um (gate wiring counted); HW_FET's gate is 20× faster or more. HW_FET's best pitch is about 3 um | — |
 
 ## Backlog
 

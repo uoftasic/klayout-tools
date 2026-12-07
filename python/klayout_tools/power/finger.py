@@ -32,6 +32,18 @@ past Magic's cell size (400 fingers). ``tiles=0`` picks the fewest tiles that
 keep every diffusion within the PDK's limit (``lu_max``); the result is in
 ``FingerFET.tap_um``.
 
+**Rows** (sky130A). For a device whose fingers bridge two pads, the poly of one long finger would be fed from its
+top end only. ``rows`` stacks that many copies of the cell vertically, each ring's bottom side on the previous
+one's top side, so a finger of ``rows`` x ``w_finger`` is cut into poly segments of ``w_finger``, each with its own
+gate bar. The met2 fingers run unbroken over the bars and the shared ring sides to the buses; a met1 trunk left of
+the ring joins every row's gate bar to the pad.
+
+**Grid** (sky130A). Along a long finger the met2 alone (0.26 um at the 0.48 um strip pitch) sets Ron. ``grid``
+adds S and D stripes of ``grid_w`` on met3 across the fingers, each joined by via2 to its own net's met2 fingers
+(widened to 0.28 um for via2), and S and D stripes on met4 along the fingers, joined by via3 to their net's met3
+stripes and running to the buses, which get met3 and met4 too. The met2 then carries a strip's current only to the
+nearest stripe of its net.
+
 **gf180mcuD** (roadmap PWR-7). Magic's gf180 cell differs from sky130's: no li, each gate has its own metal1 pad
 (``topc``: on top) and its guard ring is metal1 all round, so nothing can leave it on metal1. ``draw`` takes the
 cell without its ring, widens each strip's metal1 over a via1 row (``via1_enc_side`` at the sides, ``via1_enc`` at the ends),
@@ -47,7 +59,8 @@ import klayout.db as db
 STRIP_M1 = 0.26          # met1 over a strip, wide enough for via1
 BUS_GAP = 0.40           # from the guard ring (li) to a bus, um
 GATE_PAD = 0.50          # the met1 gate pad, square, BUS_GAP left of the ring
-LABEL = {"li": (67, 5), "met1": (68, 5), "met2": (69, 5), "met3": (70, 5)}
+LABEL = {"li": (67, 5), "met1": (68, 5), "met2": (69, 5), "met3": (70, 5), "met4": (71, 5)}
+GRID_W_MAX = 3.0         # grid stripes stay under the wide-metal width (3.5 um) and the slotting limit
 
 
 @dataclass
@@ -68,6 +81,8 @@ class FingerFET:
     tap_um: float = None                             # the farthest any diffusion is from a tap
     gate_pad: object = None                          # DBox of the met1 gate pad (the G pin), None without one
     pdk: str = "sky130A"
+    rows: int = 1
+    grid_w: float = 0.0                              # the met3/met4 grid's stripe width, 0 without a grid
 
 
 def _box(cell, layer, x0, y0, x1, y1):
@@ -75,13 +90,77 @@ def _box(cell, layer, x0, y0, x1, y1):
 
 
 def build(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pdk="sky130A",
-          body_to_source=False, tiles=1):
+          body_to_source=False, tiles=1, rows=1, grid_w=0.0):
     """Draw the metallised finger FET of total width ``W`` (fingers of about
-    ``w_finger``) into a new layout. Needs klayout_magic_pcells registered."""
+    ``w_finger``, ``rows`` of them along each finger) into a new layout. Needs klayout_magic_pcells registered."""
     ly = db.Layout()
     ly.dbu = 0.001
     top = ly.create_cell("FINGER")
-    return draw(ly, top, device, W, w_finger, l, bus_w, bus_metals, pdk, body_to_source=body_to_source, tiles=tiles)
+    return draw(ly, top, device, W, w_finger, l, bus_w, bus_metals, pdk, body_to_source=body_to_source, tiles=tiles,
+                rows=rows, grid_w=grid_w)
+
+
+MFG = 0.005             # the manufacturing grid, um
+
+
+def _snap(v):
+    """``v`` rounded up to the manufacturing grid."""
+    return math.ceil(round(v / MFG, 6)) * MFG
+
+
+def _via_array(cell, layer, box, size, space, enc):
+    """The most cuts of ``size`` at ``space`` that fit in ``box`` (DBox) less ``enc`` on every side, centred to
+    the manufacturing grid."""
+    nx = int((box.width() - 2 * enc - MFG + space) // (size + space))
+    ny = int((box.height() - 2 * enc - MFG + space) // (size + space))
+    x0 = _snap(box.center().x - (nx * size + (nx - 1) * space) / 2)
+    y0 = _snap(box.center().y - (ny * size + (ny - 1) * space) / 2)
+    for i in range(nx):
+        for j in range(ny):
+            x, y = x0 + i * (size + space), y0 + j * (size + space)
+            _box(cell, layer, x, y, x + size, y + size)
+
+
+def _stripes(lo, hi, w, space):
+    """[(lo, hi)] of the most stripes of width ``w`` at ``space`` in [lo, hi], centred; at least two (narrower
+    when the span is short), or [] when two of the minimum width don't fit."""
+    n = int((hi - lo - MFG + space) // (w + space))
+    if n < 2:
+        n, w = 2, math.floor((hi - lo - space - MFG) / 2 / MFG) * MFG
+    x = _snap((lo + hi) / 2 - (n * w + (n - 1) * space) / 2)
+    return [(x + k * (w + space), x + k * (w + space) + w) for k in range(n)]
+
+
+def _grid(top, L, T, ring, s_bus, d_bus, fingers, w):
+    """The met3/met4 grid over a finger FET (sky130A): met3 stripes across the fingers and met4 stripes along them,
+    S and D alternating, each joined by vias to its own net's met2 fingers or met3 stripes; met4 S stripes run up
+    to the S bus, D stripes down to the D bus."""
+    s3, s4 = T.um("met3_s_wide"), T.um("met4_s_wide")
+    VIA2, VIA2_S, E2 = T.um("via2"), T.um("via2_s"), T.um("via2_enc_hi")
+    VIA3, VIA3_S, E3 = T.um("via3"), T.um("via3_s"), max(T.um("via3_enc_lo"), T.um("via3_enc_hi"))
+    rows3 = _stripes(ring.bottom, ring.top, w, s3)
+    cols4 = _stripes(ring.left, ring.right, w, s4)
+    if min(b - a for a, b in rows3 + cols4) < T.um("met4_w"):
+        raise ValueError("the device is too small for a grid of two stripes a side")
+    nets3 = [("S" if k % 2 == 0 else "D") for k in range(len(rows3))][::-1]     # S at the top, next to its bus
+    nets4 = [("S" if k % 2 == 0 else "D") for k in range(len(cols4))]
+    for (y0, y1), net in zip(rows3, nets3):
+        _box(top, L["met3"], ring.left, y0, ring.right, y1)
+        for cx, (fnet, lo, hi) in fingers.items():
+            if fnet != net:
+                continue
+            a, b = max(y0, lo) + E2, min(y1, hi) - E2
+            n = int((b - a - MFG + VIA2_S) // (VIA2 + VIA2_S))
+            yv = _snap((a + b) / 2 - (n * VIA2 + (n - 1) * VIA2_S) / 2)
+            for k in range(n):
+                _box(top, L["via2"], cx - VIA2 / 2, yv + k * (VIA2 + VIA2_S), cx + VIA2 / 2,
+                     yv + k * (VIA2 + VIA2_S) + VIA2)
+    for (x0, x1), net in zip(cols4, nets4):
+        y0, y1 = (ring.bottom, s_bus.top) if net == "S" else (d_bus.bottom, ring.top)
+        _box(top, L["met4"], x0, y0, x1, y1)
+        for (r0, r1), n3 in zip(rows3, nets3):
+            if n3 == net:
+                _via_array(top, L["via3"], db.DBox(x0, r0, x1, r1), VIA3, VIA3_S, E3)
 
 
 def tap_distance(ly, cell, table):
@@ -140,32 +219,45 @@ def auto_tiles(ly, device, W, w_finger, l, table, limit=None):
 
 
 def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pdk="sky130A",
-         gate_pin=True, labels=True, body_to_source=False, tiles=1):
+         gate_pin=True, labels=True, body_to_source=False, tiles=1, rows=1, grid_w=0.0):
     """Draw the finger FET into ``top`` of ``ly``; returns its FingerFET. ``body_to_source``: the guard ring
     (the body) tied to the source fingers where they cross its top side (mcon, met1 pad, via1), so the device
     has no B pin. ``tiles``: the fingers split into that many Magic cells sharing their side runners (0: the
-    fewest that meet the PDK's latch-up distance, ``auto_tiles``)."""
+    fewest that meet the PDK's latch-up distance, ``auto_tiles``). ``rows``: that many cells stacked along the
+    fingers (sky130A), each with poly fingers of ``w_finger`` and its own gate bar. ``grid_w``: the met3/met4
+    grid's stripe width (sky130A; 0: no grid)."""
     from klayout_tools import pdk as pdk_rules
     from klayout_tools.schematic import terminals
     T = pdk_rules.get(pdk)
+    rows = max(1, int(rows))
     if pdk == "gf180mcuD":
+        if rows > 1 or grid_w:
+            raise ValueError("rows and grid: sky130A only")
         return _draw_gf180(ly, top, device, W, w_finger, l, bus_w, bus_metals, gate_pin, labels, body_to_source,
                            tiles)
     VIA1, VIA1_S, VIA1_END = T.um("via"), T.um("via_s"), T.um("via_enc1")
     VIA2, VIA2_S, VIA2_ENC = T.um("via2"), T.um("via2_s"), T.um("via2_enc_hi")
+    if grid_w:
+        if not T.um("met3_w") <= grid_w <= GRID_W_MAX:
+            raise ValueError("grid_w %.3f um: between %.2f and %.1f" % (grid_w, T.um("met3_w"), GRID_W_MAX))
+        bus_metals = ("met2", "met3", "met4")
+    m2w = VIA2 + 2 * T.um("via2_enc_side") if grid_w else STRIP_M1   # the met2 finger, wide enough for via2
     if tiles == 0:
-        tiles = auto_tiles(ly, device, W, w_finger, l, T)
+        tiles = auto_tiles(ly, device, W / rows, w_finger, l, T)
     tiles = max(1, int(tiles))
-    per = max(1, -(-int(round(W / w_finger)) // tiles))        # fingers per tile
-    nf = per * tiles
+    per = max(1, -(-int(round(W / rows / w_finger)) // tiles))  # fingers per tile and row
+    nf = per * tiles * rows
     wf = W / nf
     dev = _magic(ly, device, wf, l, per)
     L = {n: ly.layer(*T.layer(n))
-         for n in ("li", "licon", "mcon", "met1", "via", "met2", "via2", "met3", "diff", "tap", "poly")}
+         for n in ("li", "licon", "mcon", "met1", "via", "met2", "via2", "met3", "via3", "met4", "diff", "tap",
+                   "poly")}
     outer, hole_local = _ring_li(ly, dev, L["li"])
     step = outer.width() - (hole_local.left - outer.left)       # the next tile's ring starts on this one's right side
-    insts = [top.insert(db.CellInstArray(dev.cell_index(), db.Trans(db.DVector(k * step, 0).to_itype(ly.dbu))))
-             for k in range(tiles)]
+    step_y = outer.height() - (hole_local.bottom - outer.bottom)  # the next row's ring starts on this one's top side
+    insts = [top.insert(db.CellInstArray(dev.cell_index(),
+                                         db.Trans(db.DVector(k * step, r * step_y).to_itype(ly.dbu))))
+             for r in range(rows) for k in range(tiles)]
     terms = [t for inst in insts for t in terminals.mos_terminals(ly, inst, "M", T)]
     ring = db.DBox()
     for t in terms:
@@ -176,6 +268,7 @@ def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, 
     s_bus = db.DBox(ring.left, ring.top + BUS_GAP, ring.right, ring.top + BUS_GAP + bus_w)
     d_bus = db.DBox(ring.left, ring.bottom - BUS_GAP - bus_w, ring.right, ring.bottom - BUS_GAP)
     strips = {"S": [], "D": []}
+    fingers = {}                                     # x of a met2 finger -> [net, bottom, top]
     for t in terms:
         if t.name not in ("S", "D"):
             continue
@@ -193,14 +286,15 @@ def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, 
             y = yv + k * (VIA1 + VIA1_S)
             _box(top, L["via"], cx - VIA1 / 2, y, cx + VIA1 / 2, y + VIA1)
         # the met2 finger, out to its bus
-        if t.name == "S":
-            _box(top, L["met2"], cx - STRIP_M1 / 2, y0, cx + STRIP_M1 / 2, s_bus.top)
-        else:
-            _box(top, L["met2"], cx - STRIP_M1 / 2, d_bus.bottom, cx + STRIP_M1 / 2, y1)
+        lo, hi = (y0, s_bus.top) if t.name == "S" else (d_bus.bottom, y1)
+        _box(top, L["met2"], cx - m2w / 2, lo, cx + m2w / 2, hi)
+        k = round(cx, 3)
+        f2 = fingers.setdefault(k, [t.name, lo, hi])
+        f2[1], f2[2] = min(f2[1], lo), max(f2[2], hi)
         strips[t.name].append(lic & db.Region(t.box.to_itype(ly.dbu)))
     if body_to_source:
         # the ring's top side (li) under each source finger: an mcon, a met1 pad, a via1 into the met2 finger
-        yc = (hole_local.top + outer.top) / 2
+        yc = (hole_local.top + outer.top) / 2 + (rows - 1) * step_y   # the top row's ring
         mc, m1h, vh = T.um("mcon") / 2, 0.16, VIA1 / 2
         for t in terms:
             if t.name == "S":
@@ -213,30 +307,33 @@ def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, 
         for metal in bus_metals:
             _box(top, L[metal], bus.left, bus.bottom, bus.right, bus.top)
         if "met3" in bus_metals:
-            nx = int((bus.width() - 2 * VIA2_ENC + VIA2_S) // (VIA2 + VIA2_S))
-            ny = int((bus.height() - 2 * VIA2_ENC + VIA2_S) // (VIA2 + VIA2_S))
-            x0 = bus.center().x - (nx * VIA2 + (nx - 1) * VIA2_S) / 2
-            y0 = bus.center().y - (ny * VIA2 + (ny - 1) * VIA2_S) / 2
-            for i in range(nx):
-                for j in range(ny):
-                    x, y = x0 + i * (VIA2 + VIA2_S), y0 + j * (VIA2 + VIA2_S)
-                    _box(top, L["via2"], x, y, x + VIA2, y + VIA2)
+            _via_array(top, L["via2"], bus, VIA2, VIA2_S, VIA2_ENC)
+        if "met4" in bus_metals:
+            _via_array(top, L["via3"], bus, T.um("via3"), T.um("via3_s"), T.um("via3_enc_lo"))
         pins[net].append((bus_metals[-1], db.Region(bus.to_itype(ly.dbu))))
+    if grid_w:
+        _grid(top, L, T, ring, s_bus, d_bus, fingers, grid_w)
     gate_pad = None
     if gate_pin:
-        # Magic's met1 bar over the joined gates (above the strips' met1), out across the ring to a pad
-        top_y = max(t.box.top for t in terms if t.name in ("S", "D"))
-        bars = [p.bbox().to_dtype(ly.dbu) for p in m1.each() if p.bbox().to_dtype(ly.dbu).bottom > top_y]
+        # Magic's met1 bar over the joined gates (above the strips' met1), out across the ring to a pad: found in
+        # the cell itself, then repeated for every row
+        dev_m1 = db.Region(dev.begin_shapes_rec(L["met1"])).merged()
+        strip_top = db.Region(dev.begin_shapes_rec(L["diff"])).bbox().top * ly.dbu
+        bars = [p.bbox().to_dtype(ly.dbu) for p in dev_m1.each() if p.bbox().to_dtype(ly.dbu).bottom > strip_top]
         if not bars:
             raise RuntimeError("no met1 gate bar above the strips")
         bar = max(bars, key=lambda b: b.width())
-        right = max(b.right for b in bars if abs(b.center().y - bar.center().y) < 1e-6)   # the last tile's bar
-        gate_pad = db.DBox(ring.left - BUS_GAP - GATE_PAD, bar.center().y - GATE_PAD / 2,
-                           ring.left - BUS_GAP, bar.center().y + GATE_PAD / 2)
+        right = max(b.right for b in bars if abs(b.center().y - bar.center().y) < 1e-6) + (tiles - 1) * step
+        top_bar = bar.moved(db.DVector(0, (rows - 1) * step_y))
+        gate_pad = db.DBox(ring.left - BUS_GAP - GATE_PAD, top_bar.center().y - GATE_PAD / 2,
+                           ring.left - BUS_GAP, top_bar.center().y + GATE_PAD / 2)
         # one full-height strap over every tile's bar, across the shared runners (li: met1 crosses freely):
         # Magic's bar is thinner between its mcon pads, and a strap ending there leaves a notch (m1.2)
-        _box(top, L["met1"], gate_pad.right - 0.01, bar.bottom, right, bar.top)
+        for r in range(rows):
+            _box(top, L["met1"], gate_pad.right - 0.01, bar.bottom + r * step_y, right, bar.top + r * step_y)
         _box(top, L["met1"], gate_pad.left, gate_pad.bottom, gate_pad.right, gate_pad.top)
+        if rows > 1:                                 # the trunk down the left joins every row's strap
+            _box(top, L["met1"], gate_pad.left, bar.bottom, gate_pad.right, gate_pad.top)
     if labels:
         for net, bus in (("S", s_bus), ("D", d_bus)):
             top.shapes(ly.layer(*LABEL[bus_metals[-1]])).insert(db.DText(net, db.DTrans(bus.center())))
@@ -248,7 +345,7 @@ def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, 
     regions = {n: db.Region(top.begin_shapes_rec(li)).merged() for n, li in L.items()}
     bb = top.dbbox()
     return FingerFET(device, W, l, nf, wf, ly, top, regions, strips, pins, bb.width() * bb.height(), bb, tiles,
-                     tap_distance(ly, top, T), gate_pad)
+                     tap_distance(ly, top, T), gate_pad, rows=rows, grid_w=grid_w)
 
 
 _GF_METAL = {"met1": "metal1", "met2": "metal2", "met3": "metal3", "metal1": "metal1", "metal2": "metal2",
@@ -502,12 +599,12 @@ def ron_sd(f, pixel=0.05):
 
 
 def point(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pixel=0.1,
-          pdk="sky130A", wiring=False):
+          pdk="sky130A", wiring=False, rows=1):
     """Ron, area and the figures of merit of the metallised finger FET, as ``sweep.point`` gives them for HW_FET.
     Ron and Qg are at the device's gate drive (``sweep.gate_drive``: 1.8 V on sky130A, 3.3 or 5 V on gf180mcuD).
     ``wiring``: Qg also counts the gate wiring's capacitance, extracted with kpex (``qg.add_wiring``)."""
     from .analysis.sweep import channel, gate_drive
-    f = build(device, W, w_finger, l, bus_w, bus_metals, pdk)
+    f = build(device, W, w_finger, l, bus_w, bus_metals, pdk, rows=rows)
     r_ch, q = channel(device, l, pdk=pdk)
     rm = ron_metal(f, pixel)
     ron = r_ch / f.W + rm["R_metal"] + rm["R_contacts"]
@@ -515,7 +612,7 @@ def point(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_meta
     row = {"W_um": f.W, "nf": f.nf, "w_finger": f.w_finger, "area_um2": f.area_um2, "W_per_area": f.W / f.area_um2,
            "R_ch": r_ch / f.W, "R_metal": rm["R_metal"], "R_contacts": rm["R_contacts"], "Ron": ron, "Qg_nC": qg,
            "Ron_area_mohm_mm2": ron * 1e3 * f.area_um2 * 1e-6, "Ron_Qg_mohm_nC": ron * 1e3 * qg,
-           "bus_w": bus_w, "bus_metals": ",".join(bus_metals), "pdk": pdk, "vgs": gate_drive(device, pdk)}
+           "bus_w": bus_w, "bus_metals": ",".join(bus_metals), "pdk": pdk, "rows": f.rows, "vgs": gate_drive(device, pdk)}
     if wiring:
         from .analysis.qg import add_wiring
         add_wiring(row, f.layout, pdk, row["vgs"])

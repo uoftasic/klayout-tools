@@ -415,3 +415,142 @@ about 0.08 fF/um at any W: the gate bar and the poly ends past the diffusion. HW
 runs under the met1 of every source and drain square, so most of C_G is coupling to S and D (21 fF each of 57 fF
 on the 4x4). Its share falls with nx as the perimeter's part shrinks, but stays near 0.38 fF/um. So the one figure
 where HW_FET was ahead, Ron × Qg at nx 4–16, goes to the finger FET by 13–33 % once the wiring is counted.
+
+## Long fingers between two pads (S-18)
+
+The comparisons above use 5 um fingers. A switch drawn between two pads, such as a half bridge's high side
+between VIN and SW, has its fingers running from one pad to the other: the S bus sits along one pad, the D bus along
+the other, and the finger length is the pad spacing, 50 to 200 um. This section compares the two generators drawn
+that way, at W from about 0.8 to 3.3 mm.
+
+**The devices.**
+
+- **PWR_FINGER** as it is drawn for this ([pwr-finger.md](pwr-finger.md#long-fingers-rows-and-the-met3met4-grid)):
+  each finger cut into rows of 20 um of poly with their own gate bars (`rows`), and a met3/met4 grid of 2 um stripes
+  (`grid_w`). Drawn as one row, a long finger is much worse on every figure, as the first table shows.
+- **HW_FET** with `planes` runners on met3/met4, at the smallest pitch (P 2.18 um) and at P 3, 4 and 6 um.
+
+**The figures.** All are nfet_01v8, L 0.15 um, 0.05 um pixels, from `tools/power/compare_wide.py` (Dec 7, 2026):
+
+- **Ron:** r_ch / W + R_S + R_D, where R_S and R_D come from `ron_sd` (diffusion, contacts and metal in one
+  solve). HW_FET's figure is a lower bound (PWR-1, above).
+- **Gate:** R_eq from `gate` and the slowest gate's Elmore delay.
+- **Qg:** the model's charge only, the same for both at equal W. The gate wiring adds 30–50 % to HW_FET's Qg and
+  about 7 % to the finger FET's ([above](#qg-with-the-gate-wiring-pwr-13)).
+
+### What rows and the grid do
+
+W 794 um, fingers of each length drawn as one row ("plain") or in 20 um rows under the grid:
+
+| Finger length | Drawn as | Ron (Ω) | Ron·A (mΩ·mm²) | Ron·Qg (mΩ·nC) | gate R_eq (Ω) | slowest gate (ps) |
+|---|---|---|---|---|---|---|
+| 50 um | plain | 2.60 | 1.45 | 4.61 | 349 | 515 |
+| 50 um | 2 rows + grid | 1.67 | 0.96 | 2.97 | 93 | 136 |
+| 100 um | plain | 5.95 | 3.88 | 10.58 | 1361 | 2026 |
+| 100 um | 5 rows + grid | 2.44 | 1.67 | 4.34 | 66 | 95 |
+| 200 um | plain | 16.83 | 14.66 | 29.91 | 5379 | 8042 |
+| 200 um | 10 rows + grid | 4.75 | 4.37 | 8.44 | 74 | 107 |
+
+The channel alone is 0.83 Ω. In one row, a 100 um finger's gate is fed from one end through 32 kΩ of poly, and
+its current runs the whole length in met2 0.26 um wide. Rows cut the gate's R_eq by about the square of their
+number; the grid takes the current off the met2 within a few um.
+
+### The comparison at equal W
+
+| W (um) | Device | Ron (Ω) | Ron·A (mΩ·mm²) | Ron·Qg (mΩ·nC) | gate R_eq (Ω) | slowest gate (ps) |
+|---|---|---|---|---|---|---|
+| 794 | HW_FET 16×16, P 2.18 (47 um square) | 1.30 | 2.90 | 2.31 | 1.6 | 2 |
+| 794 | finger 50 um | 1.67 | 0.96 | 2.97 | 93 | 136 |
+| 794 | finger 100 um | 2.44 | 1.67 | 4.34 | 66 | 95 |
+| 794 | finger 150 um | 3.67 | 3.03 | 6.53 | 71 | 102 |
+| 794 | finger 200 um | 4.75 | 4.37 | 8.44 | 74 | 107 |
+| 1818 | HW_FET 24×24, P 2.18 (65 um square) | 0.62 | 2.60 | 2.53 | 1.3 | 3 |
+| 1818 | finger 50 um | 0.73 | 0.83 | 2.97 | 44 | 148 |
+| 1818 | finger 100 um | 1.15 | 1.41 | 4.66 | 34 | 112 |
+| 1818 | finger 150 um | 1.84 | 2.48 | 7.49 | 35 | 116 |
+| 1818 | finger 200 um | 2.86 | 4.17 | 11.62 | 42 | 139 |
+| 3259 | HW_FET 32×32, P 2.18 (82 um square) | 0.39 | 2.66 | 2.87 | 1.2 | 5 |
+| 3259 | finger 50 um | 0.41 | 0.78 | 2.96 | 27 | 166 |
+| 3259 | finger 100 um | 0.64 | 1.28 | 4.68 | 21 | 127 |
+| 3259 | finger 150 um | 1.03 | 2.17 | 7.51 | 24 | 142 |
+| 3259 | finger 200 um | 1.87 | 4.15 | 13.66 | 31 | 182 |
+
+The finger FETs have rows of 20 um: 2, 5, 8 and 10 of them for 50, 100, 150 and 200 um fingers.
+
+### HW_FET's pitch
+
+| W (um) | HW_FET | P (um) | Ron (Ω) | Ron·A (mΩ·mm²) | Ron·Qg (mΩ·nC) | gate R_eq (Ω) |
+|---|---|---|---|---|---|---|
+| 794 | 16×16 | 2.18 | 1.30 | 2.90 | 2.31 | 1.6 |
+| 774 | 13×13 | 3 | 1.16 | 3.06 | 2.01 | 2.5 |
+| 767 | 11×11 | 4 | 1.15 | 3.67 | 1.98 | 3.5 |
+| 791 | 9×9 | 6 | 1.11 | 4.88 | 1.96 | 5.4 |
+| 1818 | 24×24 | 2.18 | 0.62 | 2.60 | 2.53 | 1.3 |
+| 1877 | 20×20 | 3 | 0.54 | 2.83 | 2.27 | 1.9 |
+| 1890 | 17×17 | 4 | 0.54 | 3.47 | 2.27 | 2.6 |
+
+A larger pitch puts more contacts in each square, so R_S + R_D falls, but W per area falls faster. From P 2.18 to
+3 um, Ron·Qg improves by 10–15 % for 5–10 % more area. Beyond 3 um, Ron·Qg stays level while the area keeps
+growing. The gate stays fast at every pitch. Pitches above 3 um at W over 2 mm were not solved: the mesh outgrows
+the direct solver's memory (46 GB).
+
+### What it shows
+
+- **Ron·A.** The finger FET wins with fingers up to 100 um, by 3–3.4× at 50 um and 1.7–2.1× at 100 um. At 150 um
+  the two are about even, and beyond it HW_FET wins. Its Ron·A grows
+  about with the square of the finger length, whatever the device's width: the current runs the whole length in the
+  met4 stripes, so their resistance and the area both grow with it. HW_FET stays at 2.6–2.9 at its best pitch,
+  because its runners spread the current in both directions.
+- **Ron·Qg.** HW_FET wins: by 1.3× (best pitch, 1.5×) against 50 um fingers and by 1.6–4.8× against 100–200 um.
+  With the gate wiring counted, the gap at 50 um closes to about even; at 100 um and over HW_FET keeps a lead.
+- **Gate speed.** HW_FET's met1 gate mesh gives an R_eq of 1–5 Ω and a slowest gate under 10 ps. The finger FET
+  with rows needs 21–93 Ω and 95–180 ps. Without rows it needs 0.3–8 ns.
+
+**Pairing by pad spacing.** For two pads a given distance apart, compare devices of that span:
+
+| Pad spacing | Device | Ron·A (mΩ·mm²) | Ron·Qg, model / with the wiring (mΩ·nC) |
+|---|---|---|---|
+| ~50 um | HW_FET 16×16, P 2.18 | 2.90 | 2.31 / about 3.0–3.5 |
+| ~50 um | finger 50 um, 2 rows + grid | 0.96 | 2.97 / about 3.2 |
+| ~80–100 um | HW_FET 32×32, P 2.18 | 2.66 | 2.87 / about 3.7–4.3 |
+| ~80–100 um | finger 100 um, 5 rows + grid | 1.28 | 4.68 / about 5.0 |
+
+**The answer.** For a switch between two pads on sky130A:
+
+- **Area:** PWR_FINGER, drawn with rows and the grid, takes 1.7–3.4× less area for the same Ron at 50–100 um.
+- **Ron·Qg:** about even at 50 um spacing. At 100 um and over, HW_FET keeps a lead of 1.2–1.4× with the wiring
+  counted, more without.
+- **Fast gate drive:** HW_FET's gate is 20× faster or more at every size. That counts where the gate drive's
+  speed limits the switching.
+
+**Caveats.**
+
+- **HW_FET's Ron is a lower bound** (PWR-1). Its diffusion reads 27–49 % below `extresist` on the 4x4, so its
+  Ron·A and Ron·Qg can only get worse.
+- **The finger FET's grid was not tuned.** These figures use 2 um stripes and 20 um rows. A 3 um grid lowered
+  R_S + R_D by a further 17 % at W 1000, and met5 is not used by either device.
+- **Equal current per strip or square** in both devices, at the tt corner only.
+
+**Checks on the finger models at these lengths.**
+
+| Device (W 400) | Check | Result |
+|---|---|---|
+| 4 rows of 20 um under a 2 um grid | kpex, metal and contacts | agrees within 5 % |
+| 4 rows of 20 um, no grid | `extresist`, the whole S/D | agrees within 3–11 % |
+| 4 rows of 20 um under a 2 um grid | `extresist`, the whole S/D | 1.8× the model (1.86 against 1.03 Ω per side), unexplained |
+| one 100 um row | kpex and `extresist` | well below the model, and asymmetric |
+| 4 rows of 20 um under a 2 um grid | `extresist`, gate R_eq | 175 against the model's 124 Ω |
+
+The 1.8× on the grid device is where the solvers disagree. kpex agrees with the model's metal and contacts there,
+and `extresist` agrees on the diffusion without the grid, so the gap lies in how `extresist` handles the grid.
+
+On a single 100 um row, both tools take each device's current at one point of its strip. The real current enters
+all along the strip, so they read well below the model, and asymmetrically. The model agrees with a hand
+calculation for current entering all along the strip: met1 and met2 together are 0.24 Ω/um, so R/3 per strip
+gives 4.0 Ω for S's two strips (the model's metal: 4.4 Ω).
+
+The gate figure is the same relation as on short fingers: the model is 30 % below `extresist`.
+
+```
+KMP_PDKS=sky130A python3 tools/power/compare_wide.py [--seg 20] [--grid 2] [--lengths 50,100,150,200] [16:planes 24:planes:3 ...]
+```

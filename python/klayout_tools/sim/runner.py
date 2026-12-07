@@ -99,16 +99,19 @@ def smoke_deck(deck, span=SMOKE_SPAN):
     return path
 
 
-def _run(deck, timeout, memory_gb):
+def _run(deck, timeout, memory_gb, require_results=True):
     try:
-        return Outcome(deck, configs.simulate(deck, timeout=timeout, threads=1, memory_gb=memory_gb))
+        return Outcome(deck, configs.simulate(deck, timeout=timeout, threads=1, memory_gb=memory_gb,
+                                              require_results=require_results))
     except RuntimeError as e:
         return Outcome(deck, error=str(e))
 
 
-def run_many(decks, parallel=None, smoke=True, resume=True, memory_gb=MEMORY_GB, timeout=3600):
+def run_many(decks, parallel=None, smoke=True, resume=True, memory_gb=MEMORY_GB, timeout=3600,
+             require_results=True):
     """Run ``decks`` (paths) as described above: [Outcome], in the order of ``decks``. Raises SmokeFailed when
-    the smoke run fails (nothing else has run then)."""
+    the smoke run fails (nothing else has run then). ``require_results=False`` accepts a run that measures
+    nothing (a testbench whose output is its raw file)."""
     decks = [os.path.abspath(d) for d in decks]
     outcomes = [None] * len(decks)
     todo = []
@@ -122,7 +125,7 @@ def run_many(decks, parallel=None, smoke=True, resume=True, memory_gb=MEMORY_GB,
         first = decks[todo[0]]
         short = smoke_deck(first)
         if short is None:                  # no transient: the full run is the smoke run
-            o = _run(first, timeout, memory_gb)
+            o = _run(first, timeout, memory_gb, require_results)
             if not o.ok:
                 raise SmokeFailed("the first run failed, so the batch stopped: %s" % o.error)
             outcomes[todo.pop(0)] = o
@@ -141,6 +144,6 @@ def run_many(decks, parallel=None, smoke=True, resume=True, memory_gb=MEMORY_GB,
         cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 4)
         workers = min(len(todo), parallel or max(1, cores // 4))
         with ThreadPoolExecutor(workers) as pool:
-            for i, o in zip(todo, pool.map(lambda i: _run(decks[i], timeout, memory_gb), todo)):
+            for i, o in zip(todo, pool.map(lambda i: _run(decks[i], timeout, memory_gb, require_results), todo)):
                 outcomes[i] = o
     return outcomes
