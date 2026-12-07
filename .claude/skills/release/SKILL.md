@@ -84,7 +84,9 @@ Report the results with the skip counts. A failure stops the release; don't comm
 
 ## 5. The commit and the tag
 
-Squash the work branch onto main:
+Squash the work branch onto main (preferred). If the work already reached main through a merged pull request
+(allowed when squashing wasn't practical, CLAUDE.md "Commits"), there is nothing to squash: make the version
+commit on main, and list the merged work commits as its `- ` bullets.
 
 ```sh
 git checkout main

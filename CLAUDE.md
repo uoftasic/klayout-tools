@@ -70,7 +70,11 @@ Code here that implements a part marked *Proposed* in the contract removes that 
   words: `RTL-7: Compare standard-cell library fit on the same room`. Roadmap-only commits start `Roadmap:`.
   The body says what was done and how it was checked (e.g. "Clean in KLayout and Magic DRC, netgen LVS
   matches"). Docs and prose: plain, concrete sentences; no marketing words. The `ship-item` skill covers this.
-- **Release commits** (the only commits on `main`): the work squashed into one commit,
+- **How work reaches `main`:** preferably as a release commit (below), squashed from the work branch. When
+  that isn't practical (a pull request someone else merges, work another repository already depends on), a
+  pull request merged with a merge commit is allowed. Its work commits then sit on `main` as they are; the
+  history is to be cleaned up later, so keep their subjects in the format above.
+- **Release commits** (preferred on `main`): the work squashed into one commit,
   `Version X.Y.Z: <what ships>`, the work commits' subjects as `- ` bullets in the body, and an annotated tag
   `vX.Y.Z` ("Version X.Y.Z"). Minor version for a new user-visible feature or a new klayout-magic-pcells pin;
   patch for fixes only. Each release adds a `CHANGELOG.md` entry. The version is written in several places
