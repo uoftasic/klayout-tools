@@ -61,6 +61,13 @@ The major stays 0 until both sides implement every part marked Proposed.
 
 ## Changelog
 
+### 0.5.0
+
+* symbols.md: `lvs_ignore=open` goes in the symbol's `K` block (checked: a `template` value is not applied to
+  instances written without it). Symbols are placed as `xschem_tools/<name>.sym`. Optional `dc`/`ac` parts
+  are written only when set, through `tcleval` in the `format`; the TODO(verify) on the format strings is
+  resolved (every `@attr` is followed by a space).
+
 ### 0.4.0
 
 Additions; nothing an existing reader has to change:

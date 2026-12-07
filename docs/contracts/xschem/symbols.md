@@ -30,7 +30,11 @@ So no symbol `type` is skipped today. This contract adds the following rule.
 
 1. Every stimulus symbol has **`type=vsource`** (voltage) or **`type=isource`** (current), xschem's own types
    for independent sources, so xschem's netlisters and simulators treat them as sources.
-2. Every stimulus symbol's `template` sets **`lvs_ignore=open`**.
+2. Every stimulus symbol sets **`lvs_ignore=open` in its `K` block**, so it applies to every instance, also
+   one whose own attributes lack it. Checked with xschem 3.4.8RC: an instance without the attribute is left
+   out under `lvs_ignore 1` only when the symbol's `K` block has it; a value only in the `template` is copied
+   into instances when they are placed in xschem, but not applied to instances written without it. The
+   `template` repeats it.
 3. **Proposed for klayout-tools (SCH-11):** the importer sets `lvs_ignore 1` when it netlists a schematic, so these
    instances are left out of the netlist the layout is built from. Checked with xschem 3.4.8RC: with
    `set lvs_ignore 1`, an instance with `lvs_ignore=open` is not netlisted (`fixtures/sch/tb_inv.sch`:
@@ -43,6 +47,9 @@ So no symbol `type` is skipped today. This contract adds the following rule.
 
 Pins and the netlist line, as fixed here. xschem-tools owns the drawing and the attribute defaults.
 
+Symbols live in xschem-tools' `symbols/xschem_tools/` and are placed as `xschem_tools/<name>.sym`; the snippet
+adds `symbols/` to `XSCHEM_LIBRARY_PATH` after the PDK rc ([environment.md](environment.md#rules)).
+
 | Symbol | `type` | Pins | ngspice source value |
 |---|---|---|---|
 | `vpulse.sym` | `vsource` | `p`, `m` | `PULSE(v1 v2 td tr tf pw per)` |
@@ -53,9 +60,14 @@ Pins and the netlist line, as fixed here. xschem-tools owns the drawing and the 
 
 * Pin names `p` and `m` and their order follow `devices/vsource.sym` and `devices/isource.sym`. Current flows
   from `p` through the source to `m`, as in SPICE.
-* Each may add `dc` and `ac` (magnitude, phase) values before the transient function.
-* The attribute names inside each function (`v1`, `td`, …) are xschem-tools' to choose. TODO(verify): the
-  `format` string that writes optional `dc`/`ac` parts only when they are set.
+* Each may add `dc` and `ac` (magnitude, phase) values before the transient function, written only when set:
+  `V4 n4 0 dc 0.9 pulse(…)`, `V9 n9 0 ac 1 90 pulse(…)`. Leaving `dc` out matters: ngspice's `op` uses a given
+  `dc` value, and otherwise the transient function's value at t = 0.
+* The attribute names inside each function (`v1`, `td`, …) are xschem-tools' to choose.
+* The optional parts use `tcleval` in the `format`, checked with xschem 3.4.8RC:
+  `[if \{[string trim \{ @dc \}] ne \{\}\} \{return \{dc @dc \}\}]`. xschem reads an `@attr` token up to the
+  next space, so every `@attr` is followed by a space, also before `)` or `}` (`pulse(@v1 … @per )`).
+  The same holds for `@attr` in a symbol's text (`T {…}`).
 * The `name` prefix follows SPICE: `V…` for voltage, `I…` for current. The netlister must write the element
   letter first, since klayout-tools' netlist reader and SIM-1 read the element from it.
 
