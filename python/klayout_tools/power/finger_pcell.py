@@ -26,7 +26,7 @@ from .rules import PDKS
 PCELL_NAME = "PWR_FINGER"
 PDK = "sky130A"
 BUS_CHOICES = {"sky130A": ("met2", "met2,met3"), "gf180mcuD": ("metal2", "metal2,metal3")}
-EDITABLE = ("device", "W", "w_finger", "L", "bus_w", "bus_metals", "body_to_source", "tiles")
+EDITABLE = ("device", "W", "w_finger", "L", "bus_w", "bus_metals", "body_to_source", "tiles", "rows", "grid_w")
 
 
 def devices(pdk=PDK):
@@ -56,26 +56,34 @@ def check(v, pdk=PDK):
     if pdk == "gf180mcuD":
         if v["tiles"] not in (0, 1):
             return "tiles %d: gf180mcuD draws one tile" % v["tiles"]
+        if v["rows"] != 1 or v["grid_w"]:
+            return "rows and the met3/met4 grid: sky130A only"
     if v["device"] not in devices(pdk):
         return "device %s: not a multi-finger device here (16 V LDMOS: use HW_FET)" % v["device"]
     if v["w_finger"] < wmin(v["device"], pdk) - 1e-9:
         return "finger width %.3f um: at least %.3f" % (v["w_finger"], wmin(v["device"], pdk))
-    if v["W"] < v["w_finger"]:
-        return "W %.3f um is less than one finger (%.3f um)" % (v["W"], v["w_finger"])
+    if v["rows"] < 1:
+        return "rows %d: at least 1" % v["rows"]
+    if v["W"] < v["w_finger"] * v["rows"]:
+        return "W %.3f um is less than one finger of %d rows (%.3f um)" % (v["W"], v["rows"], v["w_finger"] * v["rows"])
+    if v["grid_w"] and not 0.3 <= v["grid_w"] <= finger.GRID_W_MAX:
+        return "grid stripes %.3f um: 0 (no grid) or 0.3 to %.1f" % (v["grid_w"], finger.GRID_W_MAX)
     if v["L"] and v["L"] < lmin(v["device"], pdk):
         return "L %.3f um: %s needs at least %.3f" % (v["L"], v["device"], lmin(v["device"], pdk))
     if v["bus_w"] < 0.5:
         return "bus width %.3f um: at least 0.5" % v["bus_w"]
     if v["tiles"] < 0:
         return "tiles %d: 0 (automatic) or more" % v["tiles"]
-    if v["tiles"] and v["W"] / v["w_finger"] / v["tiles"] > 400:
+    if v["tiles"] and v["W"] / v["rows"] / v["w_finger"] / v["tiles"] > 400:
         return "%d fingers per tile: at most 400 in one cell (more tiles, or 0 for automatic)" % round(
-            v["W"] / v["w_finger"] / v["tiles"])
+            v["W"] / v["rows"] / v["w_finger"] / v["tiles"])
     return None
 
 
 def info_text(f):
     tiles = " in %d tiles" % f.tiles if f.tiles > 1 else ""
+    tiles += " and %d rows" % f.rows if f.rows > 1 else ""
+    tiles += ", met3/met4 grid of %g um" % f.grid_w if f.grid_w else ""
     tap = "; diffusion within %.2f um of a tap" % f.tap_um if f.tap_um is not None else ""
     return "%d fingers of %.3f um%s, W %.2f um, L %.3f um, %.1f um2 (W/area %.3f)%s" % (
         f.nf, f.w_finger, tiles, f.W, f.l, f.area_um2, f.W / f.area_um2, tap)
@@ -96,6 +104,9 @@ class FingerPCell(db.PCellDeclarationHelper):
                    choices=[(c, c) for c in buses])
         self.param("body_to_source", self.TypeBoolean, "Body tied to the source (no B pin)", default=False)
         self.param("tiles", self.TypeInt, "Tiles sharing tap runners (0 = as few as latch-up needs)", default=0)
+        self.param("rows", self.TypeInt, "Rows along the fingers (each with its gate bar)", default=1)
+        self.param("grid_w", self.TypeDouble, "met3/met4 grid stripe width (0 = no grid; buses then on met2-4)",
+                   default=0.0, unit="um")
         self.param("info", self.TypeString, "Result", default="", readonly=True)
 
     def _values(self):
@@ -110,7 +121,7 @@ class FingerPCell(db.PCellDeclarationHelper):
         if why:
             self.info = "not drawn: " + why
             return
-        nf = max(1, int(round(v["W"] / v["w_finger"])))
+        nf = max(1, int(round(v["W"] / v["w_finger"])))       # every row's fingers
         self.info = "%d fingers of %.3f um, L %.3f um" % (nf, v["W"] / nf, v["L"] or lmin(v["device"], self._pdk))
 
     def produce_impl(self):
@@ -122,7 +133,8 @@ class FingerPCell(db.PCellDeclarationHelper):
             f = finger.draw(self.layout, self.cell, v["device"], v["W"], v["w_finger"],
                             v["L"] or lmin(v["device"], self._pdk),
                             v["bus_w"], tuple(v["bus_metals"].split(",")), self._pdk,
-                            body_to_source=bool(v["body_to_source"]), tiles=int(v["tiles"]))
+                            body_to_source=bool(v["body_to_source"]), tiles=int(v["tiles"]),
+                            rows=int(v["rows"]), grid_w=float(v["grid_w"]))
             self.info = info_text(f)
         except Exception as e:
             try:

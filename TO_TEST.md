@@ -39,6 +39,10 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   PCell from a drawn polygon.
 - [ ] **Generators > Via wall around selection...**: an opening (Q) where a route crosses; DRC clean, LVS sees
   the wall as the net. (Drawing it works.)
+- [ ] **PWR_FINGER rows and grid** (PWR-14): place `sky130_tools` > `PWR_FINGER` with W 400, finger width 20,
+  rows 4, grid stripe width 2: the form's result line names the rows and the grid; the cell shows the met3
+  stripes across the fingers and the met4 stripes along them; changing rows redraws it; a grid width of 4 shows
+  the error text. DRC and LVS clean from the Verify menu.
 - [ ] **PWR_FINGER on gf180mcuD** (PWR-7): in a gf180mcuD layout, place `gf180mcu_tools` > `PWR_FINGER` from the
   library browser; the Instance browser offers the 3.3 V devices (the 5 V ones appear with their L minimum), buses
   `metal2` or `metal2,metal3`, and refuses an L under the device's minimum with a message. Change W or the body

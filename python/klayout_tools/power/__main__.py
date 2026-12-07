@@ -279,8 +279,11 @@ def _finger_gate(args, vals):
     for k in ("W", "w_finger", "l"):
         if k in vals:
             kw[k] = float(vals[k])
-    if "tiles" in vals:
-        kw["tiles"] = int(vals["tiles"])
+    for k in ("tiles", "rows"):
+        if k in vals:
+            kw[k] = int(vals[k])
+    if "grid_w" in vals:
+        kw["grid_w"] = float(vals["grid_w"])
     try:
         r = gate.finger_delay(pixel=args.pixel, cox=args.cox, r_drive=args.rdrive, transient=True, **kw)
     except (RonError, RuntimeError) as e:

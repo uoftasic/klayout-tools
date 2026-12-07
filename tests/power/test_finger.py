@@ -110,6 +110,31 @@ class TestFinger(unittest.TestCase):
         self.assertEqual(short.tiles, 1)
         self.assertLessEqual(short.tap_um, limit)
 
+    def test_rows_and_grid(self):
+        """S-18: three rows of two tiles under a met3/met4 grid is still one device of W, clean in both decks."""
+        from klayout_tools.power import finger
+        f = finger.build("nfet_01v8", W=120, w_finger=5.0, rows=3, tiles=2, grid_w=1.0)
+        self.assertEqual((f.rows, f.tiles, f.nf), (3, 2, 24))
+        self._verify(f, "rows_grid", 120)
+
+    def test_rows_cut_gate_resistance(self):
+        """Fingers 100 um long fed from one end against the same fingers in five rows of 20 um, each with its own
+        gate bar: the gate's R_eq falls about with the square of the rows (1096 to 54 ohm at W 1000)."""
+        from klayout_tools.power.analysis import gate
+        one = gate.finger_delay("nfet_01v8", W=400, w_finger=100.0, pixel=0.1)
+        five = gate.finger_delay("nfet_01v8", W=400, w_finger=20.0, rows=5, pixel=0.1)
+        self.assertAlmostEqual(one["C_gate_pF"], five["C_gate_pF"], delta=0.05 * one["C_gate_pF"])
+        self.assertLess(five["R_eq_ohm"] * 10, one["R_eq_ohm"])
+
+    def test_grid_cuts_metal(self):
+        """The grid takes a long finger's current off its met2 within a few um: the metal resistance of a W 400
+        device with four rows of 20 um falls to under a third."""
+        from klayout_tools.power import finger
+        plain = finger.ron_metal(finger.build("nfet_01v8", W=400, w_finger=20.0, rows=4,
+                                              bus_metals=("met2", "met3")))
+        grid = finger.ron_metal(finger.build("nfet_01v8", W=400, w_finger=20.0, rows=4, grid_w=2.0))
+        self.assertLess(grid["R_metal"] * 3, plain["R_metal"])
+
     def test_body_to_source(self):
         from klayout_tools.power import finger
         from klayout_tools.verify import signoff as verify
@@ -139,6 +164,11 @@ class TestFinger(unittest.TestCase):
         many = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "nfet_01v8", "W": 5000.0, "w_finger": 5.0,
                                                               "tiles": 1})
         self.assertTrue(texts(many) and "per tile" in texts(many)[0], texts(many))
+        rows = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "nfet_01v8", "W": 120.0, "w_finger": 10.0,
+                                                              "rows": 3, "grid_w": 1.0})
+        self.assertEqual(texts(rows), [])
+        wide = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "nfet_01v8", "W": 40.0, "grid_w": 4.0})
+        self.assertTrue(texts(wide) and "grid" in texts(wide)[0], texts(wide))
         bad = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "nfet_g5v0d16v0", "W": 40.0})
         self.assertTrue(texts(bad) and "HW_FET" in texts(bad)[0], texts(bad))
 
@@ -308,7 +338,8 @@ class TestFingerGf180(unittest.TestCase):
         self.assertEqual(texts(good), [])
         self.assertGreater(good.dbbox().width(), 4.0)
         for bad in ({"device": "nfet_03v3", "tiles": 3}, {"device": "nfet_03v3", "L": 0.1},
-                    {"device": "nfet_03v3", "w_finger": 0.7}, {"device": "nfet_05v0", "w_finger": 0.3}):
+                    {"device": "nfet_03v3", "w_finger": 0.7}, {"device": "nfet_05v0", "w_finger": 0.3},
+                    {"device": "nfet_03v3", "rows": 2}, {"device": "nfet_03v3", "grid_w": 1.0}):
             with self.subTest(bad):
                 cell = ly.create_cell("PWR_FINGER", name, dict({"W": 20.0, "w_finger": 5.0}, **bad))
                 self.assertTrue(any(t.startswith("HW_ERROR PWR_FINGER") for t in texts(cell)))
