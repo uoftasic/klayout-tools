@@ -1,0 +1,10 @@
+# Project xschemrc created by xschem-tools/scripts/hook-xschemrc.sh --create.
+# xschem started in this folder reads this file instead of ~/.xschem/xschemrc.
+source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc
+
+# >>> xschem-tools >>>
+# Loads the xschem-tools add-on (klayout-tools docs/contracts/xschem/environment.md).
+# Added by xschem-tools/scripts/hook-xschemrc.sh. Delete the whole block to unhook.
+if {![info exists env(XSCHEM_TOOLS)]} {set env(XSCHEM_TOOLS) /foss/designs/xschem-tools}
+if {[file readable $env(XSCHEM_TOOLS)/xschemrc.snippet]} {source $env(XSCHEM_TOOLS)/xschemrc.snippet}
+# <<< xschem-tools <<<

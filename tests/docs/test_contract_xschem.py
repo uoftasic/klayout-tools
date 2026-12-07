@@ -116,7 +116,7 @@ class Xschemrc(unittest.TestCase):
     def setUp(self):
         self.block = _read("fixtures", "xschemrc", "hook-block.txt")
         self.rc = {name: _read("fixtures", "xschemrc", name, "xschemrc")
-                   for name in ("unhooked", "hooked", "hooked-before-pdk")}
+                   for name in ("unhooked", "hooked", "hooked-before-pdk", "created")}
 
     def test_block_in_the_doc_is_the_fixture(self):
         m = re.search(r"## The hook block.*?```tcl\n(.*?)```", _read("environment.md"), re.S)
@@ -128,6 +128,11 @@ class Xschemrc(unittest.TestCase):
     def test_hooked_is_unhooked_plus_the_block(self):
         self.assertEqual(self.rc["hooked"], self.rc["unhooked"] + "\n" + self.block)
         self.assertNotIn(self.START, self.rc["unhooked"])
+
+    def test_created_is_a_pdk_rc_plus_the_block(self):
+        head, sep, tail = self.rc["created"].partition(self.START)
+        self.assertEqual(sep + tail, self.block)
+        self.assertTrue(head.endswith("source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc\n\n"))
 
     def _order(self, text):
         lines = text.splitlines()
