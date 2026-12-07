@@ -156,8 +156,18 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(notes["names"], {"labels": True, "follow": True, "shown": ["XM1", "XM2"], "off": True})
             self.assertTrue(notes["fit_room"])
             self.assertEqual(notes["metal_mesh"], {"made": True, "kept_away": True, "undone": True, "edit_undone": True,
-                                                   "edited": {"found": True, "prefilled": True, "fewer": True,
+                                                   "edited": {"found": True, "prefilled": True, "more": True,
                                                               "kept_away": True, "stored": True}})
+            self.assertTrue(notes["mesh_reopened"])
+            self.assertTrue(notes["mesh_slit_polygon"])
+            from klayout_tools.verify import signoff
+            mesh_gds = os.path.join(work, "ota_with_mesh.gds")
+            mesh_top = notes["mesh_drc_top"]
+            self.assertEqual(signoff.klayout_drc(mesh_gds, mesh_top, work), {})
+            self.assertEqual(signoff.magic_drc(mesh_gds, mesh_top, work), {})
+            polygon_gds = os.path.join(work, "slit_polygon.gds")
+            self.assertEqual(signoff.klayout_drc(polygon_gds, "SLIT_POLYGON", work), {})
+            self.assertEqual(signoff.magic_drc(polygon_gds, "SLIT_POLYGON", work), {})
             self.assertEqual(notes["via_wall"], {"made": True, "outside": True, "undone": True})
             self.assertEqual(notes["device_setup"], {"detected": True, "file": True, "kinds": True, "redrawn": True})
             self.assertTrue(notes["cc_array_placement"])          # CC_ARRAY by drag, with its defaults

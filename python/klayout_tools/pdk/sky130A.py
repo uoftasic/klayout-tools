@@ -99,6 +99,8 @@ RULES = {
     "met1_s": R(0.14, "m1.2", kind="space", on="met1"),
     "met1_s_wide": R(0.28, "m1.3ab", kind="space", on="met1", wide=3.5, note="metal wider than 3 um"),
     "met1_area": R(0.083, "m1.6", kind="area", on="met1"),
+    "met1_hole_area": R(0.14, "m1.7", note="minimum metal hole area in um2"),
+    "met1_w_max_unslotted": R(4.0, "m1.11", note="maximum width after slotting"),
     # ---- via and met2
     "via": R(0.15, "via.1a", kind="exact", on="via"),
     "via_s": R(0.17, "via.2", kind="space", on="via"),
@@ -108,6 +110,8 @@ RULES = {
     "met2_s": R(0.14, "m2.2", kind="space", on="met2"),
     "met2_s_wide": R(0.28, "m2.3ab", kind="space", on="met2", wide=3.5),
     "met2_area": R(0.0676, "m2.6", kind="area", on="met2"),
+    "met2_hole_area": R(0.14, "m2.7", note="minimum metal hole area in um2"),
+    "met2_w_max_unslotted": R(4.0, "m2.11", note="maximum width after slotting"),
     # ---- via2 and met3
     "via2": R(0.20, "via2.1a", kind="exact", on="via2"),
     "via2_s": R(0.20, "via2.2", kind="space", on="via2"),
@@ -118,6 +122,8 @@ RULES = {
     "met3_s": R(0.30, "m3.2", kind="space", on="met3"),
     "met3_s_wide": R(0.40, "m3.3cd", kind="space", on="met3", wide=3.5),
     "met3_area": R(0.24, "m3.6", kind="area", on="met3"),
+    "met3_hole_area": R(0.2, "m3.7", note="minimum metal hole area in um2"),
+    "met3_w_max_unslotted": R(4.0, "m3.11", note="maximum width after slotting"),
     # ---- via3 and met4
     "via3": R(0.20, "via3.1", kind="exact", on="via3"),
     "via3_s": R(0.20, "via3.2", kind="space", on="via3"),
@@ -127,6 +133,8 @@ RULES = {
     "met4_s": R(0.30, "m4.2", kind="space", on="met4"),
     "met4_s_wide": R(0.40, "m4.5ab", kind="space", on="met4", wide=3.5),
     "met4_area": R(0.24, "m4.4a", kind="area", on="met4"),
+    "met4_hole_area": R(0.2, "m4.7", note="minimum metal hole area in um2"),
+    "met4_w_max_unslotted": R(10.0, "m4.11", note="maximum width after slotting"),
     # ---- via4 and met5
     "via4": R(0.80, "via4.1", kind="exact", on="via4"),
     "via4_s": R(0.80, "via4.2", kind="space", on="via4"),
@@ -159,6 +167,8 @@ RULES = {
     "hvntm_enc": R(0.185, "", "cif", note="HVNTM around MV n diffusion and gates, and its gap to a p-tap: grow 185"),
     "lvtn_s": R(0.38, "lvtn.2", kind="space", on="lvtn"),
     "hvtp_s": R(0.38, "hvtp.2", kind="space", on="hvtp"),
+    "rpm_w": R(1.27, "rpm.1a", note="minimum width of the poly resistor implant"),
+    "urpm_w": R(1.27, "urpm.1a", note="minimum width of the high-value poly resistor implant"),
     "rpm_s": R(0.84, "rpm.2", kind="space", on="rpm"),
     "urpm_s": R(0.84, "urpm.2", kind="space", on="urpm"),
     "capm_s": R(0.84, "capm.2a", kind="space", on="capm"),

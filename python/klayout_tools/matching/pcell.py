@@ -32,7 +32,10 @@ EDITABLE = ("unit", "unit_params", "devices", "style", "rows", "cols", "override
 ROUTE_CHOICES = (("no routing (place only)", "none"),
                  ("met2 row tracks + met3 trunks (MOS units)", "tracks"),
                  ("common bottom plate + met5 top-plate trunks (MIM units)", "mim"),
-                 ("common top plate + per-device bottom plates, for a capacitor DAC (MIM units)", "mim_top"))
+                 ("common top plate + per-device bottom plates, for a capacitor DAC (MIM units)", "mim_top"),
+                 ("poly resistor units in series per device", "res_series"),
+                 ("poly resistor units in parallel per device", "res_parallel"))
+RESISTOR_ROUTES = ("res_series", "res_parallel")
 CENTROID_CHOICES = (("nearest when exact is impossible, with a warning", "near"),
                     ("exact only: refuse otherwise", "exact"))
 SOURCE_CHOICES = (("common source (pin S)", "common"), ("a source per device (pins <dev>_S)", "separate"))
@@ -241,8 +244,25 @@ def _check_placement_inputs(v):
     for gap in ("gap_x", "gap_y"):
         if rules is None and v[gap] <= 0:
             raise PatternError("Give positive gap x and gap y for this unit's PDK.", gap)
-    if v["route"] != "none" and not (rules and "route" in rules):
-        raise PatternError("Automatic routing is available for sky130A MOS and MIM units.", "route")
+    routing = v["route"]
+    if routing in RESISTOR_ROUTES:
+        _check_resistor_inputs(v, lib_name)
+    elif routing == "tracks" and not (rules and "route" in rules):
+        raise PatternError("MOS track routing requires a sky130A unit.", "route")
+    elif routing in ("mim", "mim_top") and not (rules and "mim" in rules):
+        raise PatternError("MIM routing requires a sky130A or gf180mcuD unit.", "route")
+
+
+def _check_resistor_inputs(v, lib_name):
+    if rules_mod.LIBRARY_PDK.get(lib_name) not in ("sky130A", "gf180mcuD"):
+        raise PatternError("Resistor routing requires a sky130A or gf180mcuD unit.", "unit")
+    if v.get("share", "none") != "none":
+        raise PatternError("Resistor routing needs separate units.", "share")
+    if v.get("array_ring", "none") != "none":
+        raise PatternError("Resistor routing connects the unit guards to B. Set the array guard ring to none.",
+                           "array_ring")
+    if v.get("trunks", "left") != "left":
+        raise PatternError("Resistor routing uses trunks left of the array.", "trunks")
 
 
 class CCArrayPCell(db.PCellDeclarationHelper):
@@ -402,7 +422,18 @@ def draw(layout, cell, v):
     pitch_x = _shared_pitch(layout, unit, v, rules) if v.get("share", "none") == "source" else None
     if v.get("route", "none") in ("mim", "mim_top"):
         pitch_x = _mim_pitch(layout, unit, v, p, rules)
-    info = place(layout, cell, unit, p.grid, v["gap_x"], v["gap_y"], v["dummies"], rules, labels=v["labels"],
+    gap_x, gap_y = v["gap_x"], v["gap_y"]
+    resistor = v.get("route") in RESISTOR_ROUTES
+    if resistor:
+        from . import res_router
+        from .placer import auto_gaps, ring_cells
+        _check_resistor_inputs(v, lib_name)
+        _, columns, _, _ = ring_cells(len(p.grid), len(p.grid[0]), v["dummies"])
+        pdk = rules_mod.LIBRARY_PDK[lib_name]
+        auto_x, auto_y = auto_gaps(layout, unit, rules)
+        gap_x, route_y = res_router.minimum_gaps(layout, unit, pdk, columns, max(gap_x, auto_x))
+        gap_y = max(gap_y, auto_y, route_y)
+    info = place(layout, cell, unit, p.grid, gap_x, gap_y, v["dummies"], rules, labels=v["labels"],
                  pitch_x=pitch_x)
     rinfo = None
     trunks = v.get("trunks", "left")
@@ -416,7 +447,10 @@ def draw(layout, cell, v):
                                "array_ring")
         ring, left_of = _array_ring(layout, cell, v["array_ring"], split_unit(v["unit"])[1], lib_name,
                                     extent=True)
-    if routed and v["route"] in ("mim", "mim_top"):
+    if resistor:
+        rinfo = res_router.route(layout, cell, unit, info["units"], pdk, v["route"] == "res_series",
+                                 v.get("dummy_tie", "S"))
+    elif routed and v["route"] in ("mim", "mim_top"):
         from . import cap_router
         rinfo = cap_router.route(layout, cell, unit, info["units"], rules, v.get("dummy_tie", "S"),
                                  "top" if v["route"] == "mim_top" else "bottom")

@@ -39,8 +39,6 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   PCell from a drawn polygon.
 - [ ] **Generators > Via wall around selection...**: an opening (Q) where a route crosses; DRC clean, LVS sees
   the wall as the net. (Drawing it works.)
-- [ ] **Generators > Metal mesh over selection...** over part of a placed design: no DRC errors against the
-  devices' metal; undo removes it. (Placing it works.)
 - [ ] **PWR_FINGER on gf180mcuD** (PWR-7): in a gf180mcuD layout, place `gf180mcu_tools` > `PWR_FINGER` from the
   library browser; the Instance browser offers the 3.3 V devices (the 5 V ones appear with their L minimum), buses
   `metal2` or `metal2,metal3`, and refuses an L under the device's minimum with a message. Change W or the body
@@ -64,8 +62,6 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   to finger and to waffle and back; the width warning for the 2000 µm high side as a waffle.
 - [ ] **Schematic > Show connectivity** off with Live connectivity on: edits stay free of flight lines, the
   status bar still reports; on again shows them.
-- [ ] **Generators > Metal mesh...** with a mesh selected: the form comes filled in; change the pitch, OK; one
-  undo restores it. Save and reopen the GDS, then edit again.
 - [ ] **Schematic > Show device names**: each device's name on it, readable at any zoom you would work at;
   follows a moved device; off removes it.
 - [ ] **Follow xschem selection** (SCH-1): select a device or net in xschem, see it in KLayout.

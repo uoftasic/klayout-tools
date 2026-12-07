@@ -75,16 +75,22 @@ Checked by `tests/gen/test_via_stack.py`: li–met1, met1–met2, li–met5, a
 
 ## METAL_MESH
 
-A mesh of metal strips over an outline, tied to one net: a supply grid over a block, a ground plane, the straps
-of a decoupling fill. Strips on one metal run one way, on the next metal the other way, and a via array joins
-them at every crossing.
+Use **Metal mesh over selection** on a metal polygon to cut only where the metal-width rule calls for
+slotting. The default `met1 plane` tries narrow, widely spaced slits first and verifies the width of the
+remaining metal. A polygon within the layer's width limit stays solid. The tool keeps a rim around the
+outline and preserves metal around vias and net labels. Choose **Automatic slotting** for a plane in
+the PCell. Use `met1 plane 0.4 1.2` or **Slotted plane with fixed pitch** to set the web and pitch directly.
+
+A non-metal outline can define a new plane or a via-connected strip grid. The report includes density over
+the outline. Whether the layer meets foundry density limits depends on the surrounding layout and is checked
+in the tapeout density windows.
 
 | Parameter | Meaning |
 |---|---|
 | Outline | any box or Manhattan polygon (or convert a drawn shape: Edit > Selection > Convert To PCell) |
-| First metal, its strips | the lower layer, horizontal or vertical |
-| Strip width, pitch | per layer, um; the gap (pitch − width) must meet the metal's spacing (its wide spacing for strips past the PDK's wide threshold) |
-| Second metal | strips the other way; "none" for one layer. Not a neighbour of the first: pads on the metals in between carry the vias up |
+| First metal pattern | automatic slotting, a fixed-pitch slotted plane, horizontal or vertical strips |
+| Width, pitch | for a fixed-pitch plane, web width and pitch across the slits in µm. For strips, the gap (pitch − width) must meet the metal's spacing (its wide spacing for strips past the PDK's wide threshold) |
+| Second metal | used for strip patterns only, with strips the other way; "none" for one layer. Not a neighbour of the first: pads on the metals in between carry the vias up |
 | Offset | the first strip's distance from the outline's lower left corner |
 | Slot strips wider than | 0 = no slots; otherwise a wider strip is drawn as parallel strips no wider than this, the wide spacing apart, so the mesh has no wide metal |
 | Net | its label, on every layer of the mesh (LVS sees the mesh as that net's wire) |
@@ -97,19 +103,19 @@ them at every crossing.
 - **Density.** The result line gives each layer's density over the outline and says when it is above the
   PDK's maximum (sky130A 60 %, met5 76 %), which fill cannot lower.
 
-**Over existing layout:** **klayout-tools > More tools > Generators > Metal mesh over selection (or edit
-selected mesh)...** takes the selected box or polygon of the current cell as the outline (and removes it). One
-form asks for the net, the layers (`met1 h 1 4, met2 v 1 4`), the offset, the slot width and whether to keep
-away from the metal already there; the mesh is drawn as a cell of its own (`MESH_<net>`), keeping each metal's
-spacing from what the cell already has on that metal; one undo step. The cell keeps what it was drawn with
-(saved in the GDS), so **select the mesh and run the same command** to change any of it: the form comes filled
-in, and OK draws the mesh again over the same outline (one undo step). In a script:
-`gen.metal_mesh.mesh(outline, layers, keepouts=metal_mesh.existing(layout, cell, outline, layers))`, or
+In **klayout-tools > More tools > Generators > Metal mesh over selection (or edit selected mesh)**, select a
+box or polygon in the current cell. A metal selection supplies the layer and keeps edge connections by default.
+For a non-metal outline, the tool defaults to met1 and keeps clear of existing metal. Use
+`met1 h 1 4, met2 v 1 4` for a via-connected strip grid. The tool replaces the selected shape with a
+`MESH_<net>` cell in one undo step. Select the cell and run the same command to edit the cut pattern. The
+settings and original outline, including any holes, are stored in the GDS.
+
+Scripts can call `gen.metal_mesh.mesh(outline, layers, keepouts=...)` or
 `workbench.generators.edit_mesh(view, instance, layers=...)`.
 
-Checked by `tests/gen/test_metal_mesh.py`: an L-shaped met1–met2 mesh, met3–met4 with slots and li–met2 on
-sky130A, met1–met2 and met2–met4 (pads on met3) on gf180mcuD, all clean in the PDK's KLayout deck and Magic
-DRC and one net when extracted; keep-outs, floating pieces and refusals.
+`tests/gen/test_metal_mesh.py` checks single-layer planes and multilayer strip grids with the PDK's
+KLayout deck, Magic DRC, and net extraction. The GF180 standalone plane test excludes the chip-level
+dummy active fill rule DCF.1a.
 
 ## VIA_WALL
 

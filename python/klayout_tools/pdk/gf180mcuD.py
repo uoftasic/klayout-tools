@@ -60,6 +60,7 @@ RULES = {
     "metal1_s": R(0.23, "M1.2a", "drm", kind="space", on="metal1"),
     "metal1_s_wide": R(0.30, "M1.2b", "drm", kind="space", on="metal1", wide=10.5, note="metal wider than 10 um"),
     "metal1_area": R(0.1444, "M1.3", "drm", kind="area", on="metal1"),
+    "metal1_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via1": R(0.26, "V1.1", "drm", kind="exact", on="via1"),
     "via1_s": R(0.26, "V1.2a", "drm", kind="space", on="via1"),
     "via1_s_array": R(0.36, "V1.2b", "drm", kind="space", on="via1", wide=4,
@@ -72,6 +73,7 @@ RULES = {
     "metal2_s": R(0.28, "M2.2a", "drm", kind="space", on="metal2"),
     "metal2_s_wide": R(0.30, "M2.2b", "drm", kind="space", on="metal2", wide=10.5),
     "metal2_area": R(0.1444, "M2.3", "drm", kind="area", on="metal2"),
+    "metal2_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via2": R(0.26, "V2.1", "drm", kind="exact", on="via2"),
     "via2_s": R(0.26, "V2.2a", "drm", kind="space", on="via2"),
     "via2_s_array": R(0.36, "V2.2b", "drm", kind="space", on="via2", wide=4,
@@ -81,6 +83,7 @@ RULES = {
     "metal3_s": R(0.28, "M3.2a", "drm", kind="space", on="metal3"),
     "metal3_s_wide": R(0.30, "M3.2b", "drm", kind="space", on="metal3", wide=10.5),
     "metal3_area": R(0.1444, "M3.3", "drm", kind="area", on="metal3"),
+    "metal3_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via3": R(0.26, "V3.1", "drm", kind="exact", on="via3"),
     "via3_s": R(0.26, "V3.2a", "drm", kind="space", on="via3"),
     "via3_s_array": R(0.36, "V3.2b", "drm", kind="space", on="via3", wide=4,
@@ -89,12 +92,14 @@ RULES = {
     "metal4_w": R(0.28, "M4.1", "drm", kind="width", on="metal4"),
     "metal4_s": R(0.28, "M4.2a", "drm", kind="space", on="metal4"),
     "metal4_area": R(0.1444, "M4.3", "drm", kind="area", on="metal4"),
+    "metal4_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via4": R(0.26, "V4.1", "drm"),
     "via4_s": R(0.26, "V4.2a", "drm"),
     "via4_enc": R(0.06, "V4.4a", "drm"),
     "metal5_w": R(0.44, "MT.1", "drm", note="top metal 9K and 11K; 0.36 at 6K"),
     "metal5_s": R(0.46, "MT.2a", "drm", note="top metal 9K and 11K; 0.38 at 6K"),
     "metal5_area": R(0.5625, "MT.4", "drm"),
+    "metal5_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     # MIM option B (FuseTop between metal4 and metal5; Magic's cap_mim_2p0fF)
     "fusetop_via3_s": R(0.66, "MIMTM.3", "mg", note="via3 in a bottom plate to the MIM cap: Magic counts only "
                         "plain metal4, not a via3 contact, as the plate's 0.6 um enclosure of FuseTop; 0.6 plus a "
