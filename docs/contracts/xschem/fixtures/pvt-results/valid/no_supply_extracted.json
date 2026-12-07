@@ -1,0 +1,63 @@
+{
+  "version": "0.8.0",
+  "testbench": "/foss/designs/proj/simulations/tb_inv.spice",
+  "config": {
+    "path": "/foss/designs/proj/tb_inv.sim.json",
+    "sha256": "9da9e7bb00000000000000000000000000000000000000000000000000000000"
+  },
+  "pdk": "ihp-sg13g2",
+  "supply": null,
+  "axes": {
+    "corner": [
+      "tt",
+      "ss"
+    ],
+    "supply": [
+      null
+    ],
+    "temperature": [
+      27,
+      125
+    ]
+  },
+  "views": {
+    "x1": "rc"
+  },
+  "date": "2026-12-07T18:00:00Z",
+  "conditions": [
+    {
+      "tag": "ss_t125",
+      "corner": "ss",
+      "supply": null,
+      "temperature": 125,
+      "status": "ok",
+      "resumed": false,
+      "seconds": 2.41,
+      "error": null,
+      "results": {
+        "tpd_hl": 3.21e-11,
+        "tpd_lh": 4.02e-11
+      },
+      "deck": "tb_inv.ss_t125.spice",
+      "raw": "tb_inv.ss_t125.raw",
+      "record": "tb_inv.ss_t125.spice.run.json"
+    },
+    {
+      "tag": "tt_t27",
+      "corner": "tt",
+      "supply": null,
+      "temperature": 27,
+      "status": "ok",
+      "resumed": false,
+      "seconds": 2.41,
+      "error": null,
+      "results": {
+        "tpd_hl": 3.21e-11,
+        "tpd_lh": 4.02e-11
+      },
+      "deck": "tb_inv.tt_t27.spice",
+      "raw": "tb_inv.tt_t27.raw",
+      "record": "tb_inv.tt_t27.spice.run.json"
+    }
+  ]
+}

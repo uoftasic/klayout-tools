@@ -4,8 +4,9 @@
   one line;
 * VERSION is the newest changelog entry, and the fixture configs carry a version of the same major;
 * the testbench fixture's SIMCMD and SIMMODELS markers carry its config's SHA-256;
-* the schema's views, corners and PDKs, and sim-config.md's model-line table, match sim.config, sim.pvt and the
-  PDKs' PVT tables.
+* the schemas' views, corners and PDKs, sim-config.md's model-line table and pvt-results.md's PVT tables match
+  sim.config, sim.pvt and the PDKs' PVT tables;
+* the PVT results fixtures pass or fail pvt-results.schema.json and carry VERSION.
 
 Plain Python and jsonschema; no KLayout, xschem or PDK files.
 
@@ -76,6 +77,9 @@ class Fixtures(unittest.TestCase):
     def test_sim_configs(self):
         self._check("sim-config.schema.json", "sim-config", one_line=False)
 
+    def test_pvt_results(self):
+        self._check("pvt-results.schema.json", "pvt-results", one_line=False)
+
     def test_testbench_config_is_valid(self):
         v = jsonschema.Draft202012Validator(_json("sim-config.schema.json"))
         self.assertEqual([e.message for e in v.iter_errors(_json("fixtures", "sch", "tb_inv.sim.json"))], [])
@@ -94,6 +98,12 @@ class Version(unittest.TestCase):
                 [os.path.join(FIX, "sch", "tb_inv.sim.json")]:
             with open(path) as f:
                 self.assertEqual(json.load(f)["version"].split(".")[0], major, path)
+
+    def test_pvt_results_fixtures_have_it(self):
+        version = _read("VERSION").strip()
+        for path in glob.glob(os.path.join(FIX, "pvt-results", "valid", "*.json")):
+            with open(path) as f:
+                self.assertEqual(json.load(f)["version"], version, path)
 
 
 class Testbench(unittest.TestCase):
@@ -165,6 +175,24 @@ class MatchesKlayoutTools(unittest.TestCase):
         models = self.schema["properties"]["models"]["properties"]
         self.assertEqual(tuple(models["corner"]["enum"]), pvt.CORNERS)
         self.assertEqual(tuple(models["pdk"]["enum"]), tuple(pvt.MODELS))
+
+    def test_pvt_tables(self):
+        """pvt-results.md's PVT tables are the ones sim.pvt uses, for every PDK with model lines."""
+        text = " ".join(_read("pvt-results.md").split())
+        m = re.search(r"PVT tables \(supply low, nominal, high; temperatures\): (.*?); all (.*?) °C", text)
+        self.assertIsNotNone(m)
+        doc = dict((p, tuple(float(x) for x in v.split(", "))) for p, v in
+                   re.findall(r"([\w-]+) ([\d.]+, [\d.]+, [\d.]+) V", m.group(1)))
+        self.assertEqual(set(doc), set(pvt.MODELS))
+        temps = tuple(float(t.replace("\u2212", "-")) for t in m.group(2).split(", "))
+        for name in pvt.MODELS:
+            self.assertEqual(doc[name], tuple(pvt.table(name)["supply"]), name)
+            self.assertEqual(temps, tuple(pvt.table(name)["temps"]), name)
+
+    def test_pvt_results_corners_and_pdks(self):
+        schema = _json("pvt-results.schema.json")
+        self.assertEqual(tuple(schema["$defs"]["corner"]["enum"]), pvt.CORNERS)
+        self.assertEqual(tuple(schema["properties"]["pdk"]["enum"]), tuple(pvt.MODELS))
 
     def test_model_line_table(self):
         """sim-config.md's table of model lines is sim.pvt.MODELS, row for row, in the order they are written."""

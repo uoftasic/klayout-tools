@@ -81,6 +81,9 @@ meas tran tpd_hl trig v(in) val=0.9 rise=1 targ v(out) val=0.9 fall=1
   schematic netlist is simulated, the assembled deck's folder (`<netlist>.kt/`) for extracted views. TODO(verify):
   the working folder of xschem's default ngspice command.
 * The raw file uses ngspice's default format (binary).
+* In a PVT batch ([pvt-results.md](pvt-results.md)) each condition's deck writes `<stem>.<tag>.raw`
+  (`tb_inv.ss_v1620_t125.raw`): klayout-tools rewrites the `write` lines in the batch's decks, so conditions
+  run side by side in one folder keep their own waveforms. The SIMCMD block in the schematic is unchanged.
 * Checked with the fixture (ngspice in IIC-OSIC-TOOLS, xschem 3.4.8RC): the netlist carries both blocks, the
   raw file holds the plots "Operating Point" and "Transient Analysis", and the `meas` result is printed.
 * klayout-tools reads measurements from ngspice's output (`meas` lines), not from the raw file. The raw file
@@ -190,5 +193,6 @@ pre_osdi $::env(PDK_ROOT)/ihp-sg13g2/libs.tech/ngspice/osdi/psp103.osdi
 
 Corner sweeps (SIM-7's PVT grid, CACE) rewrite the sections of the `.lib` lines and `.temp` in the netlist. A
 testbench that keeps its model lines only in SIMMODELS works with them. SIM-7's grid also needs the PDK's supply
-and temperatures, from klayout-tools' rule table, which ihp-sg13g2 doesn't have yet: it has model lines here but
-no grid.
+and temperatures (low, nominal, high; [pvt-results.md](pvt-results.md) lists them): klayout-tools' rule table
+gives them for sky130A and gf180mcuD, and `sim/pvt.py` for ihp-sg13g2 (1.08, 1.2, 1.32 V; −40, 27, 125 °C),
+which has no rule table yet.

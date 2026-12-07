@@ -17,6 +17,10 @@ on an existing testbench: the model library line, the named supply source and ``
         ...                                                    # write it as tb_ota5t.<c.tag>.spice and run it
 
 CACE keeps the corners for datasheets (SIM-2); this grid is for SIM-4's layout-in-the-loop sweeps.
+
+``python3 -m klayout_tools.sim.pvt <netlist> --config <tb>.sim.json`` (SIM-9) runs the grid on a testbench with its
+config's views, one raw file per condition (``rename_raw``), and writes ``results.json`` for xschem-tools (the
+xschem contract, pvt-results.md). ``run_batch`` does the same from Python.
 """
 
 import itertools
@@ -93,9 +97,21 @@ def _pdk_root():
     return os.environ.get("PDK_ROOT", "/foss/pdks")
 
 
+# Supply and temperatures of a PDK that has model lines but no rule table yet (PDK-1). ihp-sg13g2: the 1.2 V core
+# supply at -10 / 0 / +10 %, the supplies and extremes its standard cells are characterized at
+# (sg13g2_stdcell_{slow_1p08V_125C,typ_1p20V_25C,fast_1p32V_m40C}.lib); 27 C nominal as on the other PDKs.
+PVT_WITHOUT_RULE_TABLE = {
+    "ihp-sg13g2": {"supply": (1.08, 1.2, 1.32), "temps": (-40.0, 27.0, 125.0)},
+}
+
+
 def table(pdk):
+    """``pdk``'s PVT table: the rule table's ``PVT``, else ``PVT_WITHOUT_RULE_TABLE``'s."""
     from klayout_tools import pdk as pdks
-    pvt = pdks.get(pdk).pvt
+    try:
+        pvt = pdks.get(pdk).pvt
+    except KeyError:
+        pvt = PVT_WITHOUT_RULE_TABLE.get(pdk)
     if not pvt:
         raise ValueError("no PVT table for %s" % pdk)
     return pvt
@@ -110,14 +126,17 @@ def nominal(pdk):
 @dataclass(frozen=True)
 class Condition:
     corner: str
-    vdd: float           # V
+    vdd: float           # V; None: the supply is left as the testbench has it
     temp: float          # C
 
     @property
     def tag(self):
-        """``ss_v1620_t-40``: the supply in mV, the temperature in whole degrees (tenths when not whole)."""
+        """``ss_v1620_t-40``: the supply in mV, the temperature in whole degrees (tenths when not whole);
+        ``ss_t-40`` without a supply."""
         t = self.temp
         temp = "%d" % round(t) if abs(t - round(t)) < 1e-9 else ("%.1f" % t).replace(".", "p")
+        if self.vdd is None:
+            return "%s_t%s" % (self.corner, temp)
         return "%s_v%d_t%s" % (self.corner, round(self.vdd * 1000), temp)
 
     def section(self, pdk):
@@ -144,7 +163,8 @@ class Condition:
 
     def spice(self, pdk, root=None):
         """Model lines, ``.temp`` and ``.param vdd`` for a testbench written from scratch."""
-        return self.model_lines(pdk, root) + [".temp %s" % _num(self.temp), ".param vdd=%s" % _num(self.vdd)]
+        lines = self.model_lines(pdk, root) + [".temp %s" % _num(self.temp)]
+        return lines + ([] if self.vdd is None else [".param vdd=%s" % _num(self.vdd)])
 
 
 def _num(x):
@@ -165,6 +185,7 @@ def _extremeness(c, nom, pvt):
 
 def grid(pdk, corners=CORNERS, supplies=None, temps=None, order="extremes"):
     """Every (corner, supply, temperature) for ``pdk``; supplies and temperatures default to its table.
+    ``supplies=(None,)`` leaves the supply out: one supply, conditions tagged ``ss_t125``.
 
     ``order="extremes"`` puts the classic worst cases first, then by the number of axes off nominal, the
     nominal last (stable within a rank); ``order="grid"`` keeps corner-major order."""
@@ -173,13 +194,15 @@ def grid(pdk, corners=CORNERS, supplies=None, temps=None, order="extremes"):
     temps = tuple(pvt["temps"] if temps is None else temps)
     for c in corners:
         Condition(c, 0, 0).sections(pdk)             # an unknown corner fails here, not in ngspice
-    conds = [Condition(c, float(v), float(t)) for c, v, t in itertools.product(corners, supplies, temps)]
+    conds = [Condition(c, None if v is None else float(v), float(t))
+             for c, v, t in itertools.product(corners, supplies, temps)]
     if order == "grid":
         return conds
     if order != "extremes":
         raise ValueError("order: 'extremes' or 'grid', not %r" % order)
     nom = nominal(pdk)
-    span = {"supply": (min(supplies), 0, max(supplies)), "temps": temps}
+    given = [v for v in supplies if v is not None]
+    span = {"supply": (min(given), 0, max(given)) if given else (None, 0, None), "temps": temps}
     return sorted(conds, key=lambda c: tuple(-k for k in _extremeness(c, nom, span)))
 
 
@@ -200,6 +223,8 @@ def apply(text, cond, pdk, supply=None):
     section for its device family (lines the testbench doesn't have are not added), ``.temp`` is set (added before
     ``.control``/``.end`` when missing), and when ``supply`` names a voltage source its DC value becomes
     ``cond.vdd``. Raises when no model library line or the source is missing."""
+    if supply and cond.vdd is None:
+        raise ValueError("supply %s named, but the condition has no supply value" % supply)
     sections = cond.sections(pdk)
     out, found_lib, found_src, has_temp = [], False, supply is None, False
     for line in text.splitlines():
@@ -241,3 +266,230 @@ def _set_dc(line, value):
     else:
         rest = ["DC", _num(value)] + rest
     return " ".join(words[:3] + rest)
+
+
+_WRITE = re.compile(r"^(\s*write\s+)(\"[^\"]+\"|'[^']+'|\S+)(.*)$", re.I)
+
+
+def rename_raw(text, tag):
+    """``text`` with each ``write <name>.raw`` of its control blocks writing ``<name>.<tag>.raw`` instead, so the
+    decks of one batch run side by side in one folder keep their own waveforms (the xschem contract,
+    pvt-results.md)."""
+    out, inside = [], False
+    for line in text.splitlines():
+        head = line.split()[0].lower() if line.split() else ""
+        if head == ".control":
+            inside = True
+        elif head == ".endc":
+            inside = False
+        elif inside:
+            m = _WRITE.match(line)
+            if m:
+                q = m.group(2)[0] if m.group(2)[0] in "\"'" else ""
+                name = m.group(2).strip("\"'")
+                root, ext = os.path.splitext(name)
+                line = "%s%s%s.%s%s%s%s" % (m.group(1), q, root, tag, ext, q, m.group(3))
+        out.append(line)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+def raw_files(text):
+    """The raw files the control blocks of ``text`` write, as named there, in order and without repeats."""
+    out, inside = [], False
+    for line in text.splitlines():
+        head = line.split()[0].lower() if line.split() else ""
+        if head in (".control", ".endc"):
+            inside = head == ".control"
+        elif inside:
+            m = _WRITE.match(line)
+            if m and m.group(2).strip("\"'") not in out:
+                out.append(m.group(2).strip("\"'"))
+    return out
+
+
+
+# -- a batch from the command line (the xschem contract, pvt-results.md) ------------------------------------------
+RESULTS = "results.json"
+_NAME = re.compile(r"^[a-z_][a-z0-9_.]*$")
+
+
+class BatchError(ValueError):
+    """Nothing ran: bad arguments or config."""
+
+
+def _config_pdk(cfg, path):
+    pdk = (getattr(cfg, "contract", {}).get("models") or {}).get("pdk")
+    if not pdk:
+        raise BatchError("%s: no models.pdk, so the PDK of the grid is unknown" % path)
+    return pdk
+
+
+def _unique(values):
+    out = []
+    for v in values:
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def write_decks(testbench, config_path, work, corners=None, supply=None, supplies=None, temps=None,
+                extract=False):
+    """Assemble ``testbench`` with the config at ``config_path`` (its view bindings, SIM-8) in ``work``, and write
+    one deck per condition there, ``<stem>.<tag>.spice``, with its own raw files: (header, [(Condition, deck)])
+    where the header is the start of ``results.json``."""
+    from . import config as configs
+    from .record import views as deck_views
+    from klayout_tools.schematic.listener import CONTRACT_VERSION
+    from klayout_tools.verify import receipt as rc
+    testbench, config_path, work = (os.path.abspath(p) for p in (testbench, config_path, work))
+    if not os.path.isfile(testbench):
+        raise BatchError("no testbench netlist %s" % testbench)
+    cfg = configs.Config.load(config_path)
+    pdk = _config_pdk(cfg, config_path)
+    if supplies is not None and not supply:
+        raise BatchError("--supplies needs --supply, the source they set")
+    pvt = table(pdk)
+    corners = _unique(corners or CORNERS)
+    temps = _unique(float(t) for t in (pvt["temps"] if temps is None else temps))
+    if supply:
+        supplies = _unique(float(v) for v in (pvt["supply"] if supplies is None else supplies))
+    else:
+        supplies = [None]
+    conds = grid(pdk, corners, supplies, temps)
+    base, _ = configs.assemble(testbench, cfg, work, label="pvt", extract=extract)
+    with open(base) as f:
+        text = f.read()
+    stem = os.path.splitext(os.path.basename(testbench))[0]
+    decks = []
+    for c in conds:
+        deck = os.path.join(work, "%s.%s.spice" % (stem, c.tag))
+        new = _one_thread(rename_raw(apply(text, c, pdk, supply=supply), c.tag))
+        old = None
+        if os.path.isfile(deck):
+            with open(deck) as f:
+                old = f.read()
+        if new != old:                      # an unchanged deck keeps its hash, so its run record resumes
+            with open(deck, "w") as f:
+                f.write(new)
+        decks.append((c, deck))
+    header = {
+        "version": CONTRACT_VERSION,
+        "testbench": testbench,
+        "config": {"path": config_path, "sha256": rc.sha256(config_path)},
+        "pdk": pdk,
+        "supply": supply or None,
+        "axes": {"corner": corners, "supply": supplies, "temperature": temps},
+        "views": {k: v for k, v in deck_views(base).items() if v != "schematic"},
+    }
+    return header, decks
+
+
+def _one_thread(text):
+    """``text`` with ``set num_threads=1`` at the start of its first control block, as ``sim.runner`` runs it
+    (``sim.config.simulate`` adds the line when it is missing, which would change the deck's hash)."""
+    if "\nset num_threads=" in text:
+        return text
+    return re.sub(r"(?im)^\.control[ \t]*$", ".control\nset num_threads=1", text, count=1)
+
+
+def condition_entry(cond, deck, outcome, folder):
+    """``results.json``'s entry for one condition, from its ``sim.runner.Outcome`` and run record; paths relative
+    to ``folder``."""
+    from . import record
+    r = record.read(deck) or {}
+    with open(deck) as f:
+        raws = [os.path.join(os.path.dirname(deck), n) for n in raw_files(f.read())]
+    raw = next((p for p in raws if os.path.isfile(p)), None)
+    error = outcome.error
+    if error is not None and not str(error).strip():
+        error = "ngspice failed"
+    return {
+        "tag": cond.tag,
+        "corner": cond.corner,
+        "supply": cond.vdd,
+        "temperature": cond.temp,
+        "status": "ok" if outcome.ok else "failed",
+        "resumed": bool(outcome.resumed),
+        "seconds": r.get("seconds"),
+        "error": None if outcome.ok else str(error),
+        "results": {k.lower(): float(v) for k, v in (outcome.results or {}).items()
+                    if _NAME.match(k.lower()) and isinstance(v, (int, float))} if outcome.ok else {},
+        "deck": os.path.relpath(deck, folder),
+        "raw": os.path.relpath(raw, folder) if raw else None,
+        "record": os.path.relpath(record.path_of(deck), folder),
+    }
+
+
+def run_batch(testbench, config_path, work=None, corners=None, supply=None, supplies=None, temps=None,
+              parallel=None, resume=True, extract=False):
+    """Run the PVT grid on ``testbench`` and write ``results.json`` in ``work`` (default ``<netlist>.kt/pvt``):
+    its path and contents. Raises BatchError or ``sim.config.ConfigError`` (bad arguments or config), or
+    ``sim.runner.SmokeFailed``, when nothing ran."""
+    import datetime
+    from . import runner
+    from klayout_tools.verify import receipt as rc
+    work = os.path.abspath(work or os.path.join(os.path.abspath(testbench) + ".kt", "pvt"))
+    os.makedirs(work, exist_ok=True)
+    header, decks = write_decks(testbench, config_path, work, corners, supply, supplies, temps, extract)
+    outcomes = runner.run_many([d for _, d in decks], parallel=parallel, resume=resume, require_results=False)
+    doc = dict(header)
+    doc["date"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    doc["conditions"] = [condition_entry(c, d, o, work) for (c, d), o in zip(decks, outcomes)]
+    path = os.path.join(work, RESULTS)
+    rc.write(path, doc)
+    return path, doc
+
+
+def _floats(text):
+    try:
+        return [float(x) for x in text.split(",") if x.strip()]
+    except ValueError:
+        raise BatchError("not a list of numbers: %r" % text)
+
+
+def main(argv=None):
+    """``python3 -m klayout_tools.sim.pvt``: exit 0 when every condition ran, 1 when one failed (results.json is
+    written either way), 2 when nothing ran."""
+    import argparse
+    import sys
+    from . import config as configs
+    from . import runner
+    ap = argparse.ArgumentParser(prog="python3 -m klayout_tools.sim.pvt",
+                                 description="Run a PVT grid (corner x supply x temperature) on a testbench "
+                                             "netlist and write results.json (the xschem contract, "
+                                             "pvt-results.md).")
+    ap.add_argument("testbench", help="xschem's netlist of the testbench")
+    ap.add_argument("--config", required=True, help="the testbench's <tb>.sim.json")
+    ap.add_argument("--corners", help="corners, comma separated (default: all five)")
+    ap.add_argument("--supply", help="the voltage source whose DC value is the supply (default: left as it is)")
+    ap.add_argument("--supplies", help="supply values in V, comma separated (default: the PDK's table)")
+    ap.add_argument("--temps", help="temperatures in C, comma separated (default: the PDK's table)")
+    ap.add_argument("--parallel", type=int, help="ngspice runs side by side (default: a quarter of the cores)")
+    ap.add_argument("--work", help="folder for the decks and results.json (default: <netlist>.kt/pvt)")
+    ap.add_argument("--no-resume", action="store_true", help="run every condition again")
+    ap.add_argument("--extract", action="store_true", help="extract missing or stale views with kpex")
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit as e:
+        return 2 if e.code else 0
+    try:
+        path, doc = run_batch(
+            a.testbench, a.config, a.work,
+            corners=a.corners.split(",") if a.corners else None, supply=a.supply,
+            supplies=_floats(a.supplies) if a.supplies else None, temps=_floats(a.temps) if a.temps else None,
+            parallel=a.parallel, resume=not a.no_resume, extract=a.extract)
+    except (BatchError, configs.ConfigError, runner.SmokeFailed, ValueError, OSError) as e:
+        print("error: %s" % e, file=sys.stderr)
+        return 2
+    failed = [c for c in doc["conditions"] if c["status"] != "ok"]
+    for c in doc["conditions"]:
+        print("%-16s %s%s" % (c["tag"], c["status"], " (resumed)" if c["resumed"] else ""))
+    if failed:
+        print("%d of %d conditions failed" % (len(failed), len(doc["conditions"])), file=sys.stderr)
+    print(path)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())
