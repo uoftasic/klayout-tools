@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/uoftasic/klayout-tools/docs/contracts/xschem/sim-config.schema.json",
+  "title": "Simulation config <testbench>.sim.json (contract 0.x)",
+  "description": "klayout-tools' SIM-1 view config (default, cells, instances, layouts, substrate, views) plus the keys this contract adds (version, models, analyses, output, control). Paths are relative to this file. See sim-config.md.",
+  "type": "object",
+  "required": ["version", "models", "analyses"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "description": "The contract version the writer implements.",
+      "type": "string",
+      "pattern": "^0\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+
+    "default": {"$ref": "#/$defs/view", "default": "schematic"},
+    "cells": {
+      "description": "Subcircuit name -> view. The netlist source toggle: a DUT cell bound to 'schematic' or to an extracted view.",
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/view"}
+    },
+    "instances": {
+      "description": "Instance path in SPICE form ('X1.XOTA', separator '.') -> view; beats the cell's binding.",
+      "type": "object",
+      "propertyNames": {"pattern": "^[^.\\s]+(\\.[^.\\s]+)*$"},
+      "additionalProperties": {"$ref": "#/$defs/view"}
+    },
+    "layouts": {
+      "description": "Cell -> layout file the extracted views come from.",
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/path"}
+    },
+    "substrate": {
+      "description": "Cell -> the net kpex's substrate port connects to (default '0').",
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "views": {
+      "description": "Cell -> {extracted view -> netlist file}: an extracted netlist from elsewhere. Default: <layout>.kt/pex/<cell>_<MODE>.spice.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {"enum": ["devices", "rc", "c", "cc"]},
+        "additionalProperties": {"$ref": "#/$defs/path"}
+      }
+    },
+
+    "models": {
+      "type": "object",
+      "required": ["pdk", "corner"],
+      "additionalProperties": false,
+      "properties": {
+        "pdk": {"enum": ["sky130A", "gf180mcuD"]},
+        "corner": {"enum": ["tt", "ss", "ff", "sf", "fs"]},
+        "temperature": {"type": "number", "minimum": -273.15, "default": 27},
+        "includes": {
+          "description": "Extra .include files after the PDK's model lines.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/path"}
+        }
+      }
+    },
+    "analyses": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {"$ref": "#/$defs/op"},
+          {"$ref": "#/$defs/tran"},
+          {"$ref": "#/$defs/ac"},
+          {"$ref": "#/$defs/dc"},
+          {"$ref": "#/$defs/noise"}
+        ]
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "raw": {
+          "description": "Bare file name of the raw file ngspice writes in its working folder. Default: <testbench stem>.raw.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.+-]+\\.raw$"
+        }
+      }
+    },
+    "control": {
+      "description": "Extra lines for the .control block, after the analyses (meas, print, let). One line each.",
+      "type": "array",
+      "items": {"type": "string", "pattern": "^(?![ \\t]*\\.(control|endc|end)\\b)[^\\n\\r]*$", "maxLength": 1024}
+    }
+  },
+
+  "$defs": {
+    "view": {"enum": ["schematic", "devices", "rc", "c", "cc"]},
+    "path": {"type": "string", "minLength": 1},
+    "value": {
+      "description": "A number, or a SPICE number with a scale suffix ('10p', '1meg', '2.5u').",
+      "oneOf": [
+        {"type": "number"},
+        {"type": "string", "pattern": "^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?([Mm][Ee][Gg]|[TtGgKkMmUuNnPpFfAa])?$"}
+      ]
+    },
+    "source": {
+      "description": "Name of an independent source in the testbench, as netlisted ('VIN', 'IBIAS').",
+      "type": "string",
+      "pattern": "^[VvIi][^\\s.]*$"
+    },
+    "sweep": {"enum": ["dec", "oct", "lin"]},
+    "op": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {"type": {"const": "op"}}
+    },
+    "tran": {
+      "type": "object",
+      "required": ["type", "step", "stop"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "tran"},
+        "step": {"$ref": "#/$defs/value"},
+        "stop": {"$ref": "#/$defs/value"},
+        "start": {"$ref": "#/$defs/value"},
+        "max_step": {"$ref": "#/$defs/value"},
+        "uic": {"type": "boolean", "default": false}
+      }
+    },
+    "ac": {
+      "type": "object",
+      "required": ["type", "sweep", "points", "start", "stop"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "ac"},
+        "sweep": {"$ref": "#/$defs/sweep"},
+        "points": {"type": "integer", "minimum": 1},
+        "start": {"$ref": "#/$defs/value"},
+        "stop": {"$ref": "#/$defs/value"}
+      }
+    },
+    "dc_sweep": {
+      "type": "object",
+      "required": ["source", "start", "stop", "step"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {"$ref": "#/$defs/source"},
+        "start": {"$ref": "#/$defs/value"},
+        "stop": {"$ref": "#/$defs/value"},
+        "step": {"$ref": "#/$defs/value"}
+      }
+    },
+    "dc": {
+      "type": "object",
+      "required": ["type", "source", "start", "stop", "step"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "dc"},
+        "source": {"$ref": "#/$defs/source"},
+        "start": {"$ref": "#/$defs/value"},
+        "stop": {"$ref": "#/$defs/value"},
+        "step": {"$ref": "#/$defs/value"},
+        "sweep2": {"$ref": "#/$defs/dc_sweep"}
+      }
+    },
+    "noise": {
+      "type": "object",
+      "required": ["type", "output", "input", "sweep", "points", "start", "stop"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"const": "noise"},
+        "output": {
+          "description": "Output node, or node pair: 'out' or 'out,ref'. Written as v(out) or v(out,ref).",
+          "type": "string",
+          "pattern": "^[^\\s,()]+(,[^\\s,()]+)?$"
+        },
+        "input": {"$ref": "#/$defs/source"},
+        "sweep": {"$ref": "#/$defs/sweep"},
+        "points": {"type": "integer", "minimum": 1},
+        "start": {"$ref": "#/$defs/value"},
+        "stop": {"$ref": "#/$defs/value"},
+        "points_per_summary": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

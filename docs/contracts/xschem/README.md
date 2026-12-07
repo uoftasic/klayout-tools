@@ -1,0 +1,64 @@
+# xschem ↔ klayout-tools contract
+
+The written interface between klayout-tools (this repository) and xschem-tools, a Tcl add-on for xschem that is
+loaded from an xschemrc and never patches xschem. The two are developed separately; this folder is all they
+share. Version: [VERSION](VERSION).
+
+| File | Covers |
+|---|---|
+| [messages.md](messages.md), [messages.schema.json](messages.schema.json) | Cross-probing: the existing KLayout → xschem traffic over xschem's Tcl server, and the xschem → KLayout protocol (newline-delimited JSON) |
+| [sim-config.md](sim-config.md), [sim-config.schema.json](sim-config.schema.json) | The simulation config `<testbench>.sim.json`, the SIMCMD block that xschem-tools generates from it, the `.raw` output convention, schematic vs extracted netlists, corners |
+| [symbols.md](symbols.md) | Testbench-only stimulus symbols and how the importer keeps them out of a layout |
+| [environment.md](environment.md) | `PDK_ROOT`, the xschemrc lines, ports, and the checks `python3 -m klayout_tools doctor` runs for the xschem side |
+| [fixtures/](fixtures/) | Valid and invalid messages and sim configs, and a testbench + DUT schematic pair, for both repositories' tests |
+
+Anything marked **TODO(verify)** has not been checked against the tool yet. Anything marked **Proposed** is
+defined here but not implemented on the side named; until it is, that side's tests do not cover it.
+
+## Who owns what
+
+| Owner | Owns |
+|---|---|
+| klayout-tools | This contract (the only editable copy). The KLayout listener for xschem → KLayout messages and what it does with them (selection, Update from schematic). Mapping xschem instance paths onto layout instances. The schematic importer and its rule for testbench sources. The meaning of the view keys of the sim config (SIM-1 in [ROADMAP.md](../../ROADMAP.md)) and the kpex netlists they point at. `doctor`. |
+| xschem-tools | Everything that runs inside xschem: hotkeys, placement, the simulation-command dialog, the stimulus symbols, writing `<testbench>.sim.json` and the SIMCMD and SIMMODELS blocks, sending xschem → KLayout messages, loading `.raw` files. A read-only copy of this folder in `contract/`. |
+| xschem | Its Tcl server (`xschem_listen_port`) and its subcommands. Neither side patches xschem or redefines its procedures. |
+
+## Versioning
+
+`VERSION` holds one [semantic version](https://semver.org/). Messages and sim configs carry it in their
+`version` field.
+
+* **Major**: a breaking change: a field removed or renamed, a meaning changed, a message one side used to
+  accept now refused. Both sides change together. A receiver refuses a message of another major
+  (`bad_version`).
+* **Minor**: something added that an older reader can ignore: an optional field, a new message type, a new
+  analysis. Receivers ignore fields they do not know, so a 0.3 message is read by a 0.1 receiver.
+* **Patch**: wording, examples, fixtures, a TODO(verify) resolved without changing behaviour.
+
+The major stays 0 until both sides implement every part marked Proposed.
+
+## Changing the contract
+
+1. Edit the files here, in klayout-tools, on a work branch. Never edit xschem-tools' `contract/` copy.
+2. Bump `VERSION` and add a [changelog](#changelog) entry saying what changed and which side has to act.
+3. klayout-tools' tests pass: `tests/docs/test_contract_xschem.py` (fixtures against the schemas, the version
+   written in the same places) plus the suites of whatever klayout-tools code changed.
+4. Copy the folder over the vendored copy in xschem-tools
+   (`rm -rf /foss/designs/xschem-tools/contract && cp -a docs/contracts/xschem /foss/designs/xschem-tools/contract`),
+   then run xschem-tools' `scripts/check-contract.sh` and its tests. Both must pass.
+5. Commit in each repository. The klayout-tools commit subject starts `Contract xschem X.Y.Z:`; the
+   xschem-tools commit names the same version.
+
+## Changelog
+
+### 0.1.0
+
+First version. Documents the KLayout → xschem cross-probe commands as they are (SCH-1). Defines:
+
+* xschem → KLayout messages (`ping`, `pong`, `select_instances`, `push_to_layout`, `ack`, `error`).
+  Proposed on both sides.
+* The sim config's new keys (`version`, `models`, `analyses`, `output`, `control`) on top of SIM-1's view
+  config. Proposed on the klayout-tools side.
+* The SIMCMD and SIMMODELS blocks. Proposed on the xschem-tools side.
+* Stimulus symbols with `lvs_ignore=open`. Proposed on both sides.
+* `doctor` checks for the xschem side. Proposed on the klayout-tools side.

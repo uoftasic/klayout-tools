@@ -1,0 +1,9 @@
+{
+  "version": "0.1.0",
+  "default": "schematic",
+  "cells": {"inv": "rc"},
+  "layouts": {"inv": "../layout/inv.gds"},
+  "substrate": {"inv": "vss"},
+  "models": {"pdk": "gf180mcuD", "corner": "ss", "temperature": 125},
+  "analyses": [{"type": "tran", "step": "10p", "stop": "20n"}]
+}

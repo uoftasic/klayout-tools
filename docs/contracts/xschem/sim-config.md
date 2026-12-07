@@ -1,0 +1,139 @@
+# Simulation config
+
+One file per testbench, `<testbench>.sim.json`, next to the testbench schematic (`tb_inv.sch` →
+`tb_inv.sim.json`). It holds the analyses, the output, the netlist source and the models. Paths inside it are
+relative to the file. Schema: [sim-config.schema.json](sim-config.schema.json). Example:
+[fixtures/sch/tb_inv.sim.json](fixtures/sch/tb_inv.sim.json).
+
+## Source of truth
+
+**The file is the source of truth.** The testbench schematic carries a generated copy in two code blocks:
+
+* **SIMCMD** (`code_shown.sym`, `name=SIMCMD`, `only_toplevel=true`): the `.control … .endc` block made from
+  `analyses`, `output` and `control`.
+* **SIMMODELS** (`code_shown.sym`, `name=SIMMODELS`, `only_toplevel=true`): the model lines made from
+  `models`, kept apart from the commands.
+
+Each block's text starts with a marker line naming the file and its SHA-256 (the file's bytes):
+
+```text
+* kt-sim-config tb_inv.sim.json sha256=9da9e7bb0d2b555410f6b1b5fb8e53356195183fbf22e5934f7340c93669c5fb
+```
+
+* xschem-tools' dialog writes the JSON file, then regenerates both blocks from it.
+* When xschem-tools opens a testbench whose marker hash differs from the file, the file wins: it offers to
+  regenerate the blocks. A hand edit inside a block is lost when the blocks are regenerated, and the dialog
+  says so first.
+* klayout-tools reads only the JSON file, never the blocks.
+* A schematic with a SIMCMD block is a testbench: it is never imported into a layout, and xschem-tools does
+  not offer Push to layout on it ([symbols.md](symbols.md)).
+
+## Keys
+
+| Key | Status | Meaning |
+|---|---|---|
+| `version` | new, required | Contract version the writer implements |
+| `default`, `cells`, `instances`, `layouts`, `substrate`, `views` | SIM-1, implemented | Which netlist each cell is simulated from ([simulation.md](../../guide/simulation.md)); see [Netlist source](#netlist-source) |
+| `models` | new, required | PDK, corner, temperature, extra includes ([Models](#models)) |
+| `analyses` | new, required | One or more of op, tran, ac, dc, noise ([Analyses](#analyses)) |
+| `output` | new | `raw`: the raw file's bare name, default `<testbench stem>.raw` |
+| `control` | new | Extra lines for the control block after the analyses (`meas`, `print`, `let`) |
+
+**Proposed for klayout-tools:** `sim.config.Config.load` refuses keys it does not know. It has to accept the
+new keys (and may ignore `analyses`, `output` and `control`, which are already in the netlist through SIMCMD)
+before it can read these files. Until then, klayout-tools tests only check the fixtures against the schema.
+
+## Analyses
+
+Values are numbers or SPICE numbers with a scale suffix (`10p`, `1meg`). Each analysis becomes one ngspice line
+inside the control block:
+
+| `type` | Fields (required in bold) | ngspice line |
+|---|---|---|
+| `op` | | `op` |
+| `tran` | **`step`**, **`stop`**, `start`, `max_step`, `uic` | `tran <step> <stop> [<start> [<max_step>]] [uic]`. `start` is written as 0 when `max_step` is given without it |
+| `ac` | **`sweep`** (`dec`, `oct`, `lin`), **`points`**, **`start`**, **`stop`** | `ac <sweep> <points> <start> <stop>` |
+| `dc` | **`source`**, **`start`**, **`stop`**, **`step`**, `sweep2` {source, start, stop, step} | `dc <source> <start> <stop> <step> [<source2> <start2> <stop2> <step2>]` |
+| `noise` | **`output`** (`out` or `out,ref`), **`input`** (a source), **`sweep`**, **`points`**, **`start`**, **`stop`**, `points_per_summary` | `noise v(<output>) <input> <sweep> <points> <start> <stop> [<points_per_summary>]` |
+
+Sources are named as netlisted (`VIN`, `IBIAS`).
+
+## Output: the control block and the raw file
+
+SIMCMD holds the analyses in order, each followed by a `write` of the same raw file, with `appendwrite` set
+after the first, so every analysis lands in one file as its own plot:
+
+```text
+* kt-sim-config tb_inv.sim.json sha256=…
+.control
+save all
+op
+write tb_inv.raw
+set appendwrite
+tran 10p 20n
+write tb_inv.raw
+meas tran tpd_hl trig v(in) val=0.9 rise=1 targ v(out) val=0.9 fall=1
+.endc
+```
+
+* The `control` lines come after the last `write`.
+* `write` takes the bare name. ngspice writes the file in its working folder: xschem's netlist folder when the
+  schematic netlist is simulated, the assembled deck's folder (`<netlist>.kt/`) for extracted views. TODO(verify):
+  the working folder of xschem's default ngspice command.
+* The raw file uses ngspice's default format (binary).
+* Checked with the fixture (ngspice in IIC-OSIC-TOOLS, xschem 3.4.8RC): the netlist carries both blocks, the
+  raw file holds the plots "Operating Point" and "Transient Analysis", and the `meas` result is printed.
+* klayout-tools reads measurements from ngspice's output (`meas` lines), not from the raw file. The raw file
+  is for xschem's waveform viewer.
+
+## Netlist source
+
+The "schematic vs extracted" switch uses SIM-1's view keys; it adds nothing new.
+
+* **Schematic:** the DUT's cell bound to `schematic` (or not bound, with `default` `schematic`). xschem
+  netlists the testbench and ngspice runs that netlist as it is.
+* **Extracted:** the DUT's cell bound to `rc`, `c`, `cc` or `devices` in `cells`. The kpex netlist used is
+  `views[<cell>][<view>]` when given, otherwise `<layout>.kt/pex/<cell>_<MODE>.spice` (`MODE` `RC`, `C`, `CC`;
+  `devices` uses the `C` netlist without its capacitors), where `<layout>` is `layouts[<cell>]`.
+* xschem's netlist folder is not the testbench's folder, so a config that uses an extracted view gives
+  `layouts` (or `views`) explicitly rather than relying on SIM-1's default of `<cell>.gds` next to the
+  testbench netlist.
+* The extracted netlist is assembled by klayout-tools from xschem's testbench netlist:
+  `python3 -m klayout_tools.sim <testbench netlist> --config <testbench>.sim.json`.
+  **Proposed for klayout-tools:** a `--deck-only` option that writes the assembled deck, prints its path and
+  does not run it, so xschem-tools runs ngspice itself and loads the raw file. The current command runs the
+  deck and fails when it measures nothing.
+* `instances` (SPICE paths, `.` separator, `X1.XOTA`) binds one instance differently from its cell. `substrate`
+  names the net kpex's substrate port connects to.
+
+## Models
+
+`models` is kept apart from the analyses and becomes SIMMODELS:
+
+| Field | Meaning |
+|---|---|
+| `pdk` | `sky130A` or `gf180mcuD` |
+| `corner` | `tt`, `ss`, `ff`, `sf`, `fs`: the same names on every PDK (`sim/pvt.py`) |
+| `temperature` | °C, written as `.temp`. Default 27 |
+| `includes` | Extra files, written as `.include` after the PDK's lines |
+
+The PDK's lines, from its `PVT` table in klayout-tools' rule table (`tests/docs/test_contract_xschem.py` checks
+this table against it):
+
+| PDK | Model lines (`<section>` per corner) | tt | ss | ff | sf | fs |
+|---|---|---|---|---|---|---|
+| sky130A | `.lib $PDK_ROOT/sky130A/libs.tech/ngspice/sky130.lib.spice <section>` | `tt` | `ss` | `ff` | `sf` | `fs` |
+| gf180mcuD | `.include $PDK_ROOT/gf180mcuD/libs.tech/ngspice/design.ngspice`, then `.lib $PDK_ROOT/gf180mcuD/libs.tech/ngspice/sm141064.ngspice <section>` | `typical` | `ss` | `ff` | `sf` | `fs` |
+
+In SIMMODELS the PDK root is written through xschem's `tcleval(…)` so that no path is fixed in the
+schematic. Checked: xschem 3.4.8RC expands this to `/foss/pdks/…`:
+
+```text
+tcleval(* kt-sim-config tb_inv.sim.json sha256=…
+.lib $::env(PDK_ROOT)/sky130A/libs.tech/ngspice/sky130.lib.spice tt
+.temp 27
+)
+```
+
+Corner sweeps (SIM-7's PVT grid, CACE) rewrite the `.lib` line and `.temp` in the netlist. A testbench that
+keeps its model lines only in SIMMODELS works with them.

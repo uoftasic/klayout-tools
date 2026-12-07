@@ -30,7 +30,7 @@ SUITES="docs core pdk schematic rtl route designs gui power matching gen lvs pex
 # Nov 29, 2026; about 40 s together). The rest build devices through Magic, run the PDK decks, netgen,
 # xschem or LibreLane, or drive the GUI: full or the named suite covers them. Re-time when a module grows.
 FAST="
-tests.docs.test_docs
+tests.docs.test_docs tests.docs.test_contract_xschem
 tests.core.test_core tests.core.test_overlay_store tests.core.test_imports
 tests.pdk.test_tables tests.pdk.test_lyp
 tests.schematic.test_sdl tests.schematic.test_session tests.schematic.test_props tests.schematic.test_eco tests.schematic.test_overrides
