@@ -47,12 +47,38 @@ what each tool does and `docs/ROADMAP.md` for what is planned.
   measurement or a source review, next to the tool version or commit.
 - Things that pass tests but need a person in KLayout go in `TO_TEST.md`, with leads if something is broken.
 
+## The xschem contract (`docs/contracts/xschem/`)
+
+xschem-tools (a Tcl add-on for xschem, `/foss/designs/xschem-tools`, its own repo and sessions) and this repo
+share only `docs/contracts/xschem/`: the cross-probe messages, the sim config and SIMCMD block, testbench
+symbols, environment, and fixtures. This copy is the only editable one; xschem-tools vendors it read-only in
+`contract/`. To change it:
+
+1. Edit it here, on a work branch, before any code on either side depends on the change.
+2. Bump `VERSION` (major = breaking, minor = additive, patch = wording/fixtures) and add a changelog entry in
+   its `README.md`.
+3. `tests/docs/test_contract_xschem.py` (fast tier) and `tests/schematic/test_xschem_contract.py` pass, plus the
+   suites of any code changed. Commit subject: `Contract xschem X.Y.Z: <what changed>`.
+4. `rm -rf /foss/designs/xschem-tools/contract && cp -a docs/contracts/xschem /foss/designs/xschem-tools/contract`,
+   then xschem-tools' `scripts/check-contract.sh` and its tests pass; commit there separately (`git -C /foss/designs/xschem-tools`).
+
+Code here that implements a part marked *Proposed* in the contract removes that mark in the same commit.
+
 ## Commits
 
-- Subject starts with the item ID and says what now works, in plain words:
-  `RTL-7: Compare standard-cell library fit on the same room`. Roadmap-only commits start `Roadmap:`.
-- The body says what was done and how it was checked (e.g. "Clean in KLayout and Magic DRC, netgen LVS
-  matches"). Docs and prose: plain, concrete sentences; no marketing words.
+- **Work commits** (on a work branch): the subject starts with the item ID and says what now works, in plain
+  words: `RTL-7: Compare standard-cell library fit on the same room`. Roadmap-only commits start `Roadmap:`.
+  The body says what was done and how it was checked (e.g. "Clean in KLayout and Magic DRC, netgen LVS
+  matches"). Docs and prose: plain, concrete sentences; no marketing words. The `ship-item` skill covers this.
+- **How work reaches `main`:** preferably as a release commit (below), squashed from the work branch. When
+  that isn't practical (a pull request someone else merges, work another repository already depends on), a
+  pull request merged with a merge commit is allowed. Its work commits then sit on `main` as they are; the
+  history is to be cleaned up later, so keep their subjects in the format above.
+- **Release commits** (preferred on `main`): the work squashed into one commit,
+  `Version X.Y.Z: <what ships>`, the work commits' subjects as `- ` bullets in the body, and an annotated tag
+  `vX.Y.Z` ("Version X.Y.Z"). Minor version for a new user-visible feature or a new klayout-magic-pcells pin;
+  patch for fixes only. Each release adds a `CHANGELOG.md` entry. The version is written in several places
+  (`grain.xml`, both `__version__`, the roadmap, the bug form, the changelog); the `release` skill sets them and `.claude/skills/release/check_versions.py` checks they agree.
 
 ## Tests
 

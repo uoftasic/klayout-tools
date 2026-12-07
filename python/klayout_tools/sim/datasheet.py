@@ -79,8 +79,8 @@ def problems(path):
             if c.get("typical") is not None:
                 names.append(c["typical"])
             for n in names:
-                if n != "mc" and n not in table["corners"]:
-                    out.append("%s: corner %r is not one of %s" % (pname, n, ", ".join(table["corners"])))
+                if n != "mc" and n not in pvt.CORNERS:
+                    out.append("%s: corner %r is not one of %s" % (pname, n, ", ".join(pvt.CORNERS)))
         v = conds.get("vdd")
         if v:
             for key, want in (("minimum", low), ("typical", mid), ("maximum", high)):

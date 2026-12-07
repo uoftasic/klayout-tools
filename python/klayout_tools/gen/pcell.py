@@ -192,7 +192,7 @@ class ViaStackPCell(db.PCellDeclarationHelper):
 
 
 class MetalMeshPCell(db.PCellDeclarationHelper):
-    """METAL_MESH (GEN-1): strips on two metals over an outline, via arrays at the crossings, tied to one net."""
+    """METAL_MESH (GEN-1): a perforated plane or a grid of strips, tied to one net."""
 
     EDITABLE = ("shape", "metal_a", "dir_a", "width_a", "pitch_a", "metal_b", "width_b", "pitch_b", "offset",
                 "slot_above", "label")
@@ -205,11 +205,12 @@ class MetalMeshPCell(db.PCellDeclarationHelper):
         hi = "met2"
         self.param("shape", self.TypeShape, "Outline", default=db.DBox(0, 0, 20, 20))
         self.param("metal_a", self.TypeString, "First metal", default=lo, choices=[(m, m) for m in metals])
-        self.param("dir_a", self.TypeString, "First metal's strips", default="h",
-                   choices=[("horizontal", "h"), ("vertical", "v")])
-        self.param("width_a", self.TypeDouble, "First metal's strip width", default=1.0, unit="um")
+        self.param("dir_a", self.TypeString, "First metal pattern", default="h",
+                   choices=[("automatic slotting", "plane_auto"), ("slotted plane with fixed pitch", "plane"),
+                            ("horizontal", "h"), ("vertical", "v")])
+        self.param("width_a", self.TypeDouble, "First metal strip or web width", default=1.0, unit="um")
         self.param("pitch_a", self.TypeDouble, "First metal's pitch", default=4.0, unit="um")
-        self.param("metal_b", self.TypeString, "Second metal (strips the other way)", default=hi,
+        self.param("metal_b", self.TypeString, "Second metal (strip patterns)", default=hi,
                    choices=[("none", "none")] + [(m, m) for m in metals])
         self.param("width_b", self.TypeDouble, "Second metal's strip width", default=1.0, unit="um")
         self.param("pitch_b", self.TypeDouble, "Second metal's pitch", default=4.0, unit="um")
@@ -220,14 +221,20 @@ class MetalMeshPCell(db.PCellDeclarationHelper):
         self.param("info", self.TypeString, "Result", default="", readonly=True)
 
     def _kw(self, v):
-        layers = [(v["metal_a"], v["dir_a"], v["width_a"], v["pitch_a"])]
-        if v["metal_b"] != "none":
+        pattern = v["dir_a"]
+        if pattern == "plane_auto":
+            layers = [(v["metal_a"], "plane", 0.0, 0.0)]
+        else:
+            layers = [(v["metal_a"], pattern, v["width_a"], v["pitch_a"])]
+        if pattern in ("h", "v") and v["metal_b"] != "none":
             layers.append((v["metal_b"], "v" if v["dir_a"] == "h" else "h", v["width_b"], v["pitch_b"]))
         return dict(layers=layers, offset=v["offset"], slot_above=v["slot_above"], pdk=self.pdk)
 
     def display_text_impl(self):
-        return "METAL_MESH(%s%s %s)" % (self.metal_a, "" if self.metal_b == "none" else "-" + self.metal_b,
-                                       self.label)
+        metals = self.metal_a
+        if self.dir_a in ("h", "v") and self.metal_b != "none":
+            metals += "-" + self.metal_b
+        return "METAL_MESH(%s %s)" % (metals, self.label)
 
     def coerce_parameters_impl(self):
         from .metal_mesh import MeshError, mesh
@@ -235,9 +242,10 @@ class MetalMeshPCell(db.PCellDeclarationHelper):
             _, rep = mesh(self.shape, dbu=0.001, **self._kw({n: getattr(self, n) for n in self.EDITABLE}))
             self.info = "; ".join("%s %d pieces, %.0f%%" % (m, r["pieces"], 100 * r["density"])
                                   for m, r in rep["layers"].items())
-            self.info += "; cuts: " + ", ".join("%s %d" % kv for kv in rep["cuts"].items())
+            if rep["cuts"]:
+                self.info += "; vias: " + ", ".join("%s %d" % kv for kv in rep["cuts"].items())
             if not rep["density_ok"]:
-                self.info += "; above the PDK's maximum density"
+                self.info += "; outline density above the PDK maximum"
         except MeshError as e:
             self.info = "not drawn: %s" % e
         except Exception:

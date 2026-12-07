@@ -1,0 +1,15 @@
+{
+  "version": "0.1.0",
+  "models": {"pdk": "sky130A", "corner": "tt", "temperature": 27, "includes": ["extra_models.spice"]},
+  "analyses": [
+    {"type": "op"},
+    {"type": "tran", "step": "10p", "stop": "20n", "start": 0, "max_step": "5p", "uic": false},
+    {"type": "ac", "sweep": "dec", "points": 20, "start": 1, "stop": "1G"},
+    {"type": "dc", "source": "VIN", "start": 0, "stop": 1.8, "step": "10m",
+     "sweep2": {"source": "VDD", "start": 1.62, "stop": 1.98, "step": 0.18}},
+    {"type": "noise", "output": "out", "input": "VIN", "sweep": "dec", "points": 10, "start": 1, "stop": "1G",
+     "points_per_summary": 1}
+  ],
+  "output": {"raw": "tb_ota.raw"},
+  "control": ["meas ac a0 find vdb(out) at=1", "print v(out)"]
+}

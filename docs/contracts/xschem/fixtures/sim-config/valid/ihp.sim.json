@@ -1,0 +1,8 @@
+{
+  "version": "0.6.0",
+  "models": {"pdk": "ihp-sg13g2", "corner": "ss", "temperature": 85},
+  "analyses": [
+    {"type": "op"},
+    {"type": "ac", "sweep": "dec", "points": 10, "start": 1, "stop": "10G"}
+  ]
+}

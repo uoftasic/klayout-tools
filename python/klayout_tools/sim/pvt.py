@@ -1,9 +1,10 @@
 """PVT grid for sweeps (roadmap SIM-7): MOS corner x supply x temperature, with the extremes first.
 
 A ``Condition`` is one (corner, supply, temperature), with a tag such as ``ss_v1620_t-40`` for file and folder
-names. Corners use one set of names on every PDK (``tt``, ``ss``, ``ff``, ``sf``, ``fs``); the PDK's rule table
-(``PVT`` in ``pdk/<pdk>.py``) maps them to its model library's sections and gives its supply (low, nominal, high)
-and temperatures.
+names. Corners use one set of names on every PDK (``tt``, ``ss``, ``ff``, ``sf``, ``fs``). ``MODELS`` below says,
+per PDK, which model files and sections a corner loads (the xschem contract's sim-config.md shows the same table);
+the PDK's rule table (``PVT`` in ``pdk/<pdk>.py``) gives its supply (low, nominal, high) and temperatures. A PDK
+can have models without a rule table (ihp-sg13g2): it then has model lines but no grid.
 
 ``grid(pdk)`` is the full 5 x 3 x 3 grid, ordered so a sweep that fails at all fails early: the two classic
 worst cases first (``ss`` at low supply and the highest temperature, then ``ff`` at high supply and the lowest),
@@ -24,6 +25,68 @@ import re
 from dataclasses import dataclass
 
 CORNERS = ("tt", "ss", "ff", "sf", "fs")
+
+
+def _same(section):
+    return {c: section for c in CORNERS}
+
+
+def _follow(prefix, typical, slow, fast):
+    """A non-FET active device's sections: slow at ss, fast at ff, typical at tt, sf and fs."""
+    return {"tt": prefix + typical, "ss": prefix + slow, "ff": prefix + fast, "sf": prefix + typical,
+            "fs": prefix + typical}
+
+
+# The model lines of each PDK, for each corner (the xschem contract, sim-config.md, "Models"). A corner sets the
+# FETs to it and the PDK's other active devices (diodes, BJTs) to the matching slow or fast section where the PDK
+# names one; resistors and capacitors stay typical, as sky130's own corner sections do. "osdi": compiled models
+# ngspice loads before reading the netlist (pre_osdi), "include": files included first, "lib": (file, section per
+# corner), in this order. Paths are under $PDK_ROOT/<pdk>/.
+MODELS = {
+    "sky130A": {
+        "osdi": (),
+        "include": (),
+        # one section holds every device at the corner, R and C typical
+        "lib": (("libs.tech/ngspice/sky130.lib.spice", {c: c for c in CORNERS}),),
+    },
+    "gf180mcuD": {
+        "osdi": (),
+        # design.ngspice sets the switches the model sections read
+        "include": ("libs.tech/ngspice/design.ngspice",),
+        # the corner sections hold the FETs only; every other device family has its own section
+        "lib": tuple(("libs.tech/ngspice/sm141064.ngspice", s) for s in (
+            {"tt": "typical", "ss": "ss", "ff": "ff", "sf": "sf", "fs": "fs"},
+            _follow("bjt_", "typical", "ss", "ff"),
+            _follow("diode_", "typical", "ss", "ff"),
+            _same("res_typical"),
+            _same("mimcap_typical"),
+            _same("moscap_typical"),
+        )),
+    },
+    "ihp-sg13g2": {
+        # the compact models are OSDI files (IHP's .spiceinit loads the same ones; loading them twice is harmless)
+        "osdi": tuple("libs.tech/ngspice/osdi/%s.osdi" % m
+                      for m in ("psp103", "psp103_nqs", "r3_cmc", "mosvar", "cap_cmomi", "cap_cmomf")),
+        "include": (),
+        # one file per device family; their own includes are relative to them
+        "lib": (
+            ("libs.tech/ngspice/models/cornerMOSlv.lib", {c: "mos_" + c for c in CORNERS}),
+            ("libs.tech/ngspice/models/cornerMOShv.lib", {c: "mos_" + c for c in CORNERS}),
+            # hbt_bcs / hbt_wcs are not documented as fast / slow: typical on every corner
+            ("libs.tech/ngspice/models/cornerHBT.lib", _same("hbt_typ")),
+            ("libs.tech/ngspice/models/cornerRES.lib", _same("res_typ")),
+            ("libs.tech/ngspice/models/cornerCAP.lib", _same("cap_typ")),
+            ("libs.tech/ngspice/models/cornerDIO.lib", _follow("dio_", "tt", "ss", "ff")),
+            ("libs.tech/ngspice/models/cornerMOSCAP.lib", _same("moscap_tt")),
+        ),
+    },
+}
+
+
+def models(pdk):
+    if pdk not in MODELS:
+        raise ValueError("no model lines for %s (have %s)" % (pdk, ", ".join(MODELS)))
+    return MODELS[pdk]
 
 
 def _pdk_root():
@@ -58,18 +121,25 @@ class Condition:
         return "%s_v%d_t%s" % (self.corner, round(self.vdd * 1000), temp)
 
     def section(self, pdk):
-        """The model library's section for this corner on ``pdk``."""
-        corners = table(pdk)["corners"]
-        if self.corner not in corners:
-            raise ValueError("corner %r: %s has %s" % (self.corner, pdk, ", ".join(corners)))
-        return corners[self.corner]
+        """The FETs' section for this corner on ``pdk`` (the first model library's)."""
+        return self.sections(pdk)[0][1]
+
+    def sections(self, pdk):
+        """(file, section) for each of ``pdk``'s model libraries at this corner, in the order they are loaded."""
+        if self.corner not in CORNERS:
+            raise ValueError("corner %r: %s has %s" % (self.corner, pdk, ", ".join(CORNERS)))
+        return [(f, s[self.corner]) for f, s in models(pdk)["lib"]]
 
     def model_lines(self, pdk, root=None):
-        """The ``.include`` and ``.lib`` lines that load ``pdk``'s models at this corner."""
-        pvt = table(pdk)
+        """The lines that load ``pdk``'s models at this corner: a ``.control`` block with ``pre_osdi`` for its
+        compiled models (ihp-sg13g2), its ``.include`` files, then one ``.lib`` per model library."""
+        m = models(pdk)
         root = root or _pdk_root()
-        lines = [".include %s" % os.path.join(root, pdk, inc) for inc in pvt["include"]]
-        lines.append(".lib %s %s" % (os.path.join(root, pdk, pvt["lib"]), self.section(pdk)))
+        lines = []
+        if m["osdi"]:
+            lines += [".control"] + ["pre_osdi %s" % os.path.join(root, pdk, o) for o in m["osdi"]] + [".endc"]
+        lines += [".include %s" % os.path.join(root, pdk, inc) for inc in m["include"]]
+        lines += [".lib %s %s" % (os.path.join(root, pdk, f), s) for f, s in self.sections(pdk)]
         return lines
 
     def spice(self, pdk, root=None):
@@ -102,7 +172,7 @@ def grid(pdk, corners=CORNERS, supplies=None, temps=None, order="extremes"):
     supplies = tuple(pvt["supply"] if supplies is None else supplies)
     temps = tuple(pvt["temps"] if temps is None else temps)
     for c in corners:
-        Condition(c, 0, 0).section(pdk)              # an unknown corner fails here, not in ngspice
+        Condition(c, 0, 0).sections(pdk)             # an unknown corner fails here, not in ngspice
     conds = [Condition(c, float(v), float(t)) for c, v, t in itertools.product(corners, supplies, temps)]
     if order == "grid":
         return conds
@@ -116,17 +186,27 @@ def grid(pdk, corners=CORNERS, supplies=None, temps=None, order="extremes"):
 _LIB = re.compile(r"^(\s*\.lib\s+)(\S+)(\s+)(\S+)(\s*)$", re.I)
 
 
+def _family(pdk, path, section):
+    """The index in MODELS[pdk]["lib"] of the model library a ``.lib path section`` line loads, or None."""
+    path = path.replace("\\", "/")
+    for i, (f, sections) in enumerate(models(pdk)["lib"]):
+        if path.endswith(f) and section in sections.values():
+            return i
+    return None
+
+
 def apply(text, cond, pdk, supply=None):
-    """``text`` (a testbench) at ``cond``: the ``.lib`` line of ``pdk``'s model library gets the corner's
-    section, ``.temp`` is set (added before ``.control``/``.end`` when missing), and when ``supply`` names a
-    voltage source its DC value becomes ``cond.vdd``. Raises when the model library or the source is missing."""
-    lib = table(pdk)["lib"]
-    section = cond.section(pdk)
+    """``text`` (a testbench) at ``cond``: each ``.lib`` line of one of ``pdk``'s model libraries gets the corner's
+    section for its device family (lines the testbench doesn't have are not added), ``.temp`` is set (added before
+    ``.control``/``.end`` when missing), and when ``supply`` names a voltage source its DC value becomes
+    ``cond.vdd``. Raises when no model library line or the source is missing."""
+    sections = cond.sections(pdk)
     out, found_lib, found_src, has_temp = [], False, supply is None, False
     for line in text.splitlines():
         m = _LIB.match(line)
-        if m and m.group(2).replace("\\", "/").endswith(lib):
-            line = m.group(1) + m.group(2) + m.group(3) + section + m.group(5)
+        i = _family(pdk, m.group(2), m.group(4)) if m else None
+        if i is not None:
+            line = m.group(1) + m.group(2) + m.group(3) + sections[i][1] + m.group(5)
             found_lib = True
         elif re.match(r"^\s*\.temp\b", line, re.I):
             line = ".temp %s" % _num(cond.temp)
@@ -136,7 +216,7 @@ def apply(text, cond, pdk, supply=None):
             found_src = True
         out.append(line)
     if not found_lib:
-        raise ValueError("no .lib line for %s's %s" % (pdk, lib))
+        raise ValueError("no .lib line for %s's %s" % (pdk, models(pdk)["lib"][0][0]))
     if not found_src:
         raise ValueError("no voltage source %s" % supply)
     if not has_temp:

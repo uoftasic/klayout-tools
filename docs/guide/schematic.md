@@ -22,6 +22,7 @@ check.to_rdb(res, "ota5t")    # open/short/floating categories with flight-line 
 | Module | Does |
 |---|---|
 | `netlist.py` | Reads the top `.subckt` of an xschem netlist (LVS mode): ports, devices, parameters as written; `.param` values (global at file level, local inside a subcircuit, as xschem's parameter symbol writes them) are substituted, and `.include` files are followed relative to the including file; CDL netlists (Virtuoso, Calibre) read too |
+| `xschem.py` | Netlists an xschem `.sch` in batch with the PDK's xschemrc, in LVS mode with `lvs_ignore 1`: an instance marked `lvs_ignore` (xschem-tools' stimulus sources, a testbench's supplies) is left out, as LVS leaves it out. Also reads the symbols' positions for **Use schematic positions** |
 | `devmap.py` + `maps/<pdk>.json` | Netlist model → library and PCell, with **expressions** (`"w": "W / nf"`) and **units**: lengths are turned into um first (`W=4u`, or a bare `W=4` in the PDK's netlist scale, 1e-6 on sky130A). Maps are generated from klayout-magic-pcells' manifests by `tools/schematic/build_maps.py` |
 | `importer.py` | Places new devices below existing geometry, in rows (p, n, other) or by xschem symbol position. Tags each instance with **user property 1 = `sdl:<name>`**, writes the sidecar `<layout>.kt.json` (schematic path and SHA-256, ports, per instance: model, PCell, parameters, net per terminal). On update: changed parameters are applied in place, new devices parked, removed ones reported and kept |
 | `terminals.py` | MOS terminals from geometry: S/D strips = diffusion − poly touching a gate, numbered from the left/bottom, D on even strips (Magic's convention, checked against the sky130A labels); G = each poly shape over diffusion, probed on the channel; B = the cell's tap when it has one |
@@ -113,6 +114,25 @@ headless):
 | Follow xschem selection | On by default (checkable). The other direction: what you select in xschem is shown in the layout. A device (`M1` is the layout's `XM1`, with every copy of an `m > 1` device and the matched array holding it) is selected and zoomed to; a net label or pin, or a net highlighted in xschem (`k`, which is also how to follow a wire's net: xschem gives a selected wire no net name), has its metal outlined. KLayout asks xschem a few times a second while it answers (every 3 s while it doesn't), only for a layout with a schematic link, and holds off while a tool other than Select is in use; what Show selection in xschem sent isn't shown back. Same set-up as above: `set xschem_listen_port 2021` in the xschemrc (`schematic.xfollow`, `tests/schematic/test_xfollow.py`, `tests/gui/test_xfollow_gui.py`). |
 | Make matched array from selection, Make matched arrays from constraints, Split matched array | Two or more imported transistors (a pair, a mirror) replaced by one routed common-centroid CC_ARRAY that the check, router and LVS take as one device; from the selection, or each `common_centroid` group of the constraint file; split back. More tools > Matched arrays, and the sidebar: see [centroid.md](centroid.md#in-a-schematic-driven-layout-matched-arrays). |
 | Route all flight lines (Ctrl+Alt+R), Label ports; the Route tool in the toolbar | Wiring by hand (the wire follows the cursor) and routing flight lines: see [routing.md](routing.md). |
+
+### From xschem: Show in layout and Push to layout
+
+With the xschem-tools add-on loaded in xschem, its **Layout**
+menu reaches this KLayout directly. klayout-tools listens on `127.0.0.1`, port `$KT_LAYOUT_PORT` (2023 when
+unset), from when it loads until KLayout exits; if the port is taken, the status bar and KLayout's log say so once
+and nothing listens. Messages are handled between GUI events, so a long step in KLayout delays the answer.
+
+* **Show selection in layout** selects and zooms to the devices of the instances selected in xschem, with the
+  same name rules as Follow xschem selection. A flattened block instance selects every device inside it. The
+  status bar lists what was not found in the layout.
+* **Push to layout** runs Update from schematic on the layout linked to that `.sch`, without the file dialog, as
+  one undo step; the report and Check connectivity follow as from the menu.
+
+The layout is the active view's cell when it is linked to that schematic, else the one open layout linked to it.
+A layout imported from a netlist (`ota5t.spice`) also answers for the `.sch` of the same name next to it
+(`ota5t.sch`), and Push to layout then updates it from that `.sch`, which links it to the `.sch` from then on. The
+protocol is in the [xschem contract](../contracts/xschem/messages.md#2-xschem--klayout);
+`tests/schematic/test_listener.py` covers it headless, `tests/gui/test_sdl_gui.py` on the routed OTA.
 
 The **Layout sidebar** header compares the linked source with the last import or update. It shows
 **Schematic changed** when the file differs and **Source unavailable** when the saved source cannot be read.

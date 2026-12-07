@@ -11,6 +11,32 @@ What klayout-tools can do now, what is still to come, and what each version adde
 
 Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the work on one item.
 
+## 0.14.0 (2026-12-07)
+
+- **Show in layout** and **Push to layout** from xschem with the xschem-tools add-on: KLayout listens on
+  `127.0.0.1:2023`, selects and zooms to the devices selected in xschem, and updates the layout from a saved
+  schematic as one undo step; a layout imported from a netlist answers for the `.sch` next to it (SCH-9, SCH-10).
+  ([guide](docs/guide/schematic.md#from-xschem-show-in-layout-and-push-to-layout))
+- `python3 -m klayout_tools doctor --project <folder>` checks the xschem side: xschem's version, the add-on and
+  its hook in the project's xschemrc, the contract version, the port (PLT-9). **Check installation…** works
+  inside KLayout again.
+- **Verify > Sign off (Magic DRC, netgen LVS)** runs Magic's DRC and netgen's LVS of the cell in the background
+  and lists what fails in the Issues tab (VER-9). ([guide](docs/guide/lvs.md#on-demand-in-klayout))
+- **Generators > Place cell…** picks a generator cell (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER, …) for the
+  next click. ([guide](docs/guide/generators.md))
+- The Route tool, Route all and Unroute reach an RTL block's met4 supply pins and straps (RTL-6); Check RTL pins
+  after a library change moves an edge's pins onto the new tracks in one step (RTL-2).
+  ([guide](docs/guide/rtl-blocks.md))
+- CC_ARRAY routes poly resistor arrays, in series or in parallel per device (MAT-3); the metal mesh slots a
+  metal polygon only as far as the width rule needs (GEN-1). ([guide](docs/guide/centroid.md#routing-poly-resistor-arrays-mat-3))
+- Simulation reads xschem-tools' `<testbench>.sim.json`, and `--deck-only` writes the deck without running it
+  (SIM-8); an import leaves out the add-on's stimulus sources (SCH-11); a device drawn as `XM9` keeps its
+  schematic position. ([guide](docs/guide/simulation.md#configs))
+- The sidebar offers Metal mesh, Via wall and PEX on a layout without a schematic link, and a greyed tool says
+  what it needs; every action says why when it can't run.
+- New pages: [Limits and workarounds](docs/guide/limits.md) and a [checklist](docs/guide/checklist.md) for a
+  first round through the tools; the bug form asks for `doctor`'s output.
+
 ## 0.13.1 (2026-12-07)
 
 - Drag Segment picks wires on layers that are not in the layer list (a layout made by a script); only layers hidden

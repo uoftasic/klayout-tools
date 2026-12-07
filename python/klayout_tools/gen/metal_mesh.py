@@ -1,4 +1,10 @@
-"""METAL_MESH (roadmap GEN-1): a mesh of metal strips over an outline, tied to one net.
+"""METAL_MESH (roadmap GEN-1): a perforated metal plane or a grid of strips over an outline.
+
+    regions, report = mesh(outline, [("met1", "plane", 0.0, 0.0)], keepouts=[...])
+
+In plane mode, zero width and pitch select automatic slotting. Positive width and pitch specify a
+fixed pattern measured across staggered slits.
+The cuts leave a rim at the outline and around keep-outs. Offset and slot_above apply to strips only.
 
     regions, report = mesh(outline, [("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)], keepouts=[...])
 
@@ -49,30 +55,34 @@ def _plan(layers, pdk):
     names = _NAMES[pdk]
     order = _stack(pdk)
     out, seen = [], set()
-    for i, spec in enumerate(layers):
+    for spec in layers:
         if len(spec) != 4:
-            raise MeshError("a layer is (metal, h or v, width, pitch)", "layers")
+            raise MeshError("a layer is (metal, plane/h/v, width, pitch)", "layers")
         metal, d, w, p = spec
         if metal not in order:
             raise MeshError("metals are %s, not %s" % (", ".join(order), metal), "layers")
         if metal in seen:
             raise MeshError("%s is given twice" % metal, "layers")
         seen.add(metal)
-        if d not in ("h", "v"):
-            raise MeshError("%s: the direction is h or v, not %r" % (metal, d), "layers")
+        if d not in ("plane", "h", "v"):
+            raise MeshError("%s: choose plane, h or v" % metal, "layers")
+        if not math.isfinite(w) or not math.isfinite(p):
+            raise MeshError("%s: width and pitch must be finite" % metal, "layers")
         wmin = _metal_rule(t, names, metal, "w")
-        if w < wmin - 1e-9:
-            raise MeshError("%s strips must be at least %g um wide" % (metal, wmin), "layers")
+        if not (d == "plane" and w == p == 0) and w < wmin - 1e-9:
+            raise MeshError("%s metal must be at least %g um wide" % (metal, wmin), "layers")
         space = _metal_rule(t, names, metal, "s")
         wide = t.rules.get(names[metal] + "_s_wide")
-        if wide is not None and w > wide.wide - 1e-9:
+        if wide is not None and (d == "plane" or w > wide.wide - 1e-9):
             space = wide.value
-        if p - w < space - 1e-9:
+        if d != "plane" and p - w < space - 1e-9:
             raise MeshError("%s: a pitch of %g um leaves %g um between %g um strips; %s needs %g um"
                             % (metal, p, p - w, w, metal, space), "layers")
         out.append((metal, d, w, p, space))
     if not out:
         raise MeshError("no layers", "layers")
+    if len(out) > 1 and any(d == "plane" for _, d, *_ in out):
+        raise MeshError("a perforated plane uses one metal layer", "layers")
     out.sort(key=lambda s: order.index(s[0]))
     return out
 
@@ -124,10 +134,93 @@ def _open(region, wmin, g):
     return region.sized(-h + 1).sized(h - 1) & region if h > 1 else region
 
 
+def _balanced_slots(lo, hi, slit, clear, grid):
+    """Place the fewest slits along an axis with at most clear dbu of solid metal between them."""
+    span = hi - lo
+    count = max(1, (span + slit - 1) // (clear + slit))
+    available = span - count * slit
+    return [lo + i * slit + int(_snap(available * (i + 1) / (count + 1), grid, up=False))
+            for i in range(count)]
+
+
+def _auto_plane(usable, interior, space, hole_area, limit, g, metal):
+    """Try widely spaced minimum-width slits first and verify the remaining solid width."""
+    if limit is None:
+        return usable
+    radius = limit // 2
+    wide = usable.sized(-radius)
+    if wide.is_empty():
+        return usable
+    reachable = wide.sized(radius)
+
+    # Use at least a 2:1 slit. Some layers require a longer opening to pass minimum hole area.
+    short = space
+    long = max(2 * short, (int(hole_area) // (short * g) + 1) * g)
+    bb = usable.bbox()
+    axes = [(short, long), (long, short)] if bb.height() > bb.width() else [(long, short), (short, long)]
+    for fraction in (1.0, 0.875, 0.75, 0.5):
+        clear = int(_snap((limit - g) * fraction, g, up=False))
+        best = None
+        for sx, sy in axes:
+            xs = _balanced_slots(bb.left, bb.right, sx, clear, g)
+            ys = _balanced_slots(bb.bottom, bb.top, sy, clear, g)
+            slits = db.Region([db.Box(x, y, x + sx, y + sy) for x in xs for y in ys])
+            # A slit outside the wide region's reach cannot fix a width violation.
+            slits = slits.interacting(reachable)
+            openings = _open(slits & interior, short, g).merged()
+            if hole_area:
+                openings = openings.with_area(math.floor(hole_area) + 1, None, False)
+            result = usable - openings
+            if result.sized(-radius).is_empty() and (best is None or result.area() > best.area()):
+                best = result
+        if best is not None:
+            return best
+    raise MeshError("%s: cannot meet the width limit with interior slits around the protected metal" % metal,
+                    "shape")
+
+
+def _plane(usable, protected, m, width, pitch, space, t, names, g, dbu):
+    """Subtract a lattice of openings while retaining metal along the usable boundary."""
+    wmin = int(_snap(_metal_rule(t, names, m, "w") / dbu, g))
+    if usable.is_empty():
+        return usable
+    smin = int(_snap(space / dbu, g))
+    hole_min = (_metal_rule(t, names, m, "hole_area") or 0) / dbu**2
+    interior = usable.sized(-wmin) - protected.sized(wmin)
+    if width == pitch == 0:
+        limit = _metal_rule(t, names, m, "w_max_unslotted")
+        return _auto_plane(usable, interior, smin, hole_min, round(limit / dbu) if limit else None, g, m)
+
+    web = int(_snap(width / dbu, g))
+    step = int(_snap(pitch / dbu, g))
+    gap = step - web
+    if gap < smin or 4 * gap**2 <= hole_min:
+        raise MeshError("%s: increase the pitch to leave room for legal openings" % m, "layers")
+    bb = usable.bbox()
+    vertical = bb.height() > bb.width()
+    u0, v0, u1, v1 = (bb.bottom, bb.left, bb.top, bb.right) if vertical else (
+        bb.left, bb.bottom, bb.right, bb.top)
+    rim = max(wmin, int(_snap(web / 2, g)))
+    start_u, start_v = (int(_snap(edge + rim, g)) for edge in (u0, v0))
+    slits = db.Region()
+    for row, v in enumerate(range(start_v, v1, step)):
+        start = start_u - 2 * step if row % 2 else start_u
+        for u in range(start, u1, 4 * step):
+            rect = db.Box(v, u, v + gap, u + 4 * gap) if vertical else db.Box(u, v, u + 4 * gap, v + gap)
+            slits.insert(rect)
+    openings = _open(slits & interior, smin, g).merged()
+    if hole_min:
+        openings = openings.with_area(math.floor(hole_min) + 1, None, False)
+    return usable - openings
+
+
 def _cuts(crossing, cut, space, enc, g, array_space=None):
-    """Region of cuts (dbu) inside ``crossing``, each enclosed by ``enc``: per polygon, the largest centred array in
-    its bounding box, keeping the cuts whose enclosure lies inside the crossing."""
+    """(cuts, hit): the Region of cuts (dbu) inside ``crossing``, each enclosed by ``enc`` (per polygon, the largest
+    centred array in its bounding box, keeping the cuts whose enclosure lies inside the crossing), and the Region
+    of the crossing's polygons that got at least one."""
     out = db.Region()
+    hit = []
+    boxes = []
     for poly in crossing.each():
         bb = poly.bbox()
         sp = space
@@ -142,22 +235,63 @@ def _cuts(crossing, cut, space, enc, g, array_space=None):
             continue
         x0 = bb.left + int(_snap((bb.width() - (nx * cut + (nx - 1) * sp)) / 2.0, g, up=False))
         y0 = bb.bottom + int(_snap((bb.height() - (ny * cut + (ny - 1) * sp)) / 2.0, g, up=False))
+        if poly.is_box():
+            # a rectangle holds the whole centred array (nx and ny were sized to its bounding box): no test needed
+            boxes += [db.Box(x0 + i * (cut + sp), y0 + j * (cut + sp), x0 + i * (cut + sp) + cut,
+                             y0 + j * (cut + sp) + cut) for i in range(nx) for j in range(ny)]
+            hit.append(poly)
+            continue
         cand = db.Region([db.Box(x0 + i * (cut + sp) - enc, y0 + j * (cut + sp) - enc,
                                  x0 + i * (cut + sp) + cut + enc, y0 + j * (cut + sp) + cut + enc)
                           for i in range(nx) for j in range(ny)])
         cand.merged_semantics = False
         keep = cand.inside(db.Region(poly))
         # each kept cut on its own (grown, the boxes touch: a merged sizing would join them into bars)
-        out.insert([db.Box(b.left + enc, b.bottom + enc, b.right - enc, b.top - enc)
-                    for b in (q.bbox() for q in keep.each())])
-    return out
+        kept = [db.Box(b.left + enc, b.bottom + enc, b.right - enc, b.top - enc)
+                for b in (q.bbox() for q in keep.each())]
+        if kept:
+            boxes += kept
+            hit.append(poly)
+    if boxes:
+        out.insert(boxes)
+    return out, db.Region(hit) if hit else db.Region()
+
+
+class _Owners:
+    """Which of some polygons holds a point: a bucket grid over their bounding boxes, then ``Polygon.inside``."""
+
+    def __init__(self, polys, cells=64):
+        self.polys = polys
+        self.buckets = {}
+        if not polys:
+            return
+        bb = db.Box()
+        for _, poly in polys:
+            bb += poly.bbox()
+        self.x0, self.y0 = bb.left, bb.bottom
+        self.step = max(1, max(bb.width(), bb.height()) // cells + 1)
+        for k, (_, poly) in enumerate(polys):
+            b = poly.bbox()
+            for cx in range((b.left - self.x0) // self.step, (b.right - self.x0) // self.step + 1):
+                for cy in range((b.bottom - self.y0) // self.step, (b.top - self.y0) // self.step + 1):
+                    self.buckets.setdefault((cx, cy), []).append(k)
+
+    def at(self, p):
+        if not self.polys:
+            return None
+        key = ((p.x - self.x0) // self.step, (p.y - self.y0) // self.step)
+        for k in self.buckets.get(key, ()):
+            i, poly = self.polys[k]
+            if poly.bbox().contains(p) and poly.inside(p):
+                return i
+        return None
 
 
 def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), keepouts=(), offset=0.0,
-         slot_above=0.0, label="", dbu=0.001, pdk="sky130A"):
+         slot_above=0.0, label="", dbu=0.001, pdk="sky130A", protected=None):
     """({layer name: Region in dbu}, report). ``outline``: DBox/DPolygon (um) or Region (dbu). ``keepouts``: a list
     of those, kept clear on every layer, or {metal: [shapes] or Region} kept clear on that metal only (key None:
-    on all), as ``existing`` gives them."""
+    on all), as ``existing`` gives them. In plane mode, ``protected`` is a Region kept solid, e.g. via enclosures."""
     R = PDKS[pdk]
     t = pdk_rules.get(pdk)
     names = _NAMES[pdk]
@@ -180,8 +314,15 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
 
     metal = {}
     for m, d, w, p, space in spec:
-        usable = area_out - keep_for(m).sized(round(space / dbu))
-        r = _strips(bbox, usable, m, d, w, p, space, offset, slot_above, g, dbu)
+        clearance = int(_snap(space / dbu, g))
+        if d == "plane" and w == p == 0 and pdk == "sky130A" and _metal_rule(t, names, m, "s_wide"):
+            # Magic's wide-metal halo rounds outward when it checks attached shapes.
+            clearance += g
+        usable = area_out - keep_for(m).sized(clearance)
+        if d == "plane":
+            r = _plane(usable, db.Region() if protected is None else protected, m, w, p, space, t, names, g, dbu)
+        else:
+            r = _strips(bbox, usable, m, d, w, p, space, offset, slot_above, g, dbu)
         r = _open(r, round(_metal_rule(t, names, m, "w") / dbu), g)
         amin = (_metal_rule(t, names, m, "area") or 0) / dbu / dbu
         metal[m] = r.merged().with_area(int(amin), None, False) if amin else r.merged()
@@ -207,10 +348,9 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
             cut_name, csize, cspace = lv[3], lv[4], lv[5]
             enc = round(max(lv[6], lv[7]) / dbu)
             arr = t.rules.get(names[cut_name] + "_s_array") if cut_name in names else None
-            c = _cuts(crossing, round(csize / dbu), round(cspace / dbu), enc, g,
-                      round(arr.value / dbu) if arr is not None else None)
+            c, hit = _cuts(crossing, round(csize / dbu), round(cspace / dbu), enc, g,
+                           round(arr.value / dbu) if arr is not None else None)
             cuts[cut_name] = cuts.get(cut_name, db.Region()) + c
-            hit = crossing.interacting(c)
             got = hit if got is None else got & hit
         if order.index(hi) - order.index(lo) > 1:
             for k in range(order.index(lo) + 1, order.index(hi)):
@@ -218,6 +358,8 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
         joins.append((lo, hi, got))
     # cuts only in crossings that are joined all the way up
     for lo, hi, got in joins:
+        if order.index(hi) - order.index(lo) == 1 and not got.is_empty():
+            continue          # one cut level: every cut was made in a crossing that got it
         for k in range(order.index(lo), order.index(hi)):
             name = levels[order[k]][3]
             cuts[name] = cuts[name].inside(got.sized(1)) if not got.is_empty() else db.Region()
@@ -236,16 +378,16 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
     index = {}
     for i, (m, poly) in enumerate(nodes):
         index.setdefault(m, []).append(i)
-    for k, (lo, hi, got) in enumerate(joins):
-        # each joined crossing lies in one piece of each layer: pieces sharing a crossing are one
-        owner = {}
-        for i in index.get(lo, []) + index.get(hi, []):
-            for x in (got & db.Region(nodes[i][1])).each():
-                key = (k, str(x.bbox()))
-                if key in owner:
-                    parent[find(i)] = find(owner[key])
-                else:
-                    owner[key] = i
+    for lo, hi, got in joins:
+        # each joined crossing lies in one piece of each layer: the two pieces holding it are one
+        owners = [_Owners([(i, nodes[i][1]) for i in index.get(m, [])]) for m in (lo, hi)]
+        for x in got.each():
+            p = x.bbox().center()
+            if not x.inside(p):
+                p = next(x.each_point_hull())
+            a, b = owners[0].at(p), owners[1].at(p)
+            if a is not None and b is not None:
+                parent[find(a)] = find(b)
     comp = {}
     for i, (m, poly) in enumerate(nodes):
         comp.setdefault(find(i), []).append(i)
@@ -262,13 +404,22 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
     kept_metal = db.Region()
     for m in out:
         kept_metal += out[m]
-    for name in list(cuts):
-        cuts[name] = cuts[name] & kept_metal.sized(0)
+    if dropped:           # cuts of a dropped piece go with it
+        for name in list(cuts):
+            cuts[name] = cuts[name] & kept_metal.sized(0)
     for m, r in pads.items():
         out[m] = out.get(m, db.Region()) + (r & kept_metal)
     for name, r in cuts.items():
         if not r.is_empty():
             out[name] = r
+
+    if spec[0][1] == "plane":
+        m = spec[0][0]
+        limit = _metal_rule(t, names, m, "w_max_unslotted")
+        r = out.get(m)
+        if limit and r is not None and not r.sized(-round(limit / (2 * dbu))).is_empty():
+            raise MeshError("%s: metal exceeds the %g um width limit after cutting. "
+                            "Use a narrower web or adjust the pitch or outline." % (m, limit), "layers")
 
     area = area_out.area() * dbu * dbu
     rep = {"layers": {}, "cuts": {n: r.count() for n, r in cuts.items()}, "area_um2": area, "label": label,
@@ -289,10 +440,10 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
     return out, rep
 
 
-def existing(layout, cell, outline, layers, pdk="sky130A", skip=()):
+def existing(layout, cell, outline, layers, pdk="sky130A", skip=(), ignore=None):
     """{metal: Region (dbu)} of what ``cell`` already has (all levels) on each metal of the mesh's layers and on
     the metals a pad between them would use, near ``outline``: the keep-outs for a mesh drawn over existing
-    layout. Instances of cells in ``skip`` (cell indices: an older mesh) are left out."""
+    layout. ``skip`` lists cell indices to omit, and ``ignore`` is a selected shape being replaced."""
     t = pdk_rules.get(pdk)
     names = _NAMES[pdk]
     order = _stack(pdk)
@@ -301,18 +452,60 @@ def existing(layout, cell, outline, layers, pdk="sky130A", skip=()):
     area = _region(outline, layout.dbu).bbox().enlarged(2000, 2000)
     out = {}
     for m in order[lo:hi + 1]:
-        it = db.RecursiveShapeIterator(layout, cell, layout.layer(*t.layer(names[m])), area)
+        li = layout.layer(*t.layer(names[m]))
+        it = db.RecursiveShapeIterator(layout, cell, li, area)
         if skip:
             it.unselect_cells(list(skip))
-        out[m] = db.Region(it).merged()
+        if ignore is None or ignore.layer != li:
+            out[m] = db.Region(it).merged()
+            continue
+        kept = db.Region()
+        while not it.at_end():
+            shape = it.shape()
+            if shape != ignore and (shape.is_box() or shape.is_polygon() or shape.is_path()):
+                kept.insert(it.trans() * shape.polygon)
+            it.next()
+        out[m] = kept.merged()
     return out
+
+
+def plane_connections(layout, cell, outline, metal, pdk):
+    """Metal to preserve around existing via cuts and net labels on the selected layer."""
+    table = pdk_rules.get(pdk)
+    metal_name = _NAMES[pdk].get(metal)
+    if metal not in _stack(pdk):
+        raise MeshError("%s is not a metal layer" % metal, "layers")
+    area = _region(outline, layout.dbu).bbox().enlarged(2000, 2000)
+    protected = db.Region()
+    for lower, upper in zip(table.stack, table.stack[1:]):
+        name, cut, enc_lo, enc_hi = lower
+        if metal_name not in (name, upper[0]):
+            continue
+        cut_layer = layout.find_layer(*table.layer(cut))
+        if cut_layer is None:
+            continue
+        cuts = db.Region(db.RecursiveShapeIterator(layout, cell, cut_layer, area))
+        enc = table.um(enc_lo if metal_name == name else enc_hi)
+        protected += cuts.sized(math.ceil(enc / layout.dbu - 1e-9))
+    label_layer = layout.find_layer(*table.label[metal_name])
+    if label_layer is not None:
+        grid = max(1, round(table.grid / layout.dbu))
+        labels = db.RecursiveShapeIterator(layout, cell, label_layer, area)
+        while not labels.at_end():
+            shape = labels.shape()
+            if shape.is_text():
+                point = labels.trans() * shape.text.position()
+                protected.insert(db.Box(int(_snap(point.x, grid, up=False)), int(_snap(point.y, grid, up=False)),
+                                        int(_snap(point.x, grid)), int(_snap(point.y, grid))).enlarged(grid, grid))
+            labels.next()
+    return protected.merged()
 
 
 def draw(layout, cell, label="", **kw):
     """Draw the mesh into ``cell`` with ``label`` (the net) on every layer of it. Returns the report."""
-    regs, rep = mesh(dbu=layout.dbu, label=label, **kw)
-    insert(layout, cell, regs, label, kw.get("layers", (("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0))),
-           kw.get("pdk", "sky130A"))
+    layers = tuple(kw.pop("layers", (("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0))))
+    regs, rep = mesh(dbu=layout.dbu, label=label, layers=layers, **kw)
+    insert(layout, cell, regs, label, layers, kw.get("pdk", "sky130A"))
     return rep
 
 
@@ -320,8 +513,12 @@ def insert(layout, cell, regs, label, layers, pdk="sky130A"):
     """Put ``mesh``'s regions into ``cell``, the net's label on each layer of ``layers``."""
     t = pdk_rules.get(pdk)
     names = _NAMES[pdk]
+    layers = tuple(layers)
+    plane_metals = {m for m, pattern, *_ in layers if pattern == "plane"}
     for name, reg in regs.items():
-        cell.shapes(layout.layer(*t.layer(names[name]))).insert(reg)
+        # Simple polygons avoid oversized, bridged GDS boundaries on planes with many holes.
+        shapes = reg.decompose_trapezoids_to_region() if name in plane_metals else reg
+        cell.shapes(layout.layer(*t.layer(names[name]))).insert(shapes)
     if label:
         from klayout_tools.schematic.terminals import inside_point
         for m, *_ in _plan(layers, pdk):

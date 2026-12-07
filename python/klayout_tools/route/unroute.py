@@ -37,9 +37,12 @@ class NoConnection(ValueError):
     pass
 
 
-def _stack(layout, table):
-    """[(metal name, layer index)] bottom up, and [(cut name, layer index, lower k, upper k)] between them."""
-    metals = [(n, layout.find_layer(*table.layer(n))) for n in DEFAULT_LAYERS[table.name]]
+def _stack(layout, table, sidecar=None):
+    """[(metal name, layer index)] bottom up, and [(cut name, layer index, lower k, upper k)] between them: the
+    router's metals for this link (met4 too with an RTL block, ``schematic.check.routing_layers``)."""
+    from klayout_tools.schematic.check import routing_layers
+    names = routing_layers(sidecar, table) if sidecar else DEFAULT_LAYERS[table.name]
+    metals = [(n, layout.find_layer(*table.layer(n))) for n in names]
     metals = [(n, li) for n, li in metals if li is not None]
     cut_of = {m: c for m, c, _, _ in table.stack}
     cuts = []
@@ -97,7 +100,7 @@ def _split(box, others):
 def plan(layout, cell, table, at, sidecar=None, layer=None):
     """What ``connection`` would remove: ({metal layer index: Region}, [cut shapes]) for the wire at ``at`` (a
     DPoint) on ``layer`` (a metal name; default the highest routing metal with an owned shape there)."""
-    metals, cuts = _stack(layout, table)
+    metals, cuts = _stack(layout, table, sidecar)
     p = at.to_itype(layout.dbu)
     probe = db.Box(p, p)
     seed = None
@@ -270,7 +273,7 @@ def connection(layout, cell, table, at, sidecar=None, layer=None, grow=True):
     """Remove the stretch of routing at ``at`` between its two nearest junctions (``plan``) from ``cell``; the
     caller wraps it in an undo transaction. Returns {metal name: um2 removed}."""
     removed, cut_shapes = plan(layout, cell, table, at, sidecar, layer)
-    names = {li: n for n, li in _stack(layout, table)[0]}
+    names = {li: n for n, li in _stack(layout, table, sidecar)[0]}
     out = {}
     for li, region in removed.items():
         if region.is_empty():

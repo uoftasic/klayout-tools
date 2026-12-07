@@ -397,7 +397,8 @@ class RtlUI:
         ordered = sorted(rows, key=lambda row: row[1] == "Ready")
         choices = {f"{name} · {status}": (name, status, rect) for name, status, rect in ordered}
         groups = rtl.edge_repairs(layout, cv.cell, sc, path, tracks)
-        repairs = {f"Move pins to resized {edge} edge ({len(pins)})": edge for edge, pins in sorted(groups.items())}
+        repairs = {f"Move the {edge} edge's pins onto its tracks ({len(pins)})": edge
+                   for edge, pins in sorted(groups.items())}
         pick = pya.InputDialog.ask_item(
             title, f"{problems} of {len(rows)} pins need attention. Pick an edge to move or a pin to place.",
             [*repairs, *choices], 0,

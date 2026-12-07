@@ -42,6 +42,56 @@ class TestGeometry(unittest.TestCase):
         self.assertEqual(rep["dropped"], {})
         self.assertTrue(0.2 < rep["layers"]["met1"]["density"] < 0.3)
 
+    def test_perforated_plane_with_keepout(self):
+        import klayout.db as db
+        from klayout_tools.gen import metal_mesh as mm
+        outline = db.Region(_L().to_itype(0.001))
+        keep = db.Region(db.Box(5100, 4800, 9100, 9300))
+        for pdk, space in (("sky130A", 280), ("gf180mcuD", 300)):
+            with self.subTest(pdk=pdk):
+                regs, rep = mm.mesh(outline, [("met1", "plane", 1.0, 4.0)], keepouts=[keep], pdk=pdk)
+                self.assertEqual(set(regs), {"met1"})
+                self.assertEqual(rep["cuts"], {})
+                plane = regs["met1"]
+                self.assertEqual(plane.count(), 1)
+                self.assertGreater(plane.holes().count(), 20)
+                self.assertTrue(any(h.bbox().width() >= 3 * h.bbox().height() for h in plane.holes().each()))
+                self.assertTrue((plane - outline).is_empty())
+                self.assertTrue((plane & keep.sized(space)).is_empty())
+                self.assertTrue(0.35 < rep["layers"]["met1"]["density"] < 0.50)
+                self.assertTrue(rep["density_ok"])
+        with self.assertRaisesRegex(mm.MeshError, "width limit"):
+            mm.mesh(outline, [("met1", "plane", 5.0, 18.0)])
+
+    def test_automatic_slots_preserve_legal_metal(self):
+        import klayout.db as db
+        from klayout_tools.gen import metal_mesh as mm
+
+        layers = [("met1", "plane", 0, 0)]
+        for pdk, limit, slot_width in (("sky130A", 4000, 280), ("gf180mcuD", 30000, 300)):
+            with self.subTest(pdk=pdk):
+                # A long strap below the width limit needs zero openings.
+                strap = db.Region(db.Box(0, 0, 150000, limit - 5))
+                regs, _ = mm.mesh(strap, layers, pdk=pdk)
+                self.assertTrue((regs["met1"] ^ strap).is_empty())
+
+                # A plate just over the width limit needs only one minimum-width slit.
+                plate = db.Region(db.Box(0, 0, limit + 100, limit + 100))
+                regs, _ = mm.mesh(plate, layers, pdk=pdk)
+                metal = regs["met1"]
+                self.assertTrue(metal.sized(-(limit // 2)).is_empty())
+                self.assertEqual(metal.count(), 1)
+                self.assertEqual(metal.holes().count(), 1)
+                opening = next(metal.holes().each()).bbox()
+                self.assertEqual(min(opening.width(), opening.height()), slot_width)
+                self.assertGreater(metal.area(), 0.99 * plate.area())
+
+                large = db.Region(db.Box(0, 0, 240000, 180000))
+                regs, _ = mm.mesh(large, layers, pdk=pdk)
+                metal = regs["met1"]
+                self.assertTrue(metal.sized(-(limit // 2)).is_empty())
+                self.assertGreater(metal.area(), 0.99 * large.area())
+
     def test_slots_skip_level_and_floating(self):
         import klayout.db as db
         from klayout_tools.gen import metal_mesh as mm
@@ -97,6 +147,9 @@ def _check(test, pdk, cases, work, pcell="METAL_MESH"):
             else:
                 from tests.gen.test_gf180 import _drc
                 kl, _ = _drc(ly, name, w)
+                if params.get("dir_a") in ("plane", "plane_auto"):
+                    # The standalone plane has no active devices or dummy COMP fill.
+                    kl = [rule for rule in kl if rule != "DCF.1a"]
                 test.assertEqual(kl, [])
             test.assertEqual(verify.magic_drc(gds, name, w, pdk=pdk), {})
             # one net: the mesh's metals and cuts are one connected piece
@@ -128,6 +181,7 @@ class TestDrcSky130(unittest.TestCase):
         work = tempfile.mkdtemp(prefix="mesh_")
         try:
             _check(self, "sky130A", {
+                "mm_m1_plane": {"shape": db.DBox(0, 0, 240, 180), "dir_a": "plane_auto", "label": "VSS"},
                 "mm_m1_m2": {"shape": _L(), "label": "VSS"},
                 "mm_m3_m4_slots": {"shape": db.DBox(0, 0, 30, 25), "metal_a": "met3", "metal_b": "met4",
                                    "width_a": 6.0, "pitch_a": 9.0, "width_b": 1.5, "pitch_b": 5.0,
@@ -146,6 +200,7 @@ class TestDrcGf180(unittest.TestCase):
         work = tempfile.mkdtemp(prefix="mesh_gf_")
         try:
             _check(self, "gf180mcuD", {
+                "mm_gf_m1_plane": {"shape": db.DBox(0, 0, 240, 180), "dir_a": "plane_auto", "label": "VSS"},
                 "mm_gf_m1_m2": {"shape": _L(), "width_a": 1.0, "pitch_a": 4.0, "width_b": 2.0, "pitch_b": 5.0,
                                 "label": "VSS"},
                 "mm_gf_m2_m4": {"shape": db.DBox(0, 0, 25, 25), "metal_a": "met2", "metal_b": "met4",

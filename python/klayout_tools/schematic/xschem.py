@@ -2,7 +2,7 @@
 xschem in batch the way designs/build.py does:
 
     xschem --rcfile $PDK_ROOT/<pdk>/libs.tech/xschem/xschemrc -q -x -r -n -o <out>
-           --tcl "set lvs_netlist 1; set top_is_subckt 1; append XSCHEM_LIBRARY_PATH :<sch dir>" <sch>
+           --tcl "set lvs_netlist 1; set top_is_subckt 1; set lvs_ignore 1; append XSCHEM_LIBRARY_PATH :<sch dir>" <sch>
 
 run from the schematic's folder, whose own symbols (your blocks) are found
 through the library path. The netlist goes to ``out_dir``, never next to the
@@ -318,7 +318,7 @@ def schematic_positions(sch, pdk=None, *, top_positions=None, search_dirs=()):
                     bx, by = top_positions[bit][:2]
                 coord = (bx, by, grot, gflip)
                 out[key] = coord
-                if sp and not bit.startswith(sp):
+                if sp:      # xschem prepends spiceprefix even to a name that starts with it: XM9 -> XXM9
                     prefixed[prefix + sp + bit] = coord
                 if sub_sch is not None:
                     walk(sub_sch, key + "/", child_mat, (bx, by), stack | {real})
@@ -369,7 +369,9 @@ def netlist(sch, pdk, out_dir, timeout=TIMEOUT, *, positions=None):
     if os.path.exists(out):
         os.remove(out)
     here = os.path.dirname(sch)
-    tcl = "set lvs_netlist 1; set top_is_subckt 1; append XSCHEM_LIBRARY_PATH :[pwd]"
+    # lvs_ignore 1: symbols marked lvs_ignore (a testbench's stimulus sources, contract symbols.md) leave the
+    # netlist, as they leave LVS (SCH-11)
+    tcl = "set lvs_netlist 1; set top_is_subckt 1; set lvs_ignore 1; append XSCHEM_LIBRARY_PATH :[pwd]"
     cmd = [exe, "--rcfile", rc, "-q", "-x", "-r", "-n", "-o", os.path.abspath(out_dir), "--tcl", tcl]
     if positions is not None:
         cmd.extend(("--command", _POSITION_COMMAND))

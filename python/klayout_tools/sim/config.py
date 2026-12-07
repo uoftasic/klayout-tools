@@ -65,14 +65,30 @@ class Config:
             if value not in VIEWS:
                 raise ConfigError("%s: unknown view %r (have %s)" % (where, value, ", ".join(VIEWS)))
 
+    # the xschem contract's keys (docs/contracts/xschem/sim-config.md, SIM-8): ``version`` is checked, ``models``
+    # kept for reference; ``analyses``, ``output`` and ``control`` are already in xschem's netlist (SIMCMD and
+    # SIMMODELS), so they are read and left alone
+    CONTRACT_KEYS = ("version", "models", "analyses", "output", "control")
+
     @classmethod
     def load(cls, path):
         with open(path) as f:
             data = json.load(f)
-        unknown = set(data) - {"default", "cells", "instances", "layouts", "substrate", "views"}
+        if not isinstance(data, dict):
+            raise ConfigError("%s: not a JSON object" % path)
+        unknown = set(data) - {"default", "cells", "instances", "layouts", "substrate", "views", *cls.CONTRACT_KEYS}
         if unknown:
             raise ConfigError("%s: unknown keys %s" % (path, ", ".join(sorted(unknown))))
-        return cls(base=os.path.dirname(os.path.abspath(path)), **data)
+        version = data.get("version")
+        if version is not None:
+            from klayout_tools.schematic.listener import CONTRACT_VERSION
+            if not isinstance(version, str) or version.split(".")[0] != CONTRACT_VERSION.split(".")[0]:
+                raise ConfigError("%s: version %r; this klayout-tools reads contract %s.x" % (
+                    path, version, CONTRACT_VERSION.split(".")[0]))
+        contract = {k: data.pop(k) for k in cls.CONTRACT_KEYS if k in data}
+        cfg = cls(base=os.path.dirname(os.path.abspath(path)), **data)
+        cfg.contract = contract
+        return cfg
 
     def path(self, p):
         return p if os.path.isabs(p) or self.base is None else os.path.join(self.base, p)

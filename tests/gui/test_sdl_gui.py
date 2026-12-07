@@ -62,9 +62,9 @@ class TestSdlGui(unittest.TestCase):
                                "Harden RTL block...", "RTL hardening status", "RTL run history...", "Open hardened block in OpenROAD"]],
                 ["Route", route],
                 ["Verify", ["DRC visible area", "Live DRC", "Clear live DRC markers", "Locate short", "Locate open",
-                            "Run LVS (KLayout deck)", "Power ERC", "Tapeout checks (density, antenna)",
+                            "Run LVS (KLayout deck)", "Sign off (Magic DRC, netgen LVS)", "Power ERC", "Tapeout checks (density, antenna)",
                             "Draw fill keepout"]],
-                ["Generators", ["Metal mesh over selection (or edit selected mesh)...", "Via wall around selection..."]],
+                ["Generators", ["Place cell (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER...)...", "Metal mesh over selection (or edit selected mesh)...", "Via wall around selection..."]],
                 ["Extract and save", ["Extract parasitics (kpex)...", "Save tapeout GDS...",
                                       "Save tapeout GDS with fill..."]],
             ]
@@ -91,11 +91,13 @@ class TestSdlGui(unittest.TestCase):
                 "route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
                 "route.label_ports", "route.grow_small_metal",
                 "verify.drc_visible", "verify.drc_live", "verify.drc_clear", "verify.save_tapeout", "verify.lvs",
-                "verify.pex", "verify.erc", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
-                "gen.metal_mesh", "gen.via_wall",
+                "verify.pex", "verify.erc", "verify.signoff", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
+                "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
             ]))
             self.assertTrue(notes["clean"]["clean"], notes["clean"])
             self.assertEqual(notes["lvs"], {"status": "done", "matched": True, "message": "LVS: match", "browser": True})
+            self.assertEqual(notes["signoff"], {"status": "done", "message": "Sign off: Magic DRC clean, netgen LVS match",
+                                                "issues": [], "shown": 1})
             self.assertEqual(notes["erc"], [])
             tc = notes["tapeout_checks"]                                # PLT-6
             self.assertIsNone(tc["error"], tc)
@@ -150,14 +152,38 @@ class TestSdlGui(unittest.TestCase):
                 self.assertIn("x1 hardened", notes["rtl_harden"])
             self.assertTrue(notes["sidebar"])
             self.assertTrue(notes["bandgap_sidebar"])
+            # SCH-9, SCH-10: a select_instances over the socket selects XM1; a push runs the update once
+            self.assertEqual(notes["xschem_sibling"], ["not_linked", "ota5t"])   # no .sch, then the .sch beside it
+            sel = notes["xschem_select"]
+            self.assertEqual((sel["reply"].get("type"), sel["reply"].get("found"), sel["reply"].get("missing")),
+                             ("ack", ["M1"], ["M404"]), sel["reply"])
+            self.assertEqual(sel["selected"], 1)
+            self.assertEqual(notes["xschem_push"], {"cell": "ota5t", "busy": "busy", "reports": 1, "pending": None,
+                                                    "unlinked": "not_linked"})
+            unlinked = notes["unlinked_tools"]
+            for aid in ("gen.place_cell", "gen.metal_mesh", "gen.via_wall", "verify.pex"):
+                self.assertTrue(unlinked[aid][0], aid)
+            self.assertEqual(notes["place_cell"], {"offered": True, "placed": ["sky130_tools", "CC_ARRAY"],
+                                                   "mode": "instance", "lib": "sky130_tools", "cell": "CC_ARRAY"})
+            self.assertEqual(unlinked["route.all"], [False, "Needs a schematic link: Import schematic first"])
             self.assertTrue(notes["well_group_undo"])
             self.assertTrue(notes["place_again_undo"])
             self.assertTrue(notes["routing_order"])
             self.assertEqual(notes["names"], {"labels": True, "follow": True, "shown": ["XM1", "XM2"], "off": True})
             self.assertTrue(notes["fit_room"])
             self.assertEqual(notes["metal_mesh"], {"made": True, "kept_away": True, "undone": True, "edit_undone": True,
-                                                   "edited": {"found": True, "prefilled": True, "fewer": True,
+                                                   "edited": {"found": True, "prefilled": True, "more": True,
                                                               "kept_away": True, "stored": True}})
+            self.assertTrue(notes["mesh_reopened"])
+            self.assertTrue(notes["mesh_slit_polygon"])
+            from klayout_tools.verify import signoff
+            mesh_gds = os.path.join(work, "ota_with_mesh.gds")
+            mesh_top = notes["mesh_drc_top"]
+            self.assertEqual(signoff.klayout_drc(mesh_gds, mesh_top, work), {})
+            self.assertEqual(signoff.magic_drc(mesh_gds, mesh_top, work), {})
+            polygon_gds = os.path.join(work, "slit_polygon.gds")
+            self.assertEqual(signoff.klayout_drc(polygon_gds, "SLIT_POLYGON", work), {})
+            self.assertEqual(signoff.magic_drc(polygon_gds, "SLIT_POLYGON", work), {})
             self.assertEqual(notes["via_wall"], {"made": True, "outside": True, "undone": True})
             self.assertEqual(notes["device_setup"], {"detected": True, "file": True, "kinds": True, "redrawn": True})
             self.assertTrue(notes["cc_array_placement"])          # CC_ARRAY by drag, with its defaults

@@ -58,6 +58,7 @@ RDB_NAME = "SDL connectivity"
 TICK_MS = 150
 FOLLOW_MS = 300          # SCH-1: polling xschem while it answers
 FOLLOW_IDLE_MS = 3000    # ... and while it does not (no xschem, or no listen port)
+LISTEN_IDLE_MS = 500     # SCH-9: while xschem-tools has a connection open, check it for idle and unsent replies
 MAX_LIVE_UM = 2000.0          # larger cells also get a hierarchy size check
 MAX_LARGE_CELL_OBJECTS = 2000
 FILTER = "xschem schematics and netlists (*.sch *.spice *.spc *.sp *.cir *.net *.cdl);;xschem schematics (*.sch);;" \
@@ -83,6 +84,20 @@ def _small_hierarchy(layout, cell):
 
     return count(cell) <= MAX_LARGE_CELL_OBJECTS
 
+
+
+NETLIST_EXT = (".spice", ".sp", ".cir", ".cdl", ".net")
+
+
+def _same_schematic(src):
+    """The real paths a link source answers to for xschem: itself, and for a netlist (``ota5t.spice``) the
+    xschem schematic of the same name next to it (``ota5t.sch``), which xschem-tools names in its requests."""
+    real = os.path.realpath(src)
+    out = {real}
+    stem, ext = os.path.splitext(real)
+    if ext.lower() in NETLIST_EXT and os.path.isfile(stem + ".sch"):
+        out.add(stem + ".sch")
+    return out
 
 class SdlUI:
     def __init__(self):
@@ -116,6 +131,15 @@ class SdlUI:
         self.follow_timer.interval = FOLLOW_MS
         self.follow_timer.timeout = self._follow_tick
         self.last_context = None
+        # SCH-9, SCH-10: the listener for xschem-tools' messages (schematic.listener), woken by socket notifiers
+        # on the GUI thread; a timer runs only while a connection is open
+        self.listener = None
+        self.notifiers = {}           # socket fd -> QSocketNotifier
+        self.listen_timer = pya.QTimer(self.mw)
+        self.listen_timer.interval = LISTEN_IDLE_MS
+        self.listen_timer.timeout = self._listen_tick
+        self.push_pending = None      # (view index, cellview index, cell name) of a queued push_to_layout
+        self.pushing = False
         self._actions = []
         self.rtl = None              # the RTL blocks' UI (klayout_tools.rtl.ui.RtlUI), set by the workbench
 
@@ -174,6 +198,7 @@ class SdlUI:
             self._actions.append(a)
         if self.follow:
             self.follow_timer.start()
+        self.start_listener()
 
     # -- helpers ----------------------------------------------------------------------------------------
     def _view(self):
@@ -257,6 +282,10 @@ class SdlUI:
         path = pya.FileDialog.ask_open_file_name("Changed schematic (or netlist)", default, FILTER)
         if not path:
             return
+        self.update_from(v, cv, path)
+
+    def update_from(self, v, cv, path):
+        """Update from schematic ``path`` onto the view's cell: one undo step, the report, then the check."""
         v.transaction("SDL update from schematic")
         try:
             with working("Updating from the schematic"):
@@ -268,6 +297,165 @@ class SdlUI:
             v.commit()
         pya.MessageBox.info("Schematic-driven layout", sess.report_text(rep), pya.MessageBox.Ok)
         self.check()
+
+    # -- messages from xschem-tools (SCH-9, SCH-10; docs/contracts/xschem/messages.md) ----------------------
+    def start_listener(self, port=None):
+        """Listen on 127.0.0.1 ($KT_LAYOUT_PORT, else 2023). A taken port is said once and nothing listens."""
+        from . import listener
+        if self.listener is not None:
+            return self.listener
+        try:
+            self.listener = listener.Server(self, port)
+        except OSError as e:
+            text = "xschem-tools link: port %s is taken (%s); Show in layout and Push to layout from xschem " \
+                   "will not reach this KLayout" % (port or listener.port(), e.strerror or e)
+            print("klayout-tools: " + text)
+            self.mw.message(text, 10000)
+            return None
+        self.listener.on_drop = self._unwatch
+        self._watch(self.listener.fileno())
+        return self.listener
+
+    def stop_listener(self):
+        self.listen_timer.stop()
+        if self.listener is not None:
+            self._unwatch(self.listener.sock)
+            self.listener.close()
+            self.listener = None
+
+    def _watch(self, fd):
+        if fd not in self.notifiers:
+            n = pya.QSocketNotifier(fd, pya.QSocketNotifier.Read, self.mw)
+            n.activated = lambda *_: self._listen_tick()
+            self.notifiers[fd] = n
+
+    def _unwatch(self, sock):
+        n = self.notifiers.pop(sock.fileno(), None)
+        if n is not None:
+            n.setEnabled(False)
+            n.deleteLater()
+
+    def _listen_tick(self):
+        """Accept, read and answer what xschem-tools sent; then run a queued push_to_layout."""
+        if self.listener is None:
+            return
+        self.listener.poll()
+        for sock in self.listener.sockets():
+            self._watch(sock.fileno())
+        if self.listener.conns:
+            if not self.listen_timer.isActive():
+                self.listen_timer.start()
+        else:
+            self.listen_timer.stop()
+        if self.push_pending is not None and not self.pushing:
+            self._run_push()
+
+    def _layout_for(self, schematic):
+        """(view index, cellview index, cell name, link) of the open layout linked to ``schematic``, chosen as
+        messages.md says: the active view's cell, else the one linked cell; ProbeError otherwise."""
+        from .listener import ProbeError
+        want = os.path.realpath(schematic)
+        current = self.mw.current_view_index
+        hits = []
+        for vi in range(self.mw.views()):
+            view = self.mw.view(vi)
+            for ci in range(view.cellviews()):
+                cv = view.cellview(ci)
+                if not cv.is_valid():
+                    continue
+                layout, path = cv.layout(), self._path(cv)
+                got = self.session.link(layout, path)
+                names = sorted(((got or {}).get("cells") or {}))
+                if cv.cell is not None and cv.cell.name in names:          # the shown cell first
+                    names.remove(cv.cell.name)
+                    names.insert(0, cv.cell.name)
+                for name in names:
+                    src = self.session.schematic(layout, path, name)
+                    if src and want in _same_schematic(src):
+                        hits.append((vi, ci, name, id(layout)))
+        if not hits:
+            raise ProbeError("not_linked", "no open layout is linked to %s" % schematic)
+        shown = [h for h in hits if h[0] == current and self.mw.view(h[0]).active_cellview_index == h[1]]
+        if shown:
+            return shown[0][:3]
+        if len({(h[3], h[2]) for h in hits}) == 1:
+            return hits[0][:3]
+        raise ProbeError("ambiguous", "%d open layouts are linked to %s and none is the active one; "
+                                      "switch to the one to use" % (len(hits), schematic))
+
+    def _show_layout(self, vi, ci, name):
+        """Bring the chosen view, cellview and cell forward: (view, cellview)."""
+        if self.mw.current_view_index != vi:
+            self.mw.select_view(vi)
+        v = self.mw.view(vi)
+        if v.active_cellview_index != ci:
+            v.active_cellview_index = ci
+        cv = v.cellview(ci)
+        if cv.cell is None or cv.cell.name != name:
+            cv.cell = cv.layout().cell(name)
+        return v, cv
+
+    def _layout_info(self, cv):
+        f = self._path(cv)
+        return {"file": os.path.abspath(f) if f else None, "cell": cv.cell.name}
+
+    def select_instances(self, schematic, instances):
+        """select_instances: select and zoom to the devices of ``instances`` (paths from the top schematic) in
+        the layout linked to ``schematic``. {"found", "missing", "layout"} for the ack."""
+        from . import importer, xfollow
+        from .listener import ProbeError
+        if self.pushing:
+            raise ProbeError("failed", "KLayout is updating the layout from the schematic; try again")
+        vi, ci, name = self._layout_for(schematic)
+        v, cv = self._show_layout(vi, ci, name)
+        ln = self.session.link(cv.layout(), self._path(cv), cv.cell)
+        found, missing, names = xfollow.match_paths(instances, ln["sidecar"].get("instances") or {})
+        by_name = importer.instances_by_name(cv.cell)
+        chosen, box = [], pya.DBox()
+        for n in names:
+            inst = by_name.get(n)
+            if inst is None:
+                continue
+            p = pya.ObjectInstPath()
+            p.cv_index, p.top = cv.index(), cv.cell.cell_index()
+            p.append_path(pya.InstElement(inst))
+            chosen.append(p)
+            box += inst.dbbox()
+        v.object_selection = chosen
+        if not box.empty():
+            margin = max(box.width(), box.height(), 2.0) * 0.5
+            v.zoom_box(box.enlarged(margin, margin))
+        self._follow_seen()          # xschem's own selection, now shown: Follow xschem selection skips it
+        if instances:
+            self.mw.message("From xschem: %s%s" % (", ".join(names) or "nothing in the layout",
+                                                   "; not in the layout: " + ", ".join(missing) if missing else ""),
+                            5000)
+        return {"found": found, "missing": missing, "layout": self._layout_info(cv)}
+
+    def push_to_layout(self, schematic):
+        """push_to_layout: queue Update from schematic for the layout linked to ``schematic`` (run by the next
+        listener tick, after the ack is sent). {"layout"} for the ack."""
+        from .listener import ProbeError
+        if self.pushing or self.push_pending is not None:
+            raise ProbeError("busy", "an update from the schematic is already queued or running")
+        vi, ci, name = self._layout_for(schematic)
+        self.push_pending = (vi, ci, name, schematic)
+        cv = self.mw.view(vi).cellview(ci)
+        f = self._path(cv)
+        return {"layout": {"file": os.path.abspath(f) if f else None, "cell": name}}
+
+    def _run_push(self):
+        vi, ci, name, schematic = self.push_pending
+        self.pushing = True
+        try:
+            if vi >= self.mw.views() or ci >= self.mw.view(vi).cellviews():
+                self.mw.message("Push to layout: the layout was closed", 8000)
+                return
+            v, cv = self._show_layout(vi, ci, name)
+            self.update_from(v, cv, schematic)     # the .sch xschem saved, also for a layout linked to its netlist
+        finally:
+            self.push_pending = None
+            self.pushing = False
 
     # -- rooms (sdl.rooms) -------------------------------------------------------------------------------
     def _room_of_selection(self, view, cv):

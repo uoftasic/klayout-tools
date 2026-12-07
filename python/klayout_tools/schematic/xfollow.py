@@ -103,3 +103,22 @@ def schematic_nets(sidecar):
     for spec in (sidecar.get("instances") or {}).values():
         out.update(v for v in (spec.get("terminals") or {}).values() if isinstance(v, str))
     return out
+
+
+def match_paths(paths, instances):
+    """Instance paths as xschem-tools sends them (``x2[1]/M1``, messages.md section 3) against a sidecar's
+    ``instances``: (found paths, missing paths, layout instance names). Each path follows ``targets``' rules;
+    a block instance flattened into the layout matches every device inside it."""
+    found, missing, names = [], [], []
+    for path in paths:
+        *blocks, last = path.split("/")
+        kind, hit = targets(Selection(tuple(blocks), ((last, ""),)), instances)
+        if kind != "devices":
+            inside = "/".join(blocks + [last]) + "/"
+            hit = sorted(k for k in instances if k.startswith(inside))
+        if hit:
+            found.append(path)
+            names += [h for h in hit if h not in names]
+        else:
+            missing.append(path)
+    return found, missing, names

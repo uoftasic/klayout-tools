@@ -55,7 +55,9 @@ through the box edge, on the straps, where analog routing can reach them.
    and VPWR and VGND follow the cursor onto the strap pair nearest it, at the nearest edge (met4 on the top and
    bottom; met5 on the sides, with multilayer straps). Click to place both in one undo step. Each pin is its
    strap's width, twice that deep; hardening extends the straps to the edge (`PDN_EXTEND_TO: boundary`), so each
-   pin sits on its strap. **Check RTL pins** reports a supply pin off its strap after the grid settings
+   pin sits on its strap. In a layout with an RTL block, the router, the Route tool (key `4`), Route all, the flight lines
+   and Unroute also use met4, so a wire reaches a supply pin or strap on the top or bottom edge; a pin on met5 (a
+   side edge) needs a met4 landing drawn by hand. **Check RTL pins** reports a supply pin off its strap after the grid settings
    change (place them again), and the size search and **Shrink** move them with the straps. A core ring stops the
    straps inside the room, so supply pins are refused with it. **Remove supply pins** gives the supplies back to
    LibreLane. All selected pins must be on tracks on one edge. Each pin
@@ -63,10 +65,11 @@ through the box edge, on the straps, where analog routing can reach them.
    the whole move. **Undo** restores the group in one step. Harden again to apply an edited plan to a hardened block.
    The pin geometry and labels travel with the layout and are usable by SDL connectivity and routing before the
    first hardening run.
-4. After a resize, use **Check RTL pins…** to review ready, unplaced, off-edge and off-track pins.
-   Choose the affected edge, for example **Move pins to resized top edge (4)**. Orange shows the current
-   pin positions and green shows the proposal. **Apply** moves that edge's pins in one undo step,
-   preserving their order and spacing. The check verifies track alignment, fit and clearance to other
+4. After a resize or a change of cell library, use **Check RTL pins…** to review ready, unplaced, off-edge and
+   off-track pins. Choose the affected edge, for example **Move the top edge's pins onto its tracks (4)**. Orange
+   shows the current pin positions and green shows the proposal. **Apply** moves that edge's pins in one undo
+   step: after a resize they keep their order and spacing; after a library change, whose track grid has another
+   pitch, each pin goes to the nearest track of the new grid, in order and on a track of its own. The check verifies track alignment, fit and clearance to other
    pins. Pins on other edges and existing analog wiring stay in place. Select a flagged pin to re-place
    it individually. The check walks you through: after an edge is applied (or cancelled) it opens again at
    once, and after a flagged pin is placed with a click it opens again, until every pin is ready; close the

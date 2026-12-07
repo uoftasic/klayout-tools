@@ -19,6 +19,7 @@ import tempfile
 import pya
 
 from klayout_tools.core import actions
+from klayout_tools.core import pdk as core_pdk
 from klayout_tools.core import sidecar as sidecar_file
 
 _state = {"runs": {}, "proc": None, "job": None, "action": None, "dialog": None}
@@ -65,7 +66,7 @@ def run(view=None, mode=None):
         work = os.path.join(base, "pex") if base else tempfile.mkdtemp(prefix="kt_pex_")
         os.makedirs(work, exist_ok=True)
         link = sdl.session.link(layout, path, cell) if sdl else None
-        pdk = (link or {}).get("pdk") or "sky130A"
+        pdk = (link or {}).get("pdk") or core_pdk.name(cv.technology) or "sky130A"
         spice = None
         if link is not None:
             spice, _, pdk = _schematic_netlist(sdl, layout, path, cell, pdk, work)

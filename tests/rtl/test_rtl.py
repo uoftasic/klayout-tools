@@ -265,6 +265,29 @@ class TestRtl(unittest.TestCase):
         self.assertTrue(all(rows[name] == "Ready" for name in names))
         self.assertEqual(self.rtl.planned_pins(self.layout, inst)["clk"][1], before["clk"][1])
 
+    def test_edge_repair_after_a_library_change(self):
+        # another cell library: the same edge, a track grid of another pitch. One step puts every pin of the edge
+        # on the new grid, in order and on distinct tracks (placing them one at a time depended on the order)
+        _, sc, _ = self.build()
+        box, inst, _ = self.rtl.room_instance(self.layout, self.top, sc, "x1")
+        self.place(sc, ["clk"], box.left, box.bottom + 15)
+        names = ["q", "a[1]", "a[0]"]
+        self.place(sc, names, box.left + 20, box.top, pitch=1)
+        clk = self.rtl.planned_pins(self.layout, inst)["clk"][1]
+        hd = {("met3", "Y"): (0.34, 0.68), ("met2", "X"): (0.17, 0.34)}
+        rows = {n: st for n, st, _ in self.rtl.pin_preflight(self.layout, self.top, sc, "x1", hd)}
+        self.assertTrue(any(rows[n] == "Off the track grid" for n in names), rows)
+        self.assertEqual(list(self.rtl.edge_repairs(self.layout, self.top, sc, "x1", hd)), ["top"])
+        preview = self.rtl.preview_edge_repair(self.layout, self.top, sc, self.table, "x1", "top", hd)
+        self.assertEqual([n for n, _, _ in preview], names)                 # left to right, as placed
+        xs = [rect.center().x for _, _, rect in preview]
+        self.assertEqual(xs, sorted(xs))
+        self.assertTrue(all(b - a > 0.33 for a, b in zip(xs, xs[1:])), xs)
+        self.rtl.move_edge_pins(self.layout, self.top, sc, self.table, "x1", "top", hd, preview)
+        rows = {n: st for n, st, _ in self.rtl.pin_preflight(self.layout, self.top, sc, "x1", hd)}
+        self.assertTrue(all(rows[n] == "Ready" for n in names), rows)
+        self.assertEqual(self.rtl.planned_pins(self.layout, inst)["clk"][1], clk)
+
     def test_edge_repair_refuses_pins_that_no_longer_fit(self):
         _, sc, _ = self.build()
         box, inst, _ = self.rtl.room_instance(self.layout, self.top, sc, "x1")

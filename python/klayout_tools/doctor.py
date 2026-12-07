@@ -4,7 +4,7 @@ Checks what a new user needs, in the order they need it: the two Salt packages a
 (selected, installed, and known to KLayout), then the tools each step calls (Magic for every device, xschem for
 importing a ``.sch``, netgen and the PDK decks for signoff, kpex for extraction, LibreLane for RTL blocks).
 
-Each finding is (level, what, detail): ``ok``; ``warn`` when only one feature is missing; ``fail`` when the
+Each finding is (level, what, detail): ``ok``; ``info``, said but not a problem; ``warn`` when only one feature is missing; ``fail`` when the
 schematic-to-signoff flow can't run. ``checks()`` returns them; KLayout's klayout-tools > Check installation
 shows the same list.
 """
@@ -58,7 +58,7 @@ def _kmp_python():
     return None
 
 
-def checks(pdk=None):
+def checks(pdk=None, project=None):
     out = []
 
     def add(level, what, detail=""):
@@ -71,8 +71,8 @@ def checks(pdk=None):
     try:
         try:                                           # inside KLayout
             import pya
-            have = pya.Application.version().split()[-1]
-        except (ImportError, AttributeError):
+            have = pya.Application.instance().version().split()[-1]      # an instance method in KLayout 0.30
+        except (ImportError, AttributeError, TypeError):
             import klayout.db as kdb
             have = getattr(kdb, "__version__", "")
         if _vtuple(have) < _vtuple(g["api"]):
@@ -109,7 +109,8 @@ def checks(pdk=None):
             add("ok", "klayout-magic-pcells %s" % kmp.__version__)
         if not os.path.isdir(os.path.join(salt, "klayout-magic-pcells")):
             add("fail", "klayout-magic-pcells is not installed in KLayout",
-                "ln -sfn %s %s" % (os.path.dirname(kpy), os.path.join(salt, "klayout-magic-pcells")))
+                "ln -sfn %s %s" % (os.path.dirname(kpy or os.path.dirname(os.path.dirname(kmp.__file__))),
+                                   os.path.join(salt, "klayout-magic-pcells")))
     except ImportError:
         add("fail", "klayout-magic-pcells not found",
             "install klayout-tools from the Salt package manager (it brings klayout-magic-pcells), "
@@ -157,6 +158,8 @@ def checks(pdk=None):
         rc = os.path.join(tech, "xschem", "xschemrc")
         if not os.path.isfile(rc):
             add("warn", "no xschemrc for %s" % pdk, "%s; importing a .sch needs it" % rc)
+        from . import doctor_xschem          # PLT-9: the xschem-tools side (docs/contracts/xschem)
+        doctor_xschem.checks(add, project)
     tool("netgen", "warn", "LVS with Magic and netgen")
     from . import pdk as pdk_rules
     from .verify.signoff import KLAYOUT_LVS
@@ -174,7 +177,7 @@ def checks(pdk=None):
 
 
 def text(found):
-    mark = {"ok": "  ok  ", "warn": " WARN ", "fail": " FAIL "}
+    mark = {"ok": "  ok  ", "info": " info ", "warn": " WARN ", "fail": " FAIL "}
     lines = ["%s %s%s" % (mark[level], what, ("  (%s)" % detail) if detail else "") for level, what, detail in found]
     fails = sum(1 for f in found if f[0] == "fail")
     warns = sum(1 for f in found if f[0] == "warn")
@@ -193,8 +196,10 @@ def main(argv=None):
     ap.add_argument("--pdk", help="check this PDK instead of $PDK")
     ap.add_argument("--magic", action="store_true",
                     help="also start Magic and draw a device (klayout-magic-pcells' own doctor)")
+    ap.add_argument("--project", help="the folder xschem is started in, for the xschemrc hook check "
+                                      "(default: the current folder)")
     args = ap.parse_args(argv)
-    found = checks(args.pdk)
+    found = checks(args.pdk, args.project)
     print(text(found), flush=True)
     code = 1 if any(f[0] == "fail" for f in found) else 0
     if args.magic and code == 0:

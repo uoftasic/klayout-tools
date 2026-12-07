@@ -1,0 +1,3 @@
+# Project xschemrc, IIC style: PDK setup first, then the project's own settings.
+source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc
+append XSCHEM_LIBRARY_PATH :[file dirname [file normalize [info script]]]

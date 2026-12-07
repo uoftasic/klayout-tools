@@ -93,6 +93,15 @@ in a background process, so the layout stays editable. When it finishes:
 The list comes from `klayout_tools.verify.lvs.mismatches` (`tests/lvs`: a 5T OTA against a schematic with a gate moved
 and a W changed); the GUI test runs it on the routed OTA, which matches.
 
+**Verify > Sign off (Magic DRC, netgen LVS)** is the second opinion from the menu: Magic's full DRC and netgen's
+LVS of the active cell against the same schematic netlist, in a background process
+(`klayout_tools.verify.signoff_run`). The cell is written as klayout-magic-pcells writes its Magic jobs (device
+cells named `<device>__kmp_<hash>`, so Magic does not take a cell named like a device model for a subcircuit).
+When it finishes, a message and the status line say "Sign off: Magic DRC clean, netgen LVS match" or what failed;
+the Issues tab lists each Magic DRC rule with its count (under **DRC**) and a netgen mismatch with the path of its
+log (under **LVS**). Magic gives counts, not places: use Live DRC or the Magic menu to find a rule's markers. The
+files are in `<layout>.kt/signoff/`.
+
 ## Consequences
 
 - The KLayout decks are usable as a **second LVS engine** next to Magic + netgen, and

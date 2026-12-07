@@ -19,6 +19,12 @@ PYTHONPATH=/foss/designs/klayout-tools/python python3 -m klayout_tools doctor
 Every line should read `ok`, ending in `Ready.` A `FAIL` line says what to fix (the [README](../../README.md#install)
 has the install steps). Inside KLayout the same check is **klayout-tools > Check installation…**.
 
+With xschem installed, the doctor also checks the xschem-tools add-on: its version, whether the xschemrc xschem
+reads in the current folder loads it (after the PDK setup), the contract version both sides implement, and the
+two ports (KLayout's listener, `KT_LAYOUT_PORT`, 2023 by default; xschem's Tcl server, 2021). Pass
+`--project DIR` to check the folder xschem starts in. These lines are warnings or `info` only: the flow runs
+without the add-on.
+
 ## 2. A new layout
 
 ```sh
@@ -105,8 +111,8 @@ print("netgen LVS ", signoff.netgen_compare("ota5t.gds", "ota5t", spice, "signof
 EOF
 ```
 
-All four should read `clean` and `True`. The Magic menu in KLayout runs the same Magic DRC and netgen LVS
-interactively.
+All four should read `clean` and `True`. **klayout-tools > More tools > Verify > Sign off (Magic DRC, netgen
+LVS)** runs the Magic and netgen half from KLayout, and the Magic menu runs the same checks interactively.
 
 ## If something goes wrong
 

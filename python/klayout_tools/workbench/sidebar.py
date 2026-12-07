@@ -90,8 +90,10 @@ class LayoutSidebar:
     # which tools need what: "cell" an open cell, "link" a cell linked to a schematic (the default), "rtl" an RTL
     # room picked in the Rooms tab
     NEEDS_CELL = {"schematic.import", "verify.drc_visible", "verify.drc_live", "verify.drc_clear",
-                  "verify.save_tapeout", "verify.erc", "verify.tapeout_checks",
-                  "verify.fill_keepout", "verify.save_filled"}
+                  "verify.save_tapeout", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled",
+                  "verify.pex", "gen.place_cell", "gen.metal_mesh", "gen.via_wall"}
+    WHY_DISABLED = {"cell": "Open a layout cell first", "link": "Needs a schematic link: Import schematic first",
+                    "rtl": "Pick an RTL room in the Rooms tab first"}
 
     def build_tools(self):
         """Fill the tree from ``workbench.menu.FOLDERS`` with the actions registered so far."""
@@ -147,14 +149,16 @@ class LayoutSidebar:
         for action_id, item in self.tool_items.items():
             action = actions.get(action_id)
             if action_id.startswith("rtl."):
-                usable = rtl_room is not None
+                need, usable = "rtl", rtl_room is not None
             elif action_id in self.NEEDS_CELL:
-                usable = cv is not None
+                need, usable = "cell", cv is not None
             else:
-                usable = link is not None
+                need, usable = "link", link is not None
             checked = action is not None and action.checkable and action.is_checked()
             enabled = action is not None and (usable or checked)
             item.setFlags(pya.Qt.ItemIsEnabled if enabled else pya.Qt.NoItemFlags)
+            shortcut = action.shortcut if action is not None else ""
+            item.setToolTip(0, shortcut if enabled else self.WHY_DISABLED[need])
             if action is not None and action.checkable:
                 item.setCheckState(0, pya.Qt.Checked if checked else pya.Qt.Unchecked)
         rtl = self.folders.get("rtl")
@@ -349,6 +353,11 @@ class LayoutSidebar:
         lvs = lvs_run.result(view, cv) if cv else None
         lvs_issues = [("LVS  ·  " + m.text(), m.box)
                       for m in (lvs or {}).get("mismatches", []) if m.kind != "circuit"]
+        from klayout_tools.workbench import signoff as signoff_run
+        signed = signoff_run.result(view, cv) if cv else None
+        signoff_issues = [(text, whole) for text in (signed or {}).get("issues", [])]     # no boxes: the cell
+        drc_issues += [i for i in signoff_issues if i[0].startswith("Magic DRC")]
+        lvs_issues += [i for i in signoff_issues if not i[0].startswith("Magic DRC")]
         all_issues = connectivity_issues + constraint_issues + drc_issues + lvs_issues
         issues = {"All": all_issues, "Connectivity": connectivity_issues, "Constraints": constraint_issues,
                   "DRC": drc_issues, "LVS": lvs_issues}[self.issue_filter.currentText]
@@ -358,6 +367,8 @@ class LayoutSidebar:
         notice = drc.deck_notice.get(key) if drc else None
         if lvs and lvs["status"] in ("running", "error"):
             self.status.setText(lvs["message"])
+        elif signed and signed["status"] in ("running", "error"):
+            self.status.setText(signed["message"])
         elif running:
             self.status.setText("PDK deck running in a fresh process" if drc.job.get("fresh_process")
                                 else "PDK deck running")

@@ -1,7 +1,6 @@
 # klayout-tools
 
-A Virtuoso-style IC layout flow built on KLayout, for the open PDKs (sky130A, gf180mcuD; IHP SG13G2 / SG13CMOS5L
-later). It builds on [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells), whose device PCells
+A Virtuoso-style IC layout flow built on KLayout, for the open PDKs (sky130A, gf180mcuD; IHP coming soon). It builds on [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells), whose device PCells
 are drawn by Magic's own generators, and adds the rest of the flow: schematic-driven layout from xschem, routing
 by hand and by a router, live verification, power devices and power-aware analysis, matched structures,
 supporting generators, and a shared, probe-checked rule table.
@@ -11,14 +10,15 @@ This repository holds the code, the reference designs and the plan ([docs/ROADMA
 ## In KLayout
 
 New here? Run `python3 -m klayout_tools doctor` (or **klayout-tools > Check installation…**), then follow the
-[5T OTA tutorial](docs/guide/tutorial-ota5t.md).
+[5T OTA tutorial](docs/guide/tutorial-ota5t.md). [Limits and workarounds](docs/guide/limits.md) lists what works on which
+PDK, the known problems with a way round them, and the steps still done by hand.
 
 For headless use, the [scripting guide](docs/guide/scripting.md) covers plain Python, gdsfactory and gLayout.
 
 The **Route** tool is the one toolbar button. The top-level **klayout-tools** menu lists the everyday steps (Import
 schematic, Update from schematic, Check connectivity, Route all flight lines, Label ports, Live connectivity, Live
-DRC, Run LVS, Save tapeout GDS); **More tools** has every tool in folders: Schematic, Rooms, RTL block, Route,
-Verify, Extract and save. The cells are in two libraries, `sky130_tools` and `gf180mcu_tools`.
+DRC, Run LVS, Save tapeout GDS); **More tools** has every tool in folders: Schematic, Matched arrays, Rooms, RTL
+block, Route, Verify, Generators, Extract and save. The cells are in two libraries, `sky130_tools` and `gf180mcu_tools`.
 
 **klayout-tools > Layout sidebar** opens a dock with the same folders of tools as a tree, the live-check switches,
 and **Rooms**, **Opens** and **Issues** tabs: select rooms, placed blocks and devices, jump to open connections,
@@ -44,7 +44,7 @@ settings, pins, harden, run status).
 **Verify, Extract and save** ([live-drc.md](docs/guide/live-drc.md), [lvs.md](docs/guide/lvs.md),
 [extraction.md](docs/guide/extraction.md)): live DRC (width and space in-process as you draw, then the PDK's DRC
 deck on the visible or just-edited area, sky130A and gf180mcuD), on-demand LVS with a list of mismatches in the
-sidebar, parasitic extraction with kpex (RC or C netlist and a per-net summary), the power ERC
+sidebar, **Sign off** with Magic DRC and netgen LVS in the background, parasitic extraction with kpex (RC or C netlist and a per-net summary), the power ERC
 ([erc.md](docs/guide/erc.md): latch-up, floating wells and gates, SOA), and **Save tapeout GDS…**, a copy
 without the overlay layers.
 

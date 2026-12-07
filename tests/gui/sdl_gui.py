@@ -9,6 +9,7 @@ import json
 import os
 import traceback
 import time
+from contextlib import contextmanager
 from unittest.mock import Mock, patch
 
 import pya
@@ -68,6 +69,68 @@ def run():
         got = lvs_run.result(v, cv)
         notes["lvs"] = {"status": got["status"], "matched": got.get("matched"), "message": got["message"],
                         "browser": v.num_l2ndbs() > 0}
+        # Verify > Sign off: Magic DRC and netgen LVS in the background, the result in a message and the Issues tab
+        from klayout_tools.workbench import signoff as signoff_run
+        with patch.object(pya.MessageBox, "info") as shown:
+            assert signoff_run.run(v) is not None
+            deadline = time.monotonic() + 600
+            while signoff_run.result(v, cv)["status"] == "running" and time.monotonic() < deadline:
+                pya.QApplication.processEvents()
+                time.sleep(0.05)
+        got = signoff_run.result(v, cv)
+        notes["signoff"] = {"status": got["status"], "message": got["message"], "issues": got["issues"],
+                            "shown": shown.call_count}
+        # SCH-9, SCH-10: xschem-tools' messages, answered by the listener on KLayout's GUI thread
+        import socket
+        import threading
+        from klayout_tools.schematic.listener import ProbeError
+        src = u.session.schematic(cv.layout(), GDS, cv.cell)
+        server = u.listener or u.start_listener(0)
+        got_reply = {}
+
+        def _client():
+            try:
+                with socket.create_connection(("127.0.0.1", server.port), timeout=3) as s:
+                    s.sendall(json.dumps({"version": "0.6.0", "type": "select_instances", "id": "g1",
+                                          "schematic": src, "instances": ["M1", "M404"]}).encode() + b"\n")
+                    got_reply.update(json.loads(s.makefile().readline()))
+            except Exception as e:     # noqa: BLE001
+                got_reply["exception"] = repr(e)
+        client = threading.Thread(target=_client)
+        client.start()
+        deadline = time.monotonic() + 5
+        while client.is_alive() and time.monotonic() < deadline:
+            pya.QApplication.processEvents()
+            time.sleep(0.01)
+        notes["xschem_select"] = {"reply": got_reply, "selected": len(list(v.each_object_selected()))}
+        # a layout imported from ota5t.spice answers for the ota5t.sch next to it (what xschem-tools names)
+        sibling = os.path.splitext(src)[0] + ".sch"
+        try:
+            u._layout_for(sibling)
+            notes["xschem_sibling"] = "matched without a .sch"
+        except ProbeError as e:
+            notes["xschem_sibling"] = e.code
+        import shutil
+        import klayout_tools
+        shutil.copy(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(klayout_tools.__file__)))),
+                                 "designs", "ota5t", "sky130A", "ota5t.sch"), sibling)
+        notes["xschem_sibling"] = (notes["xschem_sibling"], u._layout_for(sibling)[2])
+        with patch.object(pya.MessageBox, "info") as report:
+            ack = u.push_to_layout(src)
+            try:
+                u.push_to_layout(src)
+                busy = None
+            except ProbeError as e:
+                busy = e.code
+            u._run_push()
+        notes["xschem_push"] = {"cell": ack["layout"]["cell"], "busy": busy, "reports": report.call_count,
+                                "pending": u.push_pending}
+        try:
+            u.push_to_layout("/nowhere/other.sch")
+        except ProbeError as e:
+            notes["xschem_push"]["unlinked"] = e.code
+        v.object_selection = []
+        v.zoom_fit()
         # PWR-5: the power ERC on the routed OTA finds nothing
         from klayout_tools.workbench import erc as erc_run
         notes["erc"] = erc_run.run(v)
@@ -391,6 +454,19 @@ def run():
         mly.dbu = 0.001
         mt = mly.create_cell("move_top")
         mcv.cell = mt
+        # an open cell with no schematic link: the sidebar offers what needs only a cell, and says why the rest is off
+        panel.refresh()
+        notes["unlinked_tools"] = {aid: [not panel.tool_items[aid].isDisabled(), panel.tool_items[aid].toolTip(0)]
+                                   for aid in ("gen.place_cell", "gen.metal_mesh", "gen.via_wall", "verify.pex",
+                                               "route.all")}
+        # Generators > Place cell: the libraries' cells are offered; picking one arms the Instance tool with it
+        from klayout_tools.workbench import generators as gen_ui
+        offered = gen_ui.placeable(mv)
+        placed = gen_ui.place_cell(mv, "sky130_tools: CC_ARRAY")
+        notes["place_cell"] = {"offered": "sky130_tools: CC_ARRAY" in offered and "sky130_tools: GUARD_RING" in offered,
+                               "placed": list(placed), "mode": mv.mode_name(),
+                               "lib": mw.get_config("edit-inst-lib-name"), "cell": mw.get_config("edit-inst-cell-name")}
+        mv.switch_mode("select")
         pad = mly.create_cell("contact")
         met = mly.layer(*table.layer("met1"))
         pad.shapes(met).insert(pya.DBox(0, 0, 0.5, 0.5))
@@ -787,7 +863,7 @@ def run():
         rv.transaction("Resize RTL output bus edge")
         rtl.resize(rly, rtop, rsc, "x1", taller, table.grid)
         rv.commit()
-        group = "Move pins to resized top edge (4)"
+        group = "Move the top edge's pins onto its tracks (4)"
         assert u.select_room("x1") >= 3
         # a cancelled repair goes back to the list; closing the list ends the check
         with patch.object(pya.InputDialog, "ask_item", side_effect=[group, "Cancel", None]) as steps:
@@ -994,9 +1070,9 @@ def run():
         mcell, mrep = generators.mesh_over(mesh_view, "VSS", generators.parse_layers(generators.DEFAULT_LAYERS),
                                            outline=box)
         mine = pya.Region(mcell.shapes(m1))
-        notes["metal_mesh"] = {"made": mrep["cuts"].get("via", 0) > 0 and not mine.is_empty(),
+        notes["metal_mesh"] = {"made": not mrep["cuts"] and not mine.holes().is_empty(),
                                "kept_away": (mine.sized(130) & before_m1).is_empty()}
-        # edit it: select the instance, the form comes filled in, a wider pitch draws fewer strips
+        # edit it: select the instance, the form comes filled in, a fixed, fine pitch draws more openings
         minst = next(i for i in mesh_top.each_inst() if i.cell.name == mcell.name)
         sel = pya.ObjectInstPath()
         sel.cv_index, sel.top = mesh_cv.index(), mesh_top.cell_index()
@@ -1004,21 +1080,22 @@ def run():
         mesh_view.object_selection = [sel]
         found = generators.selected_mesh(mesh_view)
         dlg, read, widgets = generators.mesh_dialog(generators.params_of(mcell), exec_dialog=False)
-        widgets["layers"].text = "met1 h 1 8, met2 v 1 8"
+        widgets["layers"].text = "met1 plane 0.4 1.2"
         values = read()
         dlg._destroy()
-        pieces = mrep["layers"]["met1"]["pieces"]
-        ecell, erep = generators.edit_mesh(mesh_view, found, **values)
+        holes = mine.holes().count()
+        ecell, _ = generators.edit_mesh(mesh_view, found, **values)
         mine = pya.Region(ecell.shapes(m1))
         notes["metal_mesh"]["edited"] = {
             "found": found is not None and found.cell.name == mcell.name,
             "prefilled": values["net"] == "VSS" and values["avoid"] is True,
-            "fewer": erep["layers"]["met1"]["pieces"] < pieces,
+            "more": mine.holes().count() > holes,
             "kept_away": (mine.sized(130) & before_m1).is_empty(),
-            "stored": generators.params_of(ecell)["layers"][0] == ("met1", "h", 1.0, 8.0)}
+            "stored": generators.params_of(ecell)["layers"][0] == ("met1", "plane", 0.4, 1.2)}
         mesh_view.clear_object_selection()
         mw.cm_undo()
-        notes["metal_mesh"]["edit_undone"] = generators.params_of(mcell)["layers"][0][3] == 4.0
+        notes["metal_mesh"]["edit_undone"] = generators.params_of(mcell)["layers"] == generators.parse_layers(
+            generators.DEFAULT_LAYERS)
         mw.cm_undo()
         notes["metal_mesh"]["undone"] = not any(c.name.startswith("MESH_") for c in mesh_ly.each_cell())
         # Via wall around the selected instances: a VIA_WALL PCell outside their outline
@@ -1054,6 +1131,118 @@ def run():
         assert array.pcell_parameters_by_name()["variation"] == mismatch
         assert array.cell.child_instances() == 24
         notes["cc_array_placement"] = True
+        from klayout_tools.core import busy
+
+        original_working = busy.working
+        mesh_popups = []
+
+        @contextmanager
+        def checked_mesh_popup(*args, **kwargs):
+            view = mw.current_view()
+            assert not view.is_transacting(), "mesh progress opened during a layout transaction"
+            assert not view.active_cellview().layout().under_construction()
+            mesh_popups.append(args[0])
+            with original_working(*args, **kwargs) as dialog:
+                yield dialog
+                assert not view.is_transacting(), "mesh progress closed during a layout transaction"
+
+        # Save a plane over the original routed OTA and reopen it in a fresh view.
+        mw.load_layout(GDS, "sky130A", 1)
+        saved_view = mw.current_view()
+        saved_cv = saved_view.active_cellview()
+        saved_top = saved_cv.cell
+        saved_mesh, _ = generators.mesh_over(
+            saved_view, "VSS", generators.parse_layers(generators.DEFAULT_LAYERS), outline=saved_top.dbbox())
+        mesh_name = saved_mesh.name
+        saved_path = os.path.join(os.path.dirname(OUT), "ota_with_mesh.gds")
+        saved_cv.layout().write(saved_path)
+        notes["mesh_drc_top"] = saved_top.name
+        mw.load_layout(saved_path, "sky130A", 1)
+        reopened_view = mw.current_view()
+        reopened_cv = reopened_view.active_cellview()
+        reopened_inst = next(inst for inst in reopened_cv.cell.each_inst() if inst.cell.name == mesh_name)
+        saved_params = generators.params_of(reopened_inst.cell)
+        assert saved_params["layers"] == generators.parse_layers(generators.DEFAULT_LAYERS)
+        assert saved_params["net"] == "VSS" and saved_params["avoid"]
+        with patch.object(busy, "working", checked_mesh_popup):
+            edited, _ = generators.edit_mesh(reopened_view, reopened_inst, layers=[("met1", "plane", 1.0, 5.0)])
+        assert generators.params_of(edited)["layers"] == [("met1", "plane", 1.0, 5.0)]
+        mw.cm_undo()
+        assert generators.params_of(edited)["layers"] == saved_params["layers"]
+        notes["mesh_reopened"] = True
+        # Slit a real metal polygon and preserve an edge connection, a via and an existing aperture.
+        polygon_cv = mw.create_layout("sky130A", 1)
+        polygon_view = mw.current_view()
+        polygon_layout = polygon_cv.layout()
+        polygon_cv.cell = polygon_layout.create_cell("SLIT_POLYGON")
+        polygon_top = polygon_cv.cell
+        m2 = polygon_layout.layer(69, 20)
+        plate = pya.DPolygon(pya.DBox(0, 0, 20, 40))
+        hole = pya.DBox(10, 6, 11, 7)
+        plate.insert_hole(list(pya.DPolygon(hole).each_point_hull()))
+        source = polygon_top.shapes(m2).insert(plate)
+        contact_y = 1.8
+        polygon_top.shapes(polygon_layout.layer(68, 44)).insert(pya.DBox(4.925, contact_y - 0.075, 5.075,
+                                                                       contact_y + 0.075))
+        polygon_top.shapes(polygon_layout.layer(68, 20)).insert(pya.DBox(4.8, contact_y - 0.2, 5.2,
+                                                                       contact_y + 0.2))
+        polygon_top.shapes(m2).insert(pya.DBox(20, 5, 23, 6))
+        polygon_top.shapes(polygon_layout.layer(69, 5)).insert(pya.DText("PLATE", 16, 3))
+        selected = pya.ObjectInstPath()
+        selected.cv_index, selected.top, selected.layer, selected.shape = (
+            polygon_cv.index(), polygon_top.cell_index(), m2, source)
+        polygon_view.object_selection = [selected]
+        defaults = generators._mesh_defaults(polygon_view)
+        assert defaults["layers"][0][:2] == ("met2", "plane")
+        assert defaults["net"] == "" and not defaults["avoid"]
+        def press_mesh_button(label):
+            modal_exec = pya.QDialog.exec_
+
+            def click_in_dialog(dialog):
+                errors = []
+
+                def press():
+                    try:
+                        buttons = [child for child in dialog.children() if isinstance(child, pya.QPushButton)]
+                        # A pending refresh can clear the selection while the options are open.
+                        polygon_view.clear_object_selection()
+                        next(button for button in buttons if button.text == label).click()
+                        assert not dialog.visible, "%s left the mesh dialog open" % label
+                    except Exception:
+                        errors.append(traceback.format_exc())
+                        dialog.reject()
+
+                timer = pya.QTimer(dialog)
+                timer.singleShot, timer.interval, timer.timeout = True, 50, press
+                timer.start()
+                result = modal_exec(dialog)
+                assert not errors, errors
+                return result
+
+            with patch.object(pya.QDialog, "exec_", click_in_dialog), patch.object(
+                    pya.MessageBox, "warning", side_effect=AssertionError("Unexpected mesh warning")):
+                return generators.ask_mesh(polygon_view)
+
+        cancelled = press_mesh_button("Cancel")
+        assert cancelled is None and source.is_valid()
+        polygon_view.object_selection = [selected]
+        with patch.object(busy, "working", checked_mesh_popup):
+            slit_mesh = press_mesh_button("OK")
+        assert slit_mesh is not None
+        assert len(mesh_popups) == 2, mesh_popups
+        assert not polygon_view.is_transacting()
+        dbu = polygon_layout.dbu
+        metal = pya.Region(polygon_top.begin_shapes_rec(m2)).merged()
+        assert metal.count() == 1
+        assert metal.holes().count() > 1
+        assert (metal & pya.Region(hole.to_itype(dbu))).is_empty()
+        enc = pya.DBox(4.84, contact_y - 0.16, 5.16, contact_y + 0.16).to_itype(dbu)
+        assert (pya.Region(enc) - metal).is_empty()
+        label = pya.DBox(15.99, 2.99, 16.01, 3.01).to_itype(dbu)
+        assert (pya.Region(label) - metal).is_empty()
+        polygon_layout.write(os.path.join(os.path.dirname(OUT), "slit_polygon.gds"))
+        notes["mesh_slit_polygon"] = True
+
         finish(0)
     except Exception:
         notes["error"] = traceback.format_exc()
