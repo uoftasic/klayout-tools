@@ -197,18 +197,25 @@ RULES = {
 }
 
 # kind, thick oxide (hvi), minimum L in nm (Magic's _check of the same device),
-# threshold-implant layers over the active area, "ld" for extended-drain devices
+# threshold-implant layers over the active area, "ld" for extended-drain devices.
+# vdd: the gate drive Ron and Qg are taken at (power.analysis.sweep.channel); without one, the 1.8 V supply. The
+# g5v0 devices (5 V gate, the extended-drain ones included) are driven at 5 V: their gate is rated 5.5 V (SkyWater's
+# sky130 device documentation), and 1.8 V barely turns them on.
+# cox: gate oxide capacitance, fF/um2, for the gate RC model (power.analysis.gate): eps_ox / toxe with eps_ox 3.9
+# eps0 and toxe from the PDK's tt models (libs.ref/sky130_fd_pr/spice: 11.6 nm on the n and 16 V devices, 11.75 nm
+# on pfet_g5v0d10v5). The 1.8 V devices (toxe 4.148 / 4.23 nm, 8.3 / 8.2 fF/um2) keep gate.COX_FF_UM2's 8.4.
 DEVICES = {
     "nfet_01v8": {"kind": "n", "hv": False, "lmin": 150, "vt": []},
     "nfet_01v8_lvt": {"kind": "n", "hv": False, "lmin": 150, "vt": ["lvtn"]},
     "pfet_01v8": {"kind": "p", "hv": False, "lmin": 150, "vt": []},
     "pfet_01v8_lvt": {"kind": "p", "hv": False, "lmin": 350, "vt": ["lvtn"]},
     "pfet_01v8_hvt": {"kind": "p", "hv": False, "lmin": 150, "vt": ["hvtp"]},
-    "nfet_g5v0d10v5": {"kind": "n", "hv": True, "lmin": 500, "vt": []},
-    "pfet_g5v0d10v5": {"kind": "p", "hv": True, "lmin": 500, "vt": []},
+    "nfet_g5v0d10v5": {"kind": "n", "hv": True, "lmin": 500, "vt": [], "vdd": 5.0, "cox": 2.98},
+    "pfet_g5v0d10v5": {"kind": "p", "hv": True, "lmin": 500, "vt": [], "vdd": 5.0, "cox": 2.94},
     # denmos.1 1.055 um, on the 10 nm grid the waffle uses for L
-    "nfet_g5v0d16v0": {"kind": "n", "hv": True, "lmin": 1060, "vt": [], "ld": True},
-    "pfet_g5v0d16v0": {"kind": "p", "hv": True, "lmin": 1050, "vt": [], "ld": True},   # depmos.1
+    "nfet_g5v0d16v0": {"kind": "n", "hv": True, "lmin": 1060, "vt": [], "ld": True, "vdd": 5.0, "cox": 2.98},
+    "pfet_g5v0d16v0": {"kind": "p", "hv": True, "lmin": 1050, "vt": [], "ld": True, "vdd": 5.0,   # depmos.1
+                       "cox": 2.98},
 }
 MODEL_PREFIX = "sky130_fd_pr__"
 

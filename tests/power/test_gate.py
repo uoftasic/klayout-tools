@@ -61,6 +61,25 @@ class TestStraps(unittest.TestCase):
         c = w.report["W_total_um"] * w.report["L_um"] * gate.COX_FF_UM2 * 1e-3
         self.assertAlmostEqual(mesh["C_gate_pF"], c, delta=0.05 * c)
 
+    def test_thick_oxide_devices_use_their_own_cox(self):
+        """PWR-2: C_ox was the 1.8 V oxide's 8.4 fF/um2 for every device; the 5 V gate devices (toxe 11.6-11.75
+        nm in the PDK's models) now take the rule table's ~2.9-3.0 fF/um2, with or without the sky130_fd_pr__
+        prefix, and an explicit cox still wins."""
+        from klayout_tools.power.analysis import gate
+        from klayout_tools.power.waffle import WaffleParams, build
+        self.assertEqual(gate.cox_of("nfet_01v8"), gate.COX_FF_UM2)
+        self.assertEqual(gate.cox_of("sky130_fd_pr__pfet_01v8_hvt"), gate.COX_FF_UM2)
+        for dev in ("nfet_g5v0d10v5", "pfet_g5v0d10v5", "nfet_g5v0d16v0", "sky130_fd_pr__pfet_g5v0d16v0"):
+            with self.subTest(dev):
+                self.assertTrue(2.8 < gate.cox_of(dev) < 3.1, gate.cox_of(dev))
+        p = WaffleParams(device="nfet_g5v0d10v5", nx=2, ny=2, P=4.0)
+        w = build(p)
+        r = gate.gate_delay(p, pixel=0.1)
+        c = w.report["W_total_um"] * w.report["L_um"] * gate.cox_of(p.device) * 1e-3
+        self.assertAlmostEqual(r["C_gate_pF"], c, delta=0.1 * c)
+        r84 = gate.gate_delay(p, pixel=0.1, cox=gate.COX_FF_UM2)
+        self.assertAlmostEqual(r84["C_gate_pF"] / r["C_gate_pF"], gate.COX_FF_UM2 / gate.cox_of(p.device), places=3)
+
 
 @needs
 @unittest.skipUnless(shutil.which("ngspice"), "needs ngspice")

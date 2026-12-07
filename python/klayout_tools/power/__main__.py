@@ -440,7 +440,8 @@ def main(argv=None):
     p.add_argument("values", nargs="*")
     p.add_argument("--pixel", type=float, default=0.05)
     p.add_argument("--rdrive", type=float, default=0.0, help="driver resistance, ohm")
-    p.add_argument("--cox", type=float, default=8.4, help="gate capacitance per area, fF/um2 (an estimate)")
+    p.add_argument("--cox", type=float, default=None,
+                   help="gate capacitance per area, fF/um2 (default: the device's; 8.4 on the 1.8 V devices)")
     p.add_argument("--compare", help="met1_mesh vs frame_only Elmore maps to this PNG")
     p.add_argument("--finger", action="store_true", help="PWR_FINGER instead of HW_FET")
     p = sub.add_parser("sweep")

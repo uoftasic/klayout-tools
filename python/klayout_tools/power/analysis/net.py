@@ -167,9 +167,11 @@ def net_resistance(layout, top, sidecar, table, net, pad=None, currents=None, pi
     return out
 
 
-def gate_capacitance(spec, cox=gate.COX_FF_UM2):
+def gate_capacitance(spec, cox=None):
     """A device's gate oxide capacitance (F) from its sidecar entry: C_ox × W × L (× m), or None when its
-    parameters don't give W and L (an HW_FET: give it in ``caps``)."""
+    parameters don't give W and L (an HW_FET: give it in ``caps``). ``cox`` None: the model's (``gate.cox_of``)."""
+    if cox is None:
+        cox = gate.cox_of(spec.get("model"))
     p = {k.lower(): v for k, v in (spec.get("params") or {}).items()}
     if "w" not in p or "l" not in p:
         return None
@@ -179,7 +181,7 @@ def gate_capacitance(spec, cox=gate.COX_FF_UM2):
     return cox * w * float(p["l"]) * float(p.get("m", 1)) * 1e-15
 
 
-def gate_delays(layout, top, sidecar, table, net, pad=None, caps=None, cox=gate.COX_FF_UM2, pixel=None,
+def gate_delays(layout, top, sidecar, table, net, pad=None, caps=None, cox=None, pixel=None,
                 heatmap=None):
     """Elmore delays (s) from the pad over the routing of a gate net (``gate`` covers a FET's own gate): each
     device's gate capacitance (``gate_capacitance``, or ``caps`` {instance: F}) shared between its gate
