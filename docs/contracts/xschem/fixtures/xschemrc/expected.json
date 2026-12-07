@@ -1,6 +1,7 @@
 {
-  "description": "What doctor's hook-block and port checks report for each fixture project (environment.md).",
+  "description": "What doctor's hook-block and port checks report for each fixture project when it is the folder checked (environment.md).",
   "unhooked": ["no_hook_block"],
   "hooked": [],
-  "hooked-before-pdk": ["hook_before_pdk_rc"]
+  "hooked-before-pdk": ["hook_before_pdk_rc"],
+  "created": []
 }

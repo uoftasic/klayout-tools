@@ -61,6 +61,18 @@ The major stays 0 until both sides implement every part marked Proposed.
 
 ## Changelog
 
+### 0.4.0
+
+Additions; nothing an existing reader has to change:
+
+* The supported environment is stated: the IIC-OSIC-TOOLS container or one laid out like it.
+* `hook-xschemrc.sh --create` creates a missing project rc (PDK `source` line, then the block), with a
+  warning that the folder no longer reads `~/.xschem/xschemrc`. Fixture `fixtures/xschemrc/created`.
+* Backups stay next to the rc; the script prints a `.gitignore` hint and edits nothing else.
+* `doctor` (proposed, PLT-9) warns only for the folder xschem would start in (`--project` or the current
+  folder) and lists other project rc files up to 4 levels deep as information. The snippet check says when
+  `XSCHEM_TOOLS` has to be set.
+
 ### 0.3.0
 
 Breaking for xschem-tools' install; replaces 0.2's entry file and rc line

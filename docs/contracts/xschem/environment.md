@@ -1,9 +1,9 @@
 # Environment
 
-Both repositories run inside the IIC-OSIC-TOOLS container and live side by side in `/foss/designs`, the
-container's persistent mount: `/foss/designs/klayout-tools` and `/foss/designs/xschem-tools`. Neither side
-hard-codes a path outside the container. Paths are found from environment variables first, with the defaults
-below.
+**Supported environment:** the IIC-OSIC-TOOLS container, or a container laid out like it (`/foss/designs`
+persistent, the PDKs under `/foss/pdks`, xschem and ngspice on `PATH`). Both repositories live side by side in
+`/foss/designs`: `/foss/designs/klayout-tools` and `/foss/designs/xschem-tools`. Defaults are container paths.
+Environment variables (below) override them; other layouts are possible this way but are not tested.
 
 ## Variables
 
@@ -83,8 +83,18 @@ lappend ::tcl_files [file join [file dirname [file normalize [info script]]] tcl
 
 | Tool | Does |
 |---|---|
-| `xschem-tools/scripts/hook-xschemrc.sh [path ...]` | Applies rule 1 to each file given (default `./xschemrc`): backup, then append the block, or nothing if it is there. A path that does not exist is an error: creating an `./xschemrc` would hide `~/.xschem/xschemrc` for that folder, so that stays a decision for the user |
+| `xschem-tools/scripts/hook-xschemrc.sh [--create] [path ...]` | Applies rule 1 to each file given (default `./xschemrc`): backup, then append the block, or nothing if it is there. Without `--create`, a path that does not exist is an error |
+| `hook-xschemrc.sh --create [path ...]` | As above, and a missing file is created (in an existing folder) as a minimal project rc: the [created](fixtures/xschemrc/created/xschemrc) fixture, two comment lines, the PDK `source` line, an empty line, the block. It says that xschem started in that folder now reads this file instead of `~/.xschem/xschemrc`. No backup for a created file |
 | klayout-tools' `scripts/install.sh` | Edits no xschemrc. It ends by pointing to `hook-xschemrc.sh` and to this page |
+
+* A new `./xschemrc` changes more than the add-on: xschem started in that folder stops reading
+  `~/.xschem/xschemrc`, which in the container is what loads the PDK. That is why creating one needs `--create`,
+  and why the created file sources the PDK rc itself.
+* Backups stay next to the rc, where they are easy to find. After making one, the script prints its name and a
+  hint to add `*.bak.*` to the project's `.gitignore`; it never edits `.gitignore` or any other file.
+* Hooked files carry the fixed default `XSCHEM_TOOLS=/foss/designs/xschem-tools`. In the supported
+  environment the repository is always there. If it is cloned elsewhere, `XSCHEM_TOOLS` must be set where
+  xschem starts; otherwise the block does nothing, and `doctor` says so (Snippet, below).
 
 ## `python3 -m klayout_tools doctor`, xschem side
 
@@ -96,12 +106,12 @@ additions (PLT-9 in [ROADMAP.md](../../ROADMAP.md)). Each is a warning, and `doc
 | xschem version | `xschem --version` is 3.4.8 or later (the version the contract was checked with) |
 | ngspice | `ngspice` is on `PATH` |
 | `PDK_ROOT` | Set (or defaulted) to a folder that holds the selected PDK |
-| Snippet | `$XSCHEM_TOOLS/xschemrc.snippet` exists |
-| Hook block | Every xschemrc found has the block: the given project's `./xschemrc`, or each `/foss/designs/*/xschemrc` when no project is given. `~/.xschem/xschemrc` is reported too, as information. The message names `hook-xschemrc.sh <path>` |
+| Snippet | The snippet exists at the path the hook block would use: `$XSCHEM_TOOLS/xschemrc.snippet`, with `XSCHEM_TOOLS` defaulting to `/foss/designs/xschem-tools`. When it is missing there but `XSCHEM_TOOLS` is unset, the message says to set it |
+| Hook block | **Warns** for the folder xschem would start in: `--project DIR`, else the current folder. Its effective rc (`./xschemrc`, else `~/.xschem/xschemrc`) must have the block; with no `./xschemrc`, the message names `hook-xschemrc.sh --create`, otherwise `hook-xschemrc.sh <path>`. **Lists as information** every other `xschemrc` under `/foss/designs` up to 4 levels deep (so `designs/<name>/<pdk>/xschemrc` is found), skipping `.git`, with whether it is hooked |
 | Port after the PDK rc | In each of those files, the hook block (or a `set xschem_listen_port` line) comes after the last line that sources a PDK xschemrc (`…/libs.tech/xschem/xschemrc`) |
 | Contract versions | `$XSCHEM_TOOLS/contract/VERSION` has the same major as `docs/contracts/xschem/VERSION`; a different minor or patch is reported as information |
 | Listener port | `$KT_LAYOUT_PORT` is a valid port. In KLayout's GUI (Check installation), the listener is up on it; from the command line, the port is free or KLayout holds it |
 | xschem server reachable | Only when an xschem is running: a Tcl command (`expr 1`) on its port answers `1` |
 
 [fixtures/xschemrc/expected.json](fixtures/xschemrc/expected.json) lists what the hook-block and port checks
-report for each fixture.
+report for each fixture project when it is the folder checked.
