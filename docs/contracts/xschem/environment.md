@@ -12,7 +12,7 @@ Environment variables (below) override them; other layouts are possible this way
 | `PDK_ROOT` | `/foss/pdks` | The container image's environment | Both. klayout-tools falls back to `/foss/pdks` when unset (`schematic/xschem.py`, `sim/pvt.py`); xschem-tools reads `$::env(PDK_ROOT)`, also in SIMMODELS ([sim-config.md](sim-config.md#models)) |
 | `PDK` | `ihp-sg13g2` in the container | The container image; the user changes it per shell | The PDKs' xschemrc files pick their symbols and models from it. Interactive xschem for a sky130A or gf180mcuD design needs `PDK=sky130A` or `PDK=gf180mcuD` set before it starts. klayout-tools sets it per call when it netlists |
 | `KT_XSCHEM_PORT` | `2021` | The user | klayout-tools: the port of xschem's Tcl server. xschem-tools' snippet sets `xschem_listen_port` from it |
-| `KT_LAYOUT_PORT` | `2023` ([Ports](README.md#ports)) | The user | Both: the port klayout-tools listens on for xschem → KLayout messages ([messages.md](messages.md#2-xschem--klayout-proposed)) |
+| `KT_LAYOUT_PORT` | `2023` ([Ports](README.md#ports)) | The user | Both: the port klayout-tools listens on for xschem → KLayout messages ([messages.md](messages.md#2-xschem--klayout)) |
 | `XSCHEM_TOOLS` | `/foss/designs/xschem-tools` | The user | The hook block (where the snippet is), `doctor` (where the snippet and the vendored contract are) |
 
 ## How xschem finds its rc files
@@ -98,8 +98,9 @@ lappend ::tcl_files [file join [file dirname [file normalize [info script]]] tcl
 
 ## `python3 -m klayout_tools doctor`, xschem side
 
-`doctor` already checks that `xschem` is on `PATH` and that the selected PDK has an xschemrc. **Proposed**
-additions (PLT-9 in [ROADMAP.md](../../ROADMAP.md)). Each is a warning, and `doctor` never edits a file:
+`doctor` checks that `xschem` is on `PATH` and that the selected PDK has an xschemrc, then the xschem side
+(PLT-9 in [ROADMAP.md](../../ROADMAP.md), `klayout_tools/doctor_xschem.py`). Each is a warning or information,
+and `doctor` never edits a file. `--project DIR` names the folder xschem would start in:
 
 | Check | Passes when |
 |---|---|

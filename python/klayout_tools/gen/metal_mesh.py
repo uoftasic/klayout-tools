@@ -215,9 +215,12 @@ def _plane(usable, protected, m, width, pitch, space, t, names, g, dbu):
 
 
 def _cuts(crossing, cut, space, enc, g, array_space=None):
-    """Region of cuts (dbu) inside ``crossing``, each enclosed by ``enc``: per polygon, the largest centred array in
-    its bounding box, keeping the cuts whose enclosure lies inside the crossing."""
+    """(cuts, hit): the Region of cuts (dbu) inside ``crossing``, each enclosed by ``enc`` (per polygon, the largest
+    centred array in its bounding box, keeping the cuts whose enclosure lies inside the crossing), and the Region
+    of the crossing's polygons that got at least one."""
     out = db.Region()
+    hit = []
+    boxes = []
     for poly in crossing.each():
         bb = poly.bbox()
         sp = space
@@ -232,15 +235,56 @@ def _cuts(crossing, cut, space, enc, g, array_space=None):
             continue
         x0 = bb.left + int(_snap((bb.width() - (nx * cut + (nx - 1) * sp)) / 2.0, g, up=False))
         y0 = bb.bottom + int(_snap((bb.height() - (ny * cut + (ny - 1) * sp)) / 2.0, g, up=False))
+        if poly.is_box():
+            # a rectangle holds the whole centred array (nx and ny were sized to its bounding box): no test needed
+            boxes += [db.Box(x0 + i * (cut + sp), y0 + j * (cut + sp), x0 + i * (cut + sp) + cut,
+                             y0 + j * (cut + sp) + cut) for i in range(nx) for j in range(ny)]
+            hit.append(poly)
+            continue
         cand = db.Region([db.Box(x0 + i * (cut + sp) - enc, y0 + j * (cut + sp) - enc,
                                  x0 + i * (cut + sp) + cut + enc, y0 + j * (cut + sp) + cut + enc)
                           for i in range(nx) for j in range(ny)])
         cand.merged_semantics = False
         keep = cand.inside(db.Region(poly))
         # each kept cut on its own (grown, the boxes touch: a merged sizing would join them into bars)
-        out.insert([db.Box(b.left + enc, b.bottom + enc, b.right - enc, b.top - enc)
-                    for b in (q.bbox() for q in keep.each())])
-    return out
+        kept = [db.Box(b.left + enc, b.bottom + enc, b.right - enc, b.top - enc)
+                for b in (q.bbox() for q in keep.each())]
+        if kept:
+            boxes += kept
+            hit.append(poly)
+    if boxes:
+        out.insert(boxes)
+    return out, db.Region(hit) if hit else db.Region()
+
+
+class _Owners:
+    """Which of some polygons holds a point: a bucket grid over their bounding boxes, then ``Polygon.inside``."""
+
+    def __init__(self, polys, cells=64):
+        self.polys = polys
+        self.buckets = {}
+        if not polys:
+            return
+        bb = db.Box()
+        for _, poly in polys:
+            bb += poly.bbox()
+        self.x0, self.y0 = bb.left, bb.bottom
+        self.step = max(1, max(bb.width(), bb.height()) // cells + 1)
+        for k, (_, poly) in enumerate(polys):
+            b = poly.bbox()
+            for cx in range((b.left - self.x0) // self.step, (b.right - self.x0) // self.step + 1):
+                for cy in range((b.bottom - self.y0) // self.step, (b.top - self.y0) // self.step + 1):
+                    self.buckets.setdefault((cx, cy), []).append(k)
+
+    def at(self, p):
+        if not self.polys:
+            return None
+        key = ((p.x - self.x0) // self.step, (p.y - self.y0) // self.step)
+        for k in self.buckets.get(key, ()):
+            i, poly = self.polys[k]
+            if poly.bbox().contains(p) and poly.inside(p):
+                return i
+        return None
 
 
 def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), keepouts=(), offset=0.0,
@@ -304,10 +348,9 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
             cut_name, csize, cspace = lv[3], lv[4], lv[5]
             enc = round(max(lv[6], lv[7]) / dbu)
             arr = t.rules.get(names[cut_name] + "_s_array") if cut_name in names else None
-            c = _cuts(crossing, round(csize / dbu), round(cspace / dbu), enc, g,
-                      round(arr.value / dbu) if arr is not None else None)
+            c, hit = _cuts(crossing, round(csize / dbu), round(cspace / dbu), enc, g,
+                           round(arr.value / dbu) if arr is not None else None)
             cuts[cut_name] = cuts.get(cut_name, db.Region()) + c
-            hit = crossing.interacting(c)
             got = hit if got is None else got & hit
         if order.index(hi) - order.index(lo) > 1:
             for k in range(order.index(lo) + 1, order.index(hi)):
@@ -315,6 +358,8 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
         joins.append((lo, hi, got))
     # cuts only in crossings that are joined all the way up
     for lo, hi, got in joins:
+        if order.index(hi) - order.index(lo) == 1 and not got.is_empty():
+            continue          # one cut level: every cut was made in a crossing that got it
         for k in range(order.index(lo), order.index(hi)):
             name = levels[order[k]][3]
             cuts[name] = cuts[name].inside(got.sized(1)) if not got.is_empty() else db.Region()
@@ -333,16 +378,16 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
     index = {}
     for i, (m, poly) in enumerate(nodes):
         index.setdefault(m, []).append(i)
-    for k, (lo, hi, got) in enumerate(joins):
-        # each joined crossing lies in one piece of each layer: pieces sharing a crossing are one
-        owner = {}
-        for i in index.get(lo, []) + index.get(hi, []):
-            for x in (got & db.Region(nodes[i][1])).each():
-                key = (k, str(x.bbox()))
-                if key in owner:
-                    parent[find(i)] = find(owner[key])
-                else:
-                    owner[key] = i
+    for lo, hi, got in joins:
+        # each joined crossing lies in one piece of each layer: the two pieces holding it are one
+        owners = [_Owners([(i, nodes[i][1]) for i in index.get(m, [])]) for m in (lo, hi)]
+        for x in got.each():
+            p = x.bbox().center()
+            if not x.inside(p):
+                p = next(x.each_point_hull())
+            a, b = owners[0].at(p), owners[1].at(p)
+            if a is not None and b is not None:
+                parent[find(a)] = find(b)
     comp = {}
     for i, (m, poly) in enumerate(nodes):
         comp.setdefault(find(i), []).append(i)
@@ -359,8 +404,9 @@ def mesh(outline, layers=(("met1", "h", 1.0, 4.0), ("met2", "v", 1.0, 4.0)), kee
     kept_metal = db.Region()
     for m in out:
         kept_metal += out[m]
-    for name in list(cuts):
-        cuts[name] = cuts[name] & kept_metal.sized(0)
+    if dropped:           # cuts of a dropped piece go with it
+        for name in list(cuts):
+            cuts[name] = cuts[name] & kept_metal.sized(0)
     for m, r in pads.items():
         out[m] = out.get(m, db.Region()) + (r & kept_metal)
     for name, r in cuts.items():

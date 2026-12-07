@@ -35,11 +35,10 @@ So no symbol `type` is skipped today. This contract adds the following rule.
    out under `lvs_ignore 1` only when the symbol's `K` block has it; a value only in the `template` is copied
    into instances when they are placed in xschem, but not applied to instances written without it. The
    `template` repeats it.
-3. **Proposed for klayout-tools (SCH-11):** the importer sets `lvs_ignore 1` when it netlists a schematic, so these
-   instances are left out of the netlist the layout is built from. Checked with xschem 3.4.8RC: with
-   `set lvs_ignore 1`, an instance with `lvs_ignore=open` is not netlisted (`fixtures/sch/tb_inv.sch`:
-   `VDD` and `VIN` disappear, `x1` stays). Until then such a source reaches the import as "unmapped", as
-   described above.
+3. klayout-tools' importer sets `lvs_ignore 1` when it netlists a schematic (SCH-11), so these instances are
+   left out of the netlist the layout is built from. Checked with xschem 3.4.8RC: with `set lvs_ignore 1`, an
+   instance with `lvs_ignore=open` is not netlisted (`fixtures/sch/tb_inv.sch`: `VDD` and `VIN` disappear, `x1`
+   stays).
 4. `lvs_ignore=open` changes nothing for simulation: xschem only applies it when the `lvs_ignore` variable is
    set, which ngspice netlisting leaves at 0.
 

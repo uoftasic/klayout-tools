@@ -758,19 +758,42 @@ def preview_edge_repair(layout, top, sidecar, table, path, edge, tracks):
     def along(rect):
         return rect.center().y if vertical else rect.center().x
 
-    first = min(along(rect) for _, _, rect in pins)
-    shift = origin + offset + round((first - origin - offset) / pitch) * pitch - first
-    proposed = []
-    for name, metal, original in sorted(pins, key=lambda pin: along(pin[2])):
+    ordered = sorted(pins, key=lambda pin: along(pin[2]))
+    for name, metal, _ in ordered:
         if metal != layer:
             raise ValueError(f"{name} uses an incompatible layer for the {edge} edge")
+    first = along(ordered[0][2])
+    shift = origin + offset + round((first - origin - offset) / pitch) * pitch - first
+
+    def moved(original, delta):
         normal = getattr(box, edge) - getattr(original, edge)
-        rect = original.moved(db.DVector(normal, shift) if vertical else db.DVector(shift, normal))
+        return original.moved(db.DVector(normal, delta) if vertical else db.DVector(delta, normal))
+
+    # the edge moved (a resize): one shift keeps the pins' spacing; the track grid changed (another cell library):
+    # each pin to its nearest track, in order, one track apart at least and inside the edge. Pins that a smaller
+    # room leaves off the edge are refused, not packed
+    proposed = [(name, layer, moved(rect, shift)) for name, _, rect in ordered]
+    statuses = {_pin_status(rect, layer, box, tracks) for _, _, rect in proposed}
+    if "Off the track grid" in statuses and "Off the edge" not in statuses:
+        half = max(min(rect.height(), rect.width()) for _, _, rect in ordered) / 2
+        span = box.height() if vertical else box.width()
+        low = math.ceil((half - offset) / pitch - 1e-9)
+        high = math.floor((span - half - offset) / pitch + 1e-9)
+        if high - low + 1 < len(ordered):
+            raise ValueError(f"The {edge} edge has {max(0, high - low + 1)} tracks for {len(ordered)} pins")
+        index = []
+        for _, _, rect in ordered:
+            k = max(low, round((along(rect) - origin - offset) / pitch))
+            index.append(max(k, index[-1] + 1) if index else k)
+        for i in reversed(range(len(index))):
+            index[i] = min(index[i], high if i == len(index) - 1 else index[i + 1] - 1)
+        proposed = [(name, layer, moved(rect, origin + offset + k * pitch - along(rect)))
+                    for (name, _, rect), k in zip(ordered, index)]
+    for name, _, rect in proposed:
         problem = _pin_status(rect, layer, box, tracks)
         if problem != "Ready":
             raise ValueError(f"Cannot move the {edge} pins as a group: {name} is {problem.lower()}")
         digital._coords(rect, round(table.grid * digital.UNITS), name)
-        proposed.append((name, layer, rect))
     _check_pin_clearance(table, planned_pins(layout, inst),
                          [(name, metal, rect.moved(-inst.dtrans.disp)) for name, metal, rect in proposed])
     return proposed

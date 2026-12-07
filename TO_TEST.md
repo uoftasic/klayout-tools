@@ -15,10 +15,10 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   the layout and extracts it twice), and that DRC and LVS stay clean after a few drags.
 - [ ] **Move Routed on the buck:** plans about 4× faster than before (router extraction on cell abstracts, RTE-13).
 - [ ] **Route tool hover** over a spot with no valid path, without Ctrl: no lag (RTE-13).
-- [ ] **Route to an RTL block's power** in `buck_ctrl`: start or end a route on the block's VPWR/VGND pins or
-  its PDN straps. Found (bug): the Route tool cannot touch them (RTL-6). Leads: the router's metal range
-  (`pdk.ROUTING_LAYERS`) against the strap metals (met4/met5), and how the cached cell abstracts
-  (`schematic/abstract.py`) treat a hardened library block's supply nets.
+- [ ] **Route to an RTL block's power** in `buck_ctrl` (RTL-6): start or end a route on the block's VPWR/VGND
+  pins or its met4 PDN straps; key `4` switches the wire to met4; Ctrl+click on the supply's flight line routes it;
+  Unroute takes a met4 leg back. (Fixed by adding met4 to the router's metals when the link holds an RTL block;
+  side-edge pins on met5 still need a hand-drawn met4 landing.)
 
 ## Placement (PLC-1, PLC-2, PLC-3)
 
@@ -51,6 +51,13 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   and BOT is the met3 sheet; route to them; change the devices to 1:2:4:8 and see the columns widen.
 - [ ] **CC_ARRAY > Diffusion between units: shared**: the units abut on their source stripes; the refusal
   messages for separate sources and for nf=3 read clearly.
+- [ ] **CC_ARRAY with poly resistor units** (MAT-3): unit `res_xhigh_po_0p35` with `l=5 guard=0` on sky130A
+  (or `ppolyf_u_1k` with `w=1 l=5 guard=1` on gf180mcuD), Devices `A:4,B:4`, Routing "in series per device",
+  then "in parallel per device": the met4 trunks on the left carry `A_P`, `A_N`, `B_P`, `B_N` and `B`; the
+  refusal messages (array guard ring set, one column of narrow sky130A units) read clearly; route to a trunk.
+- [ ] **Metal mesh on a selected metal polygon** (GEN-1): a wide met1 rectangle with a via and a label on it;
+  the default `met1 plane` slots it only as the width rule needs, keeps metal round the via and label, one undo
+  restores the rectangle. Select the mesh and run the command again to edit it.
 - [ ] **CC_ARRAY near common centroid**: Devices `1:1:2:4:8:16:32`, style block: the array draws and the Report
   line ends with the warning (A and B half a pitch off the centre); the warning is readable in the form. Common
   centroid "exact only" turns it into the CC_ERROR marker. Same with an override such as `AABB`.
@@ -65,11 +72,16 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Schematic > Show device names**: each device's name on it, readable at any zoom you would work at;
   follows a moved device; off removes it.
 - [ ] **Follow xschem selection** (SCH-1): select a device or net in xschem, see it in KLayout.
+- [ ] **xschem-tools' Layout menu** (SCH-9, SCH-10): import an xschem `.sch`, or its netlist with the `.sch`
+  next to it, and start xschem with the add-on on that `.sch`. **Check KLayout connection** answers; **Show selection in layout**
+  (Ctrl+Shift+L) on two devices selects and zooms to them, and names any not in the layout; change a W in
+  xschem, **Push to layout**: the update report appears in KLayout and one undo takes it back. With a second
+  KLayout already running, the second one says the port is taken.
 - [ ] **RTL supply pins** (RTL-6) and pin rotate, spread and groups (RTL-2) in the GUI.
-- [ ] **Check RTL pins after changing the cell library** (`rtl/ui.py` `_pin_preflight`): the pins the new
-  library's track grid displaces are listed to re-place one at a time. Found (bug): it only comes out right when
-  the displaced pins are placed from the bottom of the list up; working down the list goes wrong. Also slow: every
-  pin is moved on its own (quick fix for many pins: RTL-2).
+- [ ] **Check RTL pins after changing the cell library** (`rtl/ui.py` `_pin_preflight`): pick the edge entry
+  ("Move the left edge's pins onto its tracks"); the proposal puts each pin on the new library's track grid in
+  order, and Apply moves them in one undo step. (Fixes the earlier finding that placing displaced pins one at a
+  time only worked from the bottom of the list up.)
 - [ ] **Pin-plan overlay after a re-harden:** move a hardened block's pins, harden again; the dashed grey "RTL
   pin plans" outlines (255/21) follow the new pins. Found (bug): they still show the old positions (RTL-2).
   Leads: the pin-plan shift in `rtl/blocks.py` `accept_run` (instance origin vs room origin), and

@@ -1,5 +1,9 @@
-"""Generators in the GUI (roadmap GEN): "Metal mesh over selection..." and "Via wall around selection..."
-(More tools > Generators).
+"""Generators in the GUI (roadmap GEN): "Place cell...", "Metal mesh over selection..." and "Via wall around
+selection..." (More tools > Generators).
+
+Place cell: pick one of the PDK library's generator cells (CC_ARRAY, GUARD_RING, VIA_STACK, METAL_MESH, VIA_WALL,
+PWR_FINGER, HW_FET); KLayout's Instance tool is armed with it at its default parameters, so the next click places
+it and **Q** edits it.
 
 Via wall: around the selected box or polygon (removed; else the selected instances' outline), a VIA_WALL
 PCell from the PDK's library (so it can be edited later: openings, rows, top metal), on a p-tap ring, tied to the
@@ -20,6 +24,7 @@ from klayout_tools.core import actions as core_actions
 
 ACTION = "gen.metal_mesh"
 WALL_ACTION = "gen.via_wall"
+PLACE_ACTION = "gen.place_cell"
 DEFAULT_LAYERS = "met1 plane"
 
 
@@ -362,14 +367,64 @@ def ask_wall(view):
     return inst
 
 
+def placeable(view):
+    """["<library>: <cell>"] of the generator cells for the view's PDK (its link's, else its technology's), or of
+    every klayout-tools library when the PDK is not known."""
+    from klayout_tools import libraries
+    from klayout_tools.core import pdk as core_pdk
+    cv = view.active_cellview() if view is not None else None
+    pdk = None
+    if cv is not None and cv.is_valid():
+        from klayout_tools.schematic import ui as sdl_ui
+        sdl = sdl_ui._instance
+        link = sdl.session.link(cv.layout(), cv.filename() or None, cv.cell) if sdl and cv.cell else None
+        pdk = (link or {}).get("pdk") or core_pdk.name(cv.technology)
+    names = [libraries.NAMES[pdk]] if pdk in libraries.NAMES else sorted(libraries.NAMES.values())
+    out = []
+    for lib_name in names:
+        lib = pya.Library.library_by_name(lib_name)
+        if lib is not None:
+            out += ["%s: %s" % (lib_name, cell) for cell in sorted(lib.layout().pcell_names())]
+    return out
+
+
+def place_cell(view, choice=None):
+    """Pick a generator cell and arm KLayout's Instance tool with it (its default parameters): the next click
+    places it, and **Q** on the placed cell edits it. Returns (library, cell), or None."""
+    mw = pya.Application.instance().main_window()
+    if view is None or view.active_cellview() is None or view.active_cellview().cell is None:
+        mw.message("Place cell: open a layout cell first", 5000)
+        return None
+    items = placeable(view)
+    if not items:
+        mw.message("Place cell: no klayout-tools library is registered for this layout's PDK", 8000)
+        return None
+    if choice is None:
+        choice = pya.InputDialog.ask_item("Place cell", "Generator cell (click in the layout to place it; Q edits "
+                                                        "it afterwards):", items, 0)
+        if choice is None:
+            return None
+    lib_name, cell = [p.strip() for p in choice.split(":", 1)]
+    mw.set_config("edit-inst-lib-name", lib_name)
+    mw.set_config("edit-inst-cell-name", cell)
+    mw.set_config("edit-inst-pcell-parameters", "")
+    view.switch_mode("instance")
+    mw.message("Place cell: click to place %s (%s); Esc to stop" % (cell, lib_name), 10000)
+    return lib_name, cell
+
+
 def install():
     mw = pya.Application.instance().main_window()
     a = pya.Action()
     a.title = "Metal mesh over selection (or edit selected mesh)..."
-    a.on_triggered = lambda: ask_mesh(mw.current_view()) if mw.current_view() else None
+    a.on_triggered = lambda: ask_mesh(mw.current_view()) if mw.current_view() else mw.message("Metal mesh: open a layout first", 5000)
     core_actions.register(ACTION, a)
     b = pya.Action()
     b.title = "Via wall around selection..."
-    b.on_triggered = lambda: ask_wall(mw.current_view()) if mw.current_view() else None
+    b.on_triggered = lambda: ask_wall(mw.current_view()) if mw.current_view() else mw.message("Via wall: open a layout first", 5000)
     core_actions.register(WALL_ACTION, b)
+    c = pya.Action()
+    c.title = "Place cell (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER...)..."
+    c.on_triggered = lambda: place_cell(mw.current_view())
+    core_actions.register(PLACE_ACTION, c)
     return a

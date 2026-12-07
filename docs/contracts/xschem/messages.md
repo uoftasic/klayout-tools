@@ -6,7 +6,7 @@ channels:
 | Direction | Channel | Status |
 |---|---|---|
 | KLayout → xschem | xschem's own Tcl server: one Tcl command per connection | Exists (`schematic/xprobe.py`, `schematic/xfollow.py`). Documented below as it is; this contract does not change it |
-| xschem → KLayout | A klayout-tools listener: newline-delimited JSON | Proposed on both sides (SCH-9, SCH-10 in [ROADMAP.md](../../ROADMAP.md)) |
+| xschem → KLayout | A klayout-tools listener: newline-delimited JSON | Exists on both sides (klayout-tools `schematic/listener.py`, SCH-9 and SCH-10 in [ROADMAP.md](../../ROADMAP.md); xschem-tools' Layout menu) |
 
 KLayout's polling of xschem's selection (Follow xschem selection) stays on, alongside the new channel. It is
 the existing KLayout → xschem channel used the other way around.
@@ -67,7 +67,7 @@ highlighted nets, then one line `<instance><TAB><lab>` per selected instance (`l
   draws `M5[1:0]` (checked in xschem 3.4.8RC). The layout's `XM5[1]` therefore cannot be shown in xschem yet.
 * Only the top-level part of a hierarchical name is shown (the block instance, not the device inside).
 
-## 2. xschem → KLayout (proposed)
+## 2. xschem → KLayout
 
 ### Transport
 
@@ -199,7 +199,9 @@ ever accepts requests itself, which no message type in this version needs.
 ### Choosing the layout
 
 1. The active layout view's current cell, if its link (sidecar `<layout>.kt.json`, or the session's link for
-   an unsaved layout) names the same schematic file.
+   an unsaved layout) names the same schematic file. A link to a netlist (`ota5t.spice`; also `.sp`, `.cir`,
+   `.cdl`, `.net`) also names the `.sch` of the same name in the same folder, when there is one. A
+   `push_to_layout` on such a layout updates it from that `.sch`, and the link names the `.sch` afterwards.
 2. Otherwise, the one open layout view with a cell linked to it.
 3. Several and none active: `ambiguous`. None: `not_linked`.
 
@@ -245,9 +247,8 @@ The same rules as Follow xschem selection (`xfollow.targets`):
    SPICE, which ignores case.
 
 xschem prepends `spiceprefix` even to a name that already starts with it: `XM9` with `spiceprefix=X` is
-netlisted as `XXM9` (checked in xschem 3.4.8RC). Matching still finds it (rule 2 tries `XXM9`). **Known limit:**
-klayout-tools' position reader (`schematic/xschem.py`) assumes the prefix is not added again, so such a device
-gets no schematic position when it is placed.
+netlisted as `XXM9` (checked in xschem 3.4.8RC). Matching still finds it (rule 2 tries `XXM9`), and
+klayout-tools' position reader (`schematic/xschem.py`) records the position under `XXM9` as well.
 
 ## 4. Examples on the wire
 

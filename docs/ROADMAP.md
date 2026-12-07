@@ -42,7 +42,7 @@ the items below.
 
 ## Where things stand
 
-Package version 0.13.1. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
+Package version 0.14.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
 the pinned iic-osic-tools 2026.11 image.
 
 | Area | What exists | PDKs | Guide |
@@ -134,9 +134,9 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SCH-6 | CDL import | Done | Could | — | — | [schematic.md](guide/schematic.md#pieces) |
 | SCH-7 | Flight lines labelled with their net name (in the view, readable at any zoom) | Done | Should | — | — | [schematic.md](guide/schematic.md#in-klayout-the-klayout-tools-menu) |
 | SCH-8 | Update schematic from layout: the devices whose W, L, nf or copies (m) differ from the link, as a checklist; the accepted values written into the open schematic through xschem's Tcl server (undoable there), never over an expression, copies of an m > 1 device as one change | Planned | Should | 2 | SCH-1 | [layout-xl.md §8](design/layout-xl.md#update-schematic-from-layout-sch-8) |
-| SCH-9 | xschem-tools to KLayout: a listener on 127.0.0.1 (`KT_LAYOUT_PORT`, 2023) for the xschem contract's newline-delimited JSON messages; ping/pong, and select_instances answered with ack (found, missing), next to the polled Follow xschem selection | Planned | Should | 0.5 | SCH-1 | [contract](contracts/xschem/messages.md) |
-| SCH-10 | Push to layout from xschem: push_to_layout runs Update from schematic on the layout linked to that schematic, without the file dialog, as one undo step; not_linked, ambiguous and busy answered as errors | Planned | Should | 0.25 | SCH-9 | [contract](contracts/xschem/messages.md) |
-| SCH-11 | Testbench sources left out of an import: `lvs_ignore 1` when a schematic is netlisted, so stimulus symbols with `lvs_ignore=open` are not reported as unmapped | Planned | Should | 0.25 | — | [contract](contracts/xschem/symbols.md) |
+| SCH-9 | xschem-tools to KLayout: a listener on 127.0.0.1 (`KT_LAYOUT_PORT`, 2023) for the xschem contract's newline-delimited JSON messages; ping/pong, and select_instances answered with ack (found, missing), next to the polled Follow xschem selection | Done | Should | — | SCH-1 | [schematic.md](guide/schematic.md#from-xschem-show-in-layout-and-push-to-layout), [contract](contracts/xschem/messages.md) |
+| SCH-10 | Push to layout from xschem: push_to_layout runs Update from schematic on the layout linked to that schematic, without the file dialog, as one undo step; not_linked, ambiguous and busy answered as errors | Done | Should | — | SCH-9 | [schematic.md](guide/schematic.md#from-xschem-show-in-layout-and-push-to-layout), [contract](contracts/xschem/messages.md) |
+| SCH-11 | Testbench sources left out of an import: `lvs_ignore 1` when a schematic is netlisted, so stimulus symbols with `lvs_ignore=open` are not reported as unmapped | Done | Should | — | — | [schematic.md](guide/schematic.md#pieces), [contract](contracts/xschem/symbols.md) |
 
 ### PLC: Placement
 
@@ -180,6 +180,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | VER-6 | Overlap C and loop L with Palace through klayout_em_export | Planned | Could | 1 | — | — |
 | VER-7 | Magic signoff runs fail on errors in their log (a failed GDS read, a missing cell), not only on a missing end marker | Done | Should | — | — | [schematic.md](guide/schematic.md#overlays-and-the-tapeout-gds) |
 | VER-8 | Signoff receipts: signoff writes a JSON record per design (DRC and LVS per engine, GDS and schematic SHA-256, package and image versions); one health table over every reference design, read from the receipts (done: `verify.receipt` and `tools/verify/audit.py`, the table in [designs/README.md](../designs/README.md#signoff-health); receipts for all ten reference layouts, all passing; `audit.py --check --strict` in CI) | Done | Should | — | — | [tapeout-checks.md](design/tapeout-checks.md#ver-8-signoff-receipts-and-the-health-table) |
+| VER-9 | Sign off from the menu: Magic DRC and netgen LVS of the active cell in the background, the result in a message and the Issues tab | Done | Should | — | VER-4 | [lvs.md](guide/lvs.md#on-demand-in-klayout) |
 
 ### MAT: Matching and constraints
 
@@ -187,7 +188,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 |---|---|---|---|---|---|---|
 | MAT-1 | Constraint file (YAML next to the schematic): matching groups, symmetry axes, net classes, shielding; pre-filled by MAGICAL/ALIGN-style detection; compatible with Undine's intent format (left: the Undine converter) | Done | Must | — | — | [constraints.md](guide/constraints.md) |
 | MAT-2 | Constraint checker: centroid, symmetry, net-class width, via count; diffusion sharing and an array guard ring in CC_ARRAY (done: the checker, the array guard ring round the whole array or round the units with the trunks beside it, sources shared between neighbouring units) | Done | Must | — | — | [constraints.md](guide/constraints.md#the-checker-mat-2) |
-| MAT-3 | CC_ARRAY routing for MIM capacitors and poly resistors. Capacitors support common-plate routing, dummies and a parasitic report. Resistor units support series strings or parallel banks per device with a shared body connection. Both PDKs have KLayout and Magic DRC and Netgen LVS coverage | Done | Should | — | — | [Resistor routing](guide/centroid.md#routing-poly-resistor-arrays-mat-3), [MIM routing](guide/centroid.md#routing-mim-capacitor-arrays-mat-3), [capacitor routing design](design/cap-routing-prior-art.md) |
+| MAT-3 | CC_ARRAY routing for MIM capacitors and poly resistors. Capacitors support common-plate routing, dummies and a parasitic report. Resistor units support series strings or parallel banks per device with a shared body connection. Both PDKs have KLayout and Magic DRC and Netgen LVS coverage | Done | Should | — | — | [Resistor routing](guide/centroid.md#routing-poly-resistor-arrays-mat-3), [MIM routing](guide/centroid.md#routing-mim-capacitor-arrays-mat-3), [capacitor routing design](archive/cap-routing-prior-art.md) |
 | MAT-4 | Analog building blocks (diff pair, ratioed mirror, cascode, cross-coupled pair) with their own constraint entries; shielding and isolation structures | Planned | Should | 2 | MAT-2 | — |
 | MAT-5 | Mismatch estimates in the constraint checker, with variation statistics: tolerance factors, yield confidence intervals, RSS budgets, and a Pelgrom fit from a CACE Monte Carlo run where a PDK publishes no coefficients (S-11) | Partial | Should | 0.75 | MAT-2 | [centroid.md](guide/centroid.md#local-process-mismatch) |
 | MAT-6 | Bandgap BJT array: 1:N PNPs in common centroid with dummies and balanced routing | Planned | Should | 2 | — | [layout-xl.md](design/layout-xl.md#preliminary-to-check) |
@@ -226,11 +227,11 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
 | RTL-1 | Supply pins as explicit pins on the RTL symbol; edge supply pins with strict signal-pin matching | Done | Must | — | — | [rtl-blocks.md](guide/rtl-blocks.md) |
-| RTL-2 | Pin editing: placed buses and port ranges flip to the opposite edge or rotate to an adjacent one in one undo step; named pin groups kept with the room; ports spread evenly over an edge (done: rotation, named groups, spreading; splitting is two ranges). Left: groups that follow a mirrored room, a picker that stays open with multiple selections, a one-step fix in the pin check for every displaced pin at once (after a library change: each snapped to the nearest free track on its edge, previewed, one undo step; today each pin is placed by hand); found (bug): after pins are moved and the block is hardened again, the pin-plan overlay (255/21, dashed grey) still shows the old pin positions | Partial | Should | 0.75 | — | [rtl.md](design/rtl.md#defining-the-pins) |
+| RTL-2 | Pin editing: placed buses and port ranges flip to the opposite edge or rotate to an adjacent one in one undo step; named pin groups kept with the room; ports spread evenly over an edge (done: rotation, named groups, spreading, and a one-step fix in the pin check for an edge's displaced pins after a library change, each to the nearest track of the new grid, previewed, one undo step; splitting is two ranges). Left: groups that follow a mirrored room, a picker that stays open with multiple selections; found (bug): after pins are moved and the block is hardened again, the pin-plan overlay (255/21, dashed grey) still shows the old pin positions | Partial | Should | 0.5 | — | [rtl.md](design/rtl.md#defining-the-pins) |
 | RTL-3 | Timing: per-port and per-bus overrides, min/max delays, load and slew, expert SDC files | Done | Should | — | — | [rtl-blocks.md](guide/rtl-blocks.md) |
 | RTL-4 | Floorplan: user-drawn exclusion regions, routing obstructions, validated buffer reservations | Planned | Could | 1–2 | S-4, S-5, S-6 | [rtl.md](design/rtl.md#library-selection-and-floorplanning-preview) |
 | RTL-5 | Live DRC at the box edge and its pins against the surrounding layout | Done | Should | — | — | [rtl-blocks.md](guide/rtl-blocks.md) |
-| RTL-6 | Interactive power pins: VPWR and VGND placed as a pair on the strap pair nearest a click, at the room edge; kept through the pin check, Shrink and the size search; straps extended to the edge at harden (done: hardened clean by LibreLane on the top and bottom edges; left: a side-edge (met5) run; found (bug): the Route tool cannot reach the block's power pins and straps in `buck_ctrl`) | Partial | Should | 0.25 | — | [rtl-blocks.md](guide/rtl-blocks.md) |
+| RTL-6 | Interactive power pins: VPWR and VGND placed as a pair on the strap pair nearest a click, at the room edge; kept through the pin check, Shrink and the size search; straps extended to the edge at harden (done: hardened clean by LibreLane on the top and bottom edges; left: a side-edge (met5) run; the Route tool and Route all reach met4 supply pins and straps in a layout with an RTL block) | Partial | Should | 0.25 | — | [rtl-blocks.md](guide/rtl-blocks.md) |
 | RTL-7 | Compare standard-cell library estimates on the same room. HD, HDLL, HS, LS, MS and HVL estimates verified. HD, HDLL, HS, LS and MS passed fixed-pin hardening. LP needs a LibreLane config, track grid and default timing view. HVL hardening has Magic signoff issues | Partial | Could | 1 | — | [Compare RTL library fit](guide/rtl-blocks.md#compare-standard-cell-libraries) |
 | RTL-8 | Run history and comparison between runs for the same room | Done | Could | — | — | [rtl-blocks.md](guide/rtl-blocks.md) |
 | RTL-9 | The RTL flow on gf180mcuD, then IHP SG13G2. Library fit comparison works in KLayout for gf180mcuD and headless on both PDKs. Fixed-pin hardening and GDS import remain | Partial | Should | 2–3 | S-7, S-16 | [Library results](design/rtl.md#standard-cell-comparison-across-pdks) |
@@ -252,7 +253,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SIM-5 | A thin front end with results history | Planned | Could | 1 | SIM-2 | — |
 | SIM-6 | Run records and a shared batch runner: every ngspice run writes `<deck>.run.json` (the view of each cell, deck and input hashes, kpex version, image tag, git revision); batches run a smoke test first, cap each job's memory and resume | Done | Should | — | SIM-1 | [simulation.md](guide/simulation.md#run-records-and-batches) |
 | SIM-7 | PVT grid for sweeps: MOS corner × supply × temperature, supplies per PDK, extremes run first | Done | Should | — | — | [simulation.md](guide/simulation.md#corners-supply-and-temperature) |
-| SIM-8 | The xschem contract's sim config: `Config.load` accepts `version`, `models`, `analyses`, `output` and `control` next to the view keys; `--deck-only` writes the assembled deck for xschem-tools to run | Planned | Should | 0.5 | SIM-1 | [contract](contracts/xschem/sim-config.md) |
+| SIM-8 | The xschem contract's sim config: `Config.load` accepts `version`, `models`, `analyses`, `output` and `control` next to the view keys; `--deck-only` writes the assembled deck for xschem-tools to run | Done | Should | — | SIM-1 | [simulation.md](guide/simulation.md#configs), [contract](contracts/xschem/sim-config.md) |
 
 ### PDK: PDK ports
 
@@ -275,7 +276,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | PLT-6 | Tapeout target: density per 700 µm window (from 70 µm tiles), fill as a separate cell with keepouts from the sidecar, Magic antenna check; then seal ring, merge and one "run everything" target (done: sky130A density, `python3 -m klayout_tools.verify.fill`; the antenna check with Magic on both PDKs, `verify.antenna`; Verify > Tapeout checks with both in the marker browser; fill with Magic as a cell of its own, thinned to the limits, merged for the foundry, Magic DRC clean; gf180mcuD density (whole die) and fill (the PDK's KLayout script, keepouts on NDMY); keepouts drawn on their own overlay (Draw fill keepout); Save tapeout GDS with fill in the background; the seal ring from each PDK's generator; one command from the working layout to the checked foundry GDS, `python3 -m klayout_tools.verify.tapeout`, on both PDKs) | Done | Should | — | PLT-4 | [tapeout-checks.md](design/tapeout-checks.md#plt-6-density-fill-and-antenna) |
 | PLT-7 | GUI regression: switching cells with a deck job pending, tab and live-check settings kept when the dock collapses | Done | Should | — | PLT-3 | `tests/gui/test_regress_gui.py` |
 | PLT-8 | Visual layout diff in pull requests (per-layer XOR). The comparison CLI writes an inspectable GDS with `--xor-gds diff.gds`; left: publish the diff on pull requests | Partial | Could | 1 | — | [compare_gds.py](../tools/compare_gds.py) |
-| PLT-9 | `doctor` checks for the xschem side: the add-on's snippet, the hook block in project xschemrc files, the listen port set after the PDK rc, xschem and ngspice versions, contract versions; warnings only, nothing edited | Planned | Could | 0.25 | — | [contract](contracts/xschem/environment.md) |
+| PLT-9 | `doctor` checks for the xschem side: the add-on's snippet, the hook block in project xschemrc files, the listen port set after the PDK rc, xschem and ngspice versions, contract versions; warnings only, nothing edited | Done | Could | — | — | [tutorial-ota5t.md](guide/tutorial-ota5t.md#1-check-the-installation), [contract](contracts/xschem/environment.md) |
 
 ### REF: Reference designs
 
@@ -304,7 +305,7 @@ program would use it, it is here.
 | TPO-4 | Tiny Tapeout analog export: any tile size, a pin map file (template pin to ua / ui_in / uo_out), unused outputs tied low, met4 power stripes onto the template's pads; writes `gds/<top>.gds`, `lef/<top>.lef` (Magic `lef write -pinonly`), `src/project.v` as a black box and the `info.yaml` fields | Planned | Should | 0.5–1 | TPO-2 | — |
 | TPO-5 | Testbenches from a template's ports: pins carry a role (supply, ground, bias current, enable, input, output, unused); a CACE file with the stimulus for each, schematic and kpex views, the corners (SIM-7), Monte Carlo, and supply-current checks whose limits the template sets | Planned | Should | 1.5–2 | TPO-2, SIM-2 | — |
 | TPO-6 | Run a target: one command running a list of steps from a file (DRC, LVS, template check, extraction, CACE, export). PLT-6's `verify.tapeout` is the fixed foundry-GDS sequence it generalises | Planned | Should | 0.25 | PLT-6 | — |
-| TPO-7 | Fix the install: publish klayout-tools at `uoftasic/klayout-tools`, beside klayout-magic-pcells, and point the README, `grain.xml` and the power-library guide there (done: published with tag v0.12.0; both grain URLs end in `.git` so Salt fetches them with git; `doctor` checks numpy, SciPy, Matplotlib and PyYAML; left: klayout-magic-pcells' grain names no `<url>`); then DOC-2 (Salt Mine, IIC-OSIC-TOOLS) | Partial | Should | 0.1 | — | [README](../README.md#install) |
+| TPO-7 | Fix the install: publish klayout-tools at `uoftasic/klayout-tools`, beside klayout-magic-pcells, and point the README, `grain.xml` and the power-library guide there (done: published with tag v0.12.0; both grain URLs end in `.git` so Salt fetches them with git; `doctor` checks numpy, SciPy, Matplotlib and PyYAML; klayout-magic-pcells' grain names its `<url>` from its commit 89c7b55, after v0.6.4; left: a klayout-magic-pcells release that carries it); then DOC-2 (Salt Mine, IIC-OSIC-TOOLS) | Partial | Should | 0.1 | — | [README](../README.md#install) |
 | TPO-8 | Check Tiny Tapeout accepts klayout-tools' GDS: run Tiny Tapeout's gds and precheck actions on a saved tapeout GDS of the 5T OTA; confirm the hierarchy stays as Magic wants it | Planned | Should | 0.25 | — | — |
 
 ### DOC: Documentation and adoption
@@ -334,6 +335,7 @@ program would use it, it is here.
 | S-15 | Which reference designs already exist as open designs that could be reused rather than redrawn | REF |
 | S-16 | GF180MCU-D and IHP SG13G2 library fit measured. For the encoder, the best fit on each PDK is the GF180 7-track 3.3 V library and IHP's 1.2 V library | RTL-9 |
 | S-17 | Where the time goes when routing and editing mid-size designs (the Miller OTA, then the buck and the bandgap): a profile of hand wiring, Ctrl+click, Route all, Move with routing and live connectivity, separating extraction (`check.extract` runs on the whole cell after every inserted route), the connectivity check after each wire, the grid build, the A* search, clean-up and checks, and marker drawing; which of them grow with the design and not with the edit. First finding: plain hover over a blocked spot ran the detour search to its limit on every mouse move; second: what grows with the design is the router's flat whole-cell extraction, run after every wire a Move Routed plan adds (0.25 s each on the buck, 76 % of a 5 s plan; fixed with the cell abstracts). Then the maze search and grid build per wire (~30 ms each, more with wide wires) | RTE-13 |
+| S-18 | How PWR_FINGER and HW_FET compare when they are wide: Ron (metal and diffusion), gate RC and Ron·Qg at W per finger of 100 to 200 um (PWR_FINGER, total W in the mm range) against an HW_FET of the same total W, on sky130A. Today's comparison stops at W 85 (HW_FET 4x4) and W 200 in total; long fingers add the strip's own metal drop and the gate's RC along the finger, which may change which generator wins. Needs PWR-1's open HW_FET diffusion gap kept in mind | — |
 
 ## Backlog
 
@@ -373,21 +375,21 @@ Summed from the item rows above (backlog and investigations not included):
 
 | Workstream | Remaining (weeks) | Must items |
 |---|---|---|
-| SCH | 6.25–6.75 | — |
+| SCH | 5.25–5.75 | — |
 | PLC | 3.5 | — |
 | RTE | 11.75–15.75 | — |
 | VER | 2.5–4 | — |
 | MAT | 6.75 | — |
 | GEN | 4.5 | — |
 | PWR | 8–10.5 | PWR-1 |
-| RTL | 7–9 | — |
-| SIM | 2.5 | — |
+| RTL | 6.75–8.75 | — |
+| SIM | 2 | — |
 | PDK | 6.5–9.5 | — |
-| PLT | 1.25 | — |
+| PLT | 1 | — |
 | REF | 3.75 | REF-1 |
 | TPO | 3.6–5.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 69.85–84.85** | **1.25–1.75** |
+| **Total** | **about 67.85–82.85** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the Layout XL gaps, the new generators and the TPO workstream). Besides the coding, the pace is set by

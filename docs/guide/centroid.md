@@ -3,7 +3,7 @@
 `python/klayout_tools/matching` turns device unit counts into a common-centroid
 array of unit cells, with dummies. The unit cells come from the `*_magic`
 libraries of klayout-magic-pcells. Its original design notes and literature review are in
-[common-centroid-prep.md](../archive/common-centroid-prep.md); open work is MAT-2 and MAT-8 in the
+[common-centroid-prep.md](../archive/common-centroid-prep.md); open work is MAT-4 to MAT-7 in the
 [roadmap](../ROADMAP.md).
 
 ![A:8,B:8 optimized, nfet units with guard rings, dummy ring](../img/cc_array.png)
@@ -378,7 +378,7 @@ follow after them.
   other buses to a via4 on its own.
 
 **Common top plate.** The topology the capacitor-DAC literature uses
-([cap-routing-prior-art.md](../design/cap-routing-prior-art.md)): the per-device wiring never lies under the
+([cap-routing-prior-art.md](../archive/cap-routing-prior-art.md)): the per-device wiring never lies under the
 common net, so its parasitic to the top plates (C_TB) is no ratio error.
 
 - Each top plate reaches the one met5 trunk in the channel left of its column on a met4 tab, as above. The trunk

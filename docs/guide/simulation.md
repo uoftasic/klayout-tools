@@ -39,6 +39,8 @@ look before the layout is blamed for a difference.
 - `--view rc` runs the testbench once, with the default view set to `rc`.
 - `--config FILE` binds views per cell or instance (below).
 - `--extract` runs kpex for any extracted view that is missing, or older than its layout.
+- `--deck-only` writes the assembled deck, prints its path and runs nothing, for a simulator started elsewhere
+  (xschem-tools runs ngspice on it and loads the raw file).
 
 The decks go to `<testbench>.kt/`, with the testbench's includes made absolute. Each deck's ngspice output is
 in `<deck>.log`, and the `meas` results are read from it.
@@ -68,6 +70,11 @@ in `<deck>.log`, and the `meas` results are read from it.
   Other schematic ports missing from the layout are left open, with a note. A layout port the schematic lacks is
   an error.
 - The testbench's own subcircuits are left as they are.
+
+The config of the [xschem contract](../contracts/xschem/sim-config.md), `<testbench>.sim.json` as xschem-tools'
+simulation dialog writes it, loads as it is. Its `version` must have the contract's major. `models`,
+`analyses`, `output` and `control` are already in xschem's netlist (the SIMMODELS and SIMCMD blocks), so they
+are read and left alone; the view keys above work alongside them.
 
 ## From Python
 

@@ -61,6 +61,35 @@ The major stays 0 until both sides implement every part marked Proposed.
 
 ## Changelog
 
+### 0.7.1
+
+* messages.md, section 3: the known limit on doubled prefixes is gone. klayout-tools' position reader records
+  a device drawn as `XM9` with `spiceprefix=X` under `XXM9`, the name xschem netlists, so it is placed at its
+  schematic position. Nothing to change on the xschem-tools side.
+
+### 0.7.0
+
+* messages.md, Choosing the layout: a layout linked to a netlist (`ota5t.spice`, also `.sp`, `.cir`, `.cdl`,
+  `.net`) is also linked to the xschem schematic of the same name next to it (`ota5t.sch`), so xschem reaches
+  layouts imported from the netlist. `push_to_layout` updates such a layout from the `.sch` it names, which links
+  it to the `.sch` from then on. Nothing to change on the xschem-tools side.
+
+### 0.6.1
+
+* messages.md: the xschem → KLayout channel is no longer Proposed. klayout-tools listens on `KT_LAYOUT_PORT`
+  (SCH-9) and answers `ping`, `select_instances` and `push_to_layout` (SCH-10) as described; xschem-tools'
+  Layout menu already sends them. The listener refuses an instance path that breaks section 3's rules (a `#`
+  copy suffix, a `.`, a vector range) and a relative `schematic` with `bad_message`. Nothing to change on the
+  xschem-tools side.
+* environment.md: the `doctor` checks for the xschem side are no longer Proposed (PLT-9), with
+  `--project DIR` for the folder xschem starts in. `ngspice` and `PDK_ROOT` are checked by `doctor`'s own
+  tool and PDK lines.
+* sim-config.md: `Config.load` and `--deck-only` are no longer Proposed (SIM-8): klayout-tools loads the
+  contract's configs and writes the assembled deck without running it. xschem-tools can now call
+  `python3 -m klayout_tools.sim <netlist> --config <tb>.sim.json --deck-only` for extracted views.
+* symbols.md: rule 3 is no longer Proposed (SCH-11): the importer netlists with `lvs_ignore 1`, so stimulus
+  symbols never reach an import.
+
 ### 0.6.0
 
 * sim-config: `models.pdk` gains `ihp-sg13g2`. The model lines are now one per device family, so a corner loads

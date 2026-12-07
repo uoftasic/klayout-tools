@@ -69,6 +69,68 @@ def run():
         got = lvs_run.result(v, cv)
         notes["lvs"] = {"status": got["status"], "matched": got.get("matched"), "message": got["message"],
                         "browser": v.num_l2ndbs() > 0}
+        # Verify > Sign off: Magic DRC and netgen LVS in the background, the result in a message and the Issues tab
+        from klayout_tools.workbench import signoff as signoff_run
+        with patch.object(pya.MessageBox, "info") as shown:
+            assert signoff_run.run(v) is not None
+            deadline = time.monotonic() + 600
+            while signoff_run.result(v, cv)["status"] == "running" and time.monotonic() < deadline:
+                pya.QApplication.processEvents()
+                time.sleep(0.05)
+        got = signoff_run.result(v, cv)
+        notes["signoff"] = {"status": got["status"], "message": got["message"], "issues": got["issues"],
+                            "shown": shown.call_count}
+        # SCH-9, SCH-10: xschem-tools' messages, answered by the listener on KLayout's GUI thread
+        import socket
+        import threading
+        from klayout_tools.schematic.listener import ProbeError
+        src = u.session.schematic(cv.layout(), GDS, cv.cell)
+        server = u.listener or u.start_listener(0)
+        got_reply = {}
+
+        def _client():
+            try:
+                with socket.create_connection(("127.0.0.1", server.port), timeout=3) as s:
+                    s.sendall(json.dumps({"version": "0.6.0", "type": "select_instances", "id": "g1",
+                                          "schematic": src, "instances": ["M1", "M404"]}).encode() + b"\n")
+                    got_reply.update(json.loads(s.makefile().readline()))
+            except Exception as e:     # noqa: BLE001
+                got_reply["exception"] = repr(e)
+        client = threading.Thread(target=_client)
+        client.start()
+        deadline = time.monotonic() + 5
+        while client.is_alive() and time.monotonic() < deadline:
+            pya.QApplication.processEvents()
+            time.sleep(0.01)
+        notes["xschem_select"] = {"reply": got_reply, "selected": len(list(v.each_object_selected()))}
+        # a layout imported from ota5t.spice answers for the ota5t.sch next to it (what xschem-tools names)
+        sibling = os.path.splitext(src)[0] + ".sch"
+        try:
+            u._layout_for(sibling)
+            notes["xschem_sibling"] = "matched without a .sch"
+        except ProbeError as e:
+            notes["xschem_sibling"] = e.code
+        import shutil
+        import klayout_tools
+        shutil.copy(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(klayout_tools.__file__)))),
+                                 "designs", "ota5t", "sky130A", "ota5t.sch"), sibling)
+        notes["xschem_sibling"] = (notes["xschem_sibling"], u._layout_for(sibling)[2])
+        with patch.object(pya.MessageBox, "info") as report:
+            ack = u.push_to_layout(src)
+            try:
+                u.push_to_layout(src)
+                busy = None
+            except ProbeError as e:
+                busy = e.code
+            u._run_push()
+        notes["xschem_push"] = {"cell": ack["layout"]["cell"], "busy": busy, "reports": report.call_count,
+                                "pending": u.push_pending}
+        try:
+            u.push_to_layout("/nowhere/other.sch")
+        except ProbeError as e:
+            notes["xschem_push"]["unlinked"] = e.code
+        v.object_selection = []
+        v.zoom_fit()
         # PWR-5: the power ERC on the routed OTA finds nothing
         from klayout_tools.workbench import erc as erc_run
         notes["erc"] = erc_run.run(v)
@@ -392,6 +454,19 @@ def run():
         mly.dbu = 0.001
         mt = mly.create_cell("move_top")
         mcv.cell = mt
+        # an open cell with no schematic link: the sidebar offers what needs only a cell, and says why the rest is off
+        panel.refresh()
+        notes["unlinked_tools"] = {aid: [not panel.tool_items[aid].isDisabled(), panel.tool_items[aid].toolTip(0)]
+                                   for aid in ("gen.place_cell", "gen.metal_mesh", "gen.via_wall", "verify.pex",
+                                               "route.all")}
+        # Generators > Place cell: the libraries' cells are offered; picking one arms the Instance tool with it
+        from klayout_tools.workbench import generators as gen_ui
+        offered = gen_ui.placeable(mv)
+        placed = gen_ui.place_cell(mv, "sky130_tools: CC_ARRAY")
+        notes["place_cell"] = {"offered": "sky130_tools: CC_ARRAY" in offered and "sky130_tools: GUARD_RING" in offered,
+                               "placed": list(placed), "mode": mv.mode_name(),
+                               "lib": mw.get_config("edit-inst-lib-name"), "cell": mw.get_config("edit-inst-cell-name")}
+        mv.switch_mode("select")
         pad = mly.create_cell("contact")
         met = mly.layer(*table.layer("met1"))
         pad.shapes(met).insert(pya.DBox(0, 0, 0.5, 0.5))
@@ -788,7 +863,7 @@ def run():
         rv.transaction("Resize RTL output bus edge")
         rtl.resize(rly, rtop, rsc, "x1", taller, table.grid)
         rv.commit()
-        group = "Move pins to resized top edge (4)"
+        group = "Move the top edge's pins onto its tracks (4)"
         assert u.select_room("x1") >= 3
         # a cancelled repair goes back to the list; closing the list ends the check
         with patch.object(pya.InputDialog, "ask_item", side_effect=[group, "Cancel", None]) as steps:

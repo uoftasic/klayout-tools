@@ -40,6 +40,14 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(sorted(instances), ["XM1", "XM2"])
         self.assertEqual(unmapped, [])
 
+    def test_testbench_sources_leave_the_import(self):
+        # SCH-11: the importer netlists with lvs_ignore 1, so stimulus sources (lvs_ignore=open) are not unmapped.
+        # (A testbench is never imported; its SIMCMD lines would be. Only the sources matter here.)
+        path = xschem.netlist(os.path.join(SCH, "tb_inv.sch"), "sky130A", self.work)
+        instances, unmapped = importer.plan(netlist.read_file(path), "sky130A")
+        self.assertFalse([u for u in unmapped if u.split()[0] in ("VDD", "VIN")], unmapped)
+        self.assertEqual(sorted(instances), ["x1/XM1", "x1/XM2"])
+
     def _lvs_elements(self, ignore):
         out = os.path.join(self.work, "lvs%d" % ignore)
         tcl = "set lvs_netlist 1; set top_is_subckt 1; set lvs_ignore %d; append XSCHEM_LIBRARY_PATH :%s" % (

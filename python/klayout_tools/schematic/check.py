@@ -266,6 +266,17 @@ def ring_net(layout, top, sidecar, inst):
     return nets.pop() if len(nets) == 1 else None
 
 
+
+def routing_layers(sidecar, table):
+    """The metals the router and the flight lines use: the PDK's ``ROUTING_LAYERS``, and the next metal up when
+    the link holds an RTL block, whose supply pins and power straps are on it (met4 on sky130A, RTL-6)."""
+    layers = list(ROUTING_LAYERS.get(table.name, ()))
+    if layers and any("rtl" in (spec or {}) for spec in (sidecar.get("instances") or {}).values()):
+        metals = [entry[0] for entry in table.stack]
+        if layers[-1] in metals and metals.index(layers[-1]) + 1 < len(metals):
+            layers.append(metals[metals.index(layers[-1]) + 1])
+    return layers
+
 def check(layout, top, sidecar, table, constraints=None):
     """Opens, shorts, floating terminals and the rest of ``Result`` of ``top`` against its schematic link; with
     ``constraints`` (``schematic.constraints.Constraints``) also the constraint checker's findings (MAT-2,
@@ -304,7 +315,7 @@ def check(layout, top, sidecar, table, constraints=None):
     res.nets = len(by_net)
     dbu = layout.dbu
     routing_widths = {layer: round(table.width_space(layer)[0] / dbu)
-                      for layer in ROUTING_LAYERS.get(table.name, ()) if layer in regions}
+                      for layer in routing_layers(sidecar, table) if layer in regions}
     top_regions = {}
     cluster_metals = {}
 

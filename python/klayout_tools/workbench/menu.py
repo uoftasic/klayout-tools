@@ -14,7 +14,8 @@ packages' GUI pieces and lays their actions out by ID, so where a tool appears i
       Run LVS (KLayout deck)
       Save tapeout GDS...
       ----
-      More tools  >  Schematic, Matched arrays, Rooms, RTL block, Route, Verify, Extract and save   (FOLDERS)
+      More tools  >  Schematic, Matched arrays, Rooms, RTL block, Route, Verify, Generators,
+                    Extract and save   (FOLDERS)
       Layout sidebar
       Check installation...
 
@@ -51,9 +52,9 @@ FOLDERS = [
                         "route.label_ports",
                         "route.grow_small_metal"]),
     ("verify", "Verify", ["verify.drc_visible", "verify.drc_live", "verify.drc_clear", "schematic.locate_short",
-                          "schematic.locate_open", "verify.lvs", "verify.erc", "verify.tapeout_checks",
+                          "schematic.locate_open", "verify.lvs", "verify.signoff", "verify.erc", "verify.tapeout_checks",
                           "verify.fill_keepout"]),
-    ("generators", "Generators", ["gen.metal_mesh", "gen.via_wall"]),
+    ("generators", "Generators", ["gen.place_cell", "gen.metal_mesh", "gen.via_wall"]),
     ("extract", "Extract and save", ["verify.pex", "verify.save_tapeout", "verify.save_filled"]),
 ]
 
@@ -115,7 +116,7 @@ def install():
         from klayout_tools.schematic import ui as schematic_ui
         from klayout_tools.verify import engine as verify_engine
         from klayout_tools.verify import ui as verify_ui
-        from klayout_tools.workbench import doctor, erc, generators, layer_panel, lvs, overlay_view, pex, sidebar, tapeout_checks
+        from klayout_tools.workbench import doctor, erc, generators, layer_panel, lvs, overlay_view, pex, sidebar, signoff, tapeout_checks
         sdl = schematic_ui.install()
         if sdl.rtl is None:
             sdl.rtl = RtlUI(sdl).install()
@@ -127,6 +128,7 @@ def install():
         layer_panel.install()
         overlay_view.install(sdl)          # rooms and pin plans: a second layout in the view (PLT-5)
         lvs.install()
+        signoff.install()
         pex.install()
         erc.install()
         tapeout_checks.install()

@@ -1,4 +1,4 @@
-"""python3 -m klayout_tools doctor [--pdk sky130A] [--magic]: is this installation ready for the flow?"""
+"""python3 -m klayout_tools doctor [--pdk sky130A] [--magic] [--project DIR]: is this installation ready for the flow?"""
 
 import sys
 

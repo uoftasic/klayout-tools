@@ -374,6 +374,13 @@ class TestXschemPositions(unittest.TestCase):
             self.assertEqual(pos["x3/XM2"], (0.0, 300.0, 1, 0))
             self.assertEqual(pos["XC[1]"][:2], (150.0, 100.0))
             self.assertEqual(pos["XC[0]"][:2], (150.0, 100.0))
+            # a name that already starts with the prefix gets it again, as xschem netlists it (contract messages.md)
+            (root / "dup.sch").write_text(
+                "v {xschem version=3.4.4 file_version=1.2}\n"
+                "C {nfet.sym} 40 60 0 0 {name=XM9 spiceprefix=X}\n")
+            dup = xschem.schematic_positions(str(root / "dup.sch"))
+            self.assertEqual(dup["XXM9"], (40.0, 60.0, 0, 0))
+            self.assertEqual(dup["XM9"], (40.0, 60.0, 0, 0))
 
             # Drive placement.schematic + rooms.create + rooms.placement end-to-end on synthetic cells.
             layout = db.Layout()

@@ -29,6 +29,7 @@ body:
       label: Area
       options:
         - Schematic-driven layout (import, rooms, ECO, connectivity)
+        - xschem link (Show in layout, Push to layout, simulation configs)
         - Routing
         - Live DRC or LVS
         - RTL blocks
@@ -45,6 +46,12 @@ body:
       label: Versions
       description: klayout-tools and klayout-magic-pcells (KLayout's Salt package manager shows both), KLayout (Help > About), and the IIC-OSIC-TOOLS image if you use it.
       placeholder: |
-        klayout-tools 0.13.1, klayout-magic-pcells 0.6.4, KLayout 0.30.14, iic-osic-tools 2026.11
+        klayout-tools 0.14.0, klayout-magic-pcells 0.6.4, KLayout 0.30.14, iic-osic-tools 2026.11
     validations:
       required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Installation check
+      description: The output of `python3 -m klayout_tools doctor` (or klayout-tools > Check installation…, Show Details).
+      render: text

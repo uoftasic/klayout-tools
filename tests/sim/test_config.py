@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tests.power._util import PY
 
@@ -140,6 +141,22 @@ class TestAssemble(unittest.TestCase):
         deck, notes = self.config.assemble(self.tb, cfg, os.path.join(self.dir, "w3"))
         self.assertIn("X2: no rc view, simulated from the schematic", notes)
 
+    def test_deck_only(self):
+        # SIM-8: --deck-only writes the deck and prints its path; nothing runs (no ngspice needed)
+        import contextlib
+        import io
+        from klayout_tools.sim.__main__ import main
+        path = os.path.join(self.dir, "tb.sim.json")
+        with open(path, "w") as f:
+            f.write('{"version": "0.6.1", "models": {"pdk": "sky130A", "corner": "tt"}, '
+                    '"analyses": [{"type": "op"}], "cells": {"amp": "rc"}, "views": {"amp": {"rc": "amp_rc.spice"}}}')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(self.config, "simulate", side_effect=AssertionError):
+            code = main([self.tb, "--config", path, "--deck-only", "--work", os.path.join(self.dir, "w")])
+        self.assertEqual(code, 0)
+        deck = out.getvalue().splitlines()[0]
+        self.assertTrue(os.path.isfile(deck), deck)
+
     def test_load_and_table(self):
         path = os.path.join(self.dir, "cfg.json")
         with open(path, "w") as f:
@@ -149,6 +166,15 @@ class TestAssemble(unittest.TestCase):
         with open(path, "w") as f:
             f.write('{"defualt": "c"}')
         with self.assertRaisesRegex(self.config.ConfigError, "unknown keys defualt"):
+            self.config.Config.load(path)
+        # SIM-8: the xschem contract's configs load (their analyses are in xschem's netlist); another major doesn't
+        fixtures = os.path.join(REPO, "docs", "contracts", "xschem", "fixtures", "sim-config", "valid")
+        for name in sorted(os.listdir(fixtures)):
+            cfg = self.config.Config.load(os.path.join(fixtures, name))
+            self.assertIn("analyses", cfg.contract, name)
+        with open(path, "w") as f:
+            f.write('{"version": "1.0.0", "models": {"pdk": "sky130A"}, "analyses": [{"type": "op"}]}')
+        with self.assertRaisesRegex(self.config.ConfigError, "contract 0.x"):
             self.config.Config.load(path)
         text = self.config.table({"schematic": {"a0": 10.0}, "rc": {"a0": 9.0, "x": 1.0}})
         self.assertIn("(-10.0%)", text)

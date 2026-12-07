@@ -42,6 +42,7 @@ import pya
 from klayout_tools.core import actions as core_actions
 from klayout_tools.core.busy import working
 
+from klayout_tools.schematic.check import routing_layers
 from . import branches, maze, stubs
 from . import nets as route_nets
 from .settings import route_width, set_route_width  # noqa: F401 (part of this module's API)
@@ -164,9 +165,11 @@ def click(view, at, whole_net=False, pick=None):
 
     def work(ly, cell, sidecar, table):
         if whole_net:
-            return maze.route_opens(ly, cell, sidecar, table, nets=[net], width=route_width())
+            return maze.route_opens(ly, cell, sidecar, table, nets=[net], width=route_width(),
+                                    layers=routing_layers(sidecar, table))
         try:
-            return [maze.Router(ly, cell, table, width=route_width()).route(a, b, net, insert=True,
+            return [maze.Router(ly, cell, table, width=route_width(),
+                                layers=routing_layers(sidecar, table)).route(a, b, net, insert=True,
                                                                              focus=(p, q))], []
         except maze.NoRoute as e:
             return [], [(net, str(e))]
@@ -181,7 +184,7 @@ def route_all(view):
     grown = []
 
     def work(ly, cell, sc, t):
-        routes, failed = maze.route_opens(ly, cell, sc, t, width=route_width())
+        routes, failed = maze.route_opens(ly, cell, sc, t, width=route_width(), layers=routing_layers(sc, t))
         if not failed:
             fixed, left = maze.fix_min_area(maze.Router(ly, cell, t))
             grown.extend(fixed)
@@ -575,8 +578,8 @@ def _recheck():
 
 
 # preview colours per routing layer (the rest grey); illegal (cut short) legs are drawn red and dashed
-COLOURS = {"li": 0x9f6fff, "met1": 0x2f8fff, "met2": 0xff4fd0, "met3": 0x2fbf5f, "metal1": 0x2f8fff,
-           "metal2": 0xff4fd0, "metal3": 0x2fbf5f}
+COLOURS = {"li": 0x9f6fff, "met1": 0x2f8fff, "met2": 0xff4fd0, "met3": 0x2fbf5f, "met4": 0xffa020,
+           "metal1": 0x2f8fff, "metal2": 0xff4fd0, "metal3": 0x2fbf5f, "metal4": 0xffa020}
 # keys while wiring, all unbound in KLayout's default shortcuts (tests/gui checks): the digits pick the layer
 # (metal n, 0 for li), / or B flips the bend, Backspace takes a leg back. Esc is KLayout's Edit > Cancel, which
 # reaches the tool as drag_cancel.
@@ -774,7 +777,8 @@ class RoutePlugin(pya.Plugin):
         for terminal in port_terminals(ly, cell, set(sidecar.get("ports", ())), table):
             terms.setdefault(terminal.name, []).append(terminal)
         try:
-            self.wiring = Wiring(maze.Router(ly, cell, table, width=route_width()), p, terms)
+            self.wiring = Wiring(maze.Router(ly, cell, table, width=route_width(),
+                                             layers=routing_layers(sidecar, table)), p, terms)
         except maze.NoRoute as e:
             pya.Application.instance().main_window().message("Route: %s" % e, 5000)
             return False
@@ -861,12 +865,12 @@ class RoutePlugin(pya.Plugin):
             return
         if not commit and self.ghost_failed and self.ghost_failed[0] == key and self.ghost_failed[1] is res:
             return
-        ly, cell, _, table = ctx
+        ly, cell, sidecar, table = ctx
         self._clear_ghost()
         max_cells = maze.MAX_CELLS if commit else GHOST_MAX_CELLS
         limit = maze.MAX_EXPAND if commit else GHOST_LIMIT
         try:
-            route = maze.Router(ly, cell, table, width=route_width()).route(
+            route = maze.Router(ly, cell, table, width=route_width(), layers=routing_layers(sidecar, table)).route(
                 a, b, net, focus=(fp, fq), max_cells=max_cells, limit=limit)
         except maze.NoRoute as e:
             if not commit:
@@ -1127,6 +1131,7 @@ def install(schematic_ui):
         a.title = title
         if shortcut:
             a.shortcut = shortcut
-        a.on_triggered = (lambda f: lambda: f(mw.current_view()) if mw.current_view() else None)(cb)
+        a.on_triggered = (lambda f, t: lambda: f(mw.current_view()) if mw.current_view() else
+                          mw.message("%s: open a layout first" % t.rstrip("."), 5000))(cb, title)
         core_actions.register(action_id, a)
     return _factory
