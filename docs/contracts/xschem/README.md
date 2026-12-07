@@ -62,6 +62,13 @@ The major stays 0 until both sides implement every part marked Proposed.
 
 ## Changelog
 
+### 0.8.1
+
+* pvt-results.md: options take `--name value` or `--name=value`. klayout-tools 0.8.0 refused
+  `--temps -40,27,125` (a value starting with `-` was read as an option); it now accepts both forms, as the
+  document shows. A note under `--work`: with the PDKs' xschemrc the netlist folder is `~/.xschem/simulations`,
+  which the container does not keep. Nothing to change on the xschem-tools side (it passes `--name=value`).
+
 ### 0.8.0
 
 * New: [pvt-results.md](pvt-results.md) and [pvt-results.schema.json](pvt-results.schema.json), with fixtures in

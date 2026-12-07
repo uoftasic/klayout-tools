@@ -468,6 +468,11 @@ def main(argv=None):
     ap.add_argument("--work", help="folder for the decks and results.json (default: <netlist>.kt/pvt)")
     ap.add_argument("--no-resume", action="store_true", help="run every condition again")
     ap.add_argument("--extract", action="store_true", help="extract missing or stale views with kpex")
+    # "--temps -40,27,125": argparse takes a value starting with "-" for an option; join it to its option
+    argv = list(sys.argv[1:] if argv is None else argv)
+    for i in range(len(argv) - 2, -1, -1):
+        if argv[i] in ("--temps", "--supplies") and argv[i + 1].startswith("-"):
+            argv[i:i + 2] = ["%s=%s" % (argv[i], argv[i + 1])]
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:
