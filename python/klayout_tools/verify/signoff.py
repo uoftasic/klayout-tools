@@ -25,11 +25,32 @@ from klayout_tools.core import overlays
 
 PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
 
+
+def tcl_word(text):
+    """``text`` as one Tcl word, for a path or cell name written into a Magic script: in braces (nothing is
+    substituted inside, so spaces, ``$`` and ``[`` stay as they are), or, when braces would not balance or the text
+    holds a backslash or newline, with each special character escaped by a backslash."""
+    text = str(text)
+    if text and "\\" not in text and "\n" not in text and _braces_balance(text):
+        return "{" + text + "}"
+    return "".join(c if c.isalnum() or c in "_./-+:," else "\\n" if c == "\n" else "\\" + c for c in text) or "{}"
+
+
+def _braces_balance(text):
+    depth = 0
+    for c in text:
+        depth += {"{": 1, "}": -1}.get(c, 0)
+        if depth < 0:
+            return False
+    return depth == 0
+
+
 KLAYOUT_FLAGS = {"feol": "true", "beol": "true", "offgrid": "true", "floating_met": "false",
                  "seal": "false", "thr": "1"}
 
+# Magic scripts, filled in with str.format: each value goes through tcl_word, so a path with spaces stays one word.
 MAGIC_DRC = r'''
-catch {crashbackups stop}
+catch {{crashbackups stop}}
 drc off
 gds read {gds}
 load {top}
@@ -41,7 +62,7 @@ drc check
 drc catchup
 set fh [open {out} w]
 foreach {{why boxes}} [drc listall why] {{
-    foreach b $boxes {{ puts $fh "[string map {{\t { } \n { }}} $why]" }}
+    foreach b $boxes {{ puts $fh "[string map {{\t {{ }} \n {{ }}}} $why]" }}
 }}
 close $fh
 puts stdout "MDRC_DONE"
@@ -61,7 +82,7 @@ extract no coupling
 extract no resistance
 extract all
 ext2spice lvs
-ext2spice -o {top}.spice
+ext2spice -o {spice}
 puts stdout "EXT_DONE"
 quit -noprompt
 '''
@@ -115,13 +136,17 @@ def klayout_drc(gds, top, work, pdk="sky130A", timeout=3600, flags=None):
     rel, top_var, deck_flags = pdk_rules.get(pdk).drc_deck
     deck = os.path.join(PDK_ROOT, pdk, rel)
     report = os.path.join(work, "klayout.lyrdb")
+    if os.path.exists(report):
+        os.remove(report)                    # a report left from an earlier run must not read as this run's
     cmd = ["klayout", "-b", "-r", deck, "-rd", "input=" + os.path.abspath(gds), "-rd", "%s=%s" % (top_var, top),
            "-rd", "report=" + report]
     for k, v in dict(KLAYOUT_FLAGS if pdk == "sky130A" else deck_flags, **(flags or {})).items():
         cmd += ["-rd", "%s=%s" % (k, v)]
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=work)
-    if not os.path.isfile(report):
-        raise RuntimeError("KLayout DRC wrote no report (status %d): %s" % (p.returncode, p.stdout[-500:]))
+    if p.returncode or not os.path.isfile(report):
+        raise RuntimeError("KLayout DRC failed (status %d, report %s): %s"
+                           % (p.returncode, "written" if os.path.isfile(report) else "not written",
+                              (p.stdout + p.stderr)[-500:]))
     import klayout.db  # noqa: F401
     import klayout.rdb as rdb
     r = rdb.ReportDatabase("")
@@ -137,10 +162,11 @@ def magic_drc(gds, top, work, pdk="sky130A", timeout=3600):
     """{rule: count} from Magic's drc(full), plus ``pcell_error`` for failed PCells."""
     work = os.path.abspath(work)
     out = os.path.join(work, "magic_drc.txt")
+    if os.path.exists(out):
+        os.remove(out)
     tcl = os.path.join(work, "drc.tcl")
     with open(tcl, "w") as f:
-        f.write(MAGIC_DRC.replace("{gds}", os.path.abspath(gds)).replace("{top}", top).replace("{out}", out)
-                .replace("{{", "{").replace("}}", "}"))
+        f.write(MAGIC_DRC.format(gds=tcl_word(os.path.abspath(gds)), top=tcl_word(top), out=tcl_word(out)))
     p = subprocess.run(["magic", "-dnull", "-noconsole", "-rcfile", _rc(pdk), tcl], stdin=subprocess.DEVNULL,
                        capture_output=True, text=True, timeout=timeout, cwd=work)
     _check_magic(p, "Magic DRC did not read %s (%s)" % (top, gds))
@@ -171,12 +197,16 @@ def _um(value):
 def extract(gds, top, work, pdk="sky130A", timeout=3600):
     """Path of the extracted SPICE netlist and its devices
     [{d, g, s, b, model, w, l}] (lengths in um)."""
+    work = os.path.abspath(work)
     tcl = os.path.join(work, "extract.tcl")
+    spice = os.path.join(work, top + ".spice")
+    if os.path.exists(spice):
+        os.remove(spice)                     # a netlist left from an earlier run must not read as this run's
     with open(tcl, "w") as f:
-        f.write(MAGIC_EXTRACT.format(gds=os.path.abspath(gds), top=top, dir=work))
+        f.write(MAGIC_EXTRACT.format(gds=tcl_word(os.path.abspath(gds)), top=tcl_word(top), dir=tcl_word(work),
+                                     spice=tcl_word(top + ".spice")))
     p = subprocess.run(["magic", "-dnull", "-noconsole", "-rcfile", _rc(pdk), tcl], stdin=subprocess.DEVNULL,
                        capture_output=True, text=True, timeout=timeout, cwd=work)
-    spice = os.path.join(work, top + ".spice")
     _check_magic(p, "Magic extraction did not read %s (%s)" % (top, gds))
     if "EXT_DONE" not in p.stdout or not os.path.isfile(spice):
         raise RuntimeError("Magic extraction failed: %s" % p.stdout[-500:])
@@ -209,7 +239,7 @@ extract no resistance
 extract all
 ext2spice cthresh 0
 ext2spice subcircuit top on
-ext2spice -o {top}_c.spice
+ext2spice -o {spice}
 puts stdout "EXT_DONE"
 quit -noprompt
 '''
@@ -219,12 +249,16 @@ def extract_c(gds, top, work, pdk="sky130A", timeout=3600):
     """Path of Magic's extraction of ``top`` with the wiring's capacitance to substrate and between nets (no
     resistance), the top cell a subcircuit with the substrate (``VSUBS``) added as its last port, so a testbench
     ties it to ground."""
+    work = os.path.abspath(work)
     tcl = os.path.join(work, "extract_c.tcl")
+    spice = os.path.join(work, top + "_c.spice")
+    if os.path.exists(spice):
+        os.remove(spice)
     with open(tcl, "w") as f:
-        f.write(MAGIC_EXTRACT_C.format(gds=os.path.abspath(gds), top=top, dir=work))
+        f.write(MAGIC_EXTRACT_C.format(gds=tcl_word(os.path.abspath(gds)), top=tcl_word(top), dir=tcl_word(work),
+                                       spice=tcl_word(top + "_c.spice")))
     p = subprocess.run(["magic", "-dnull", "-noconsole", "-rcfile", _rc(pdk), tcl], stdin=subprocess.DEVNULL,
                        capture_output=True, text=True, timeout=timeout, cwd=work)
-    spice = os.path.join(work, top + "_c.spice")
     _check_magic(p, "Magic extraction did not read %s (%s)" % (top, gds))
     if "EXT_DONE" not in p.stdout or not os.path.isfile(spice):
         raise RuntimeError("Magic extraction failed: %s" % p.stdout[-500:])
