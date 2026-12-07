@@ -111,6 +111,19 @@ class TestReply(unittest.TestCase):
         self.assertEqual((out["code"], out["in_reply_to"]), ("failed", "2"))
         self.assertIn("boom", out["message"])
 
+    def test_too_deep(self):
+        # json.loads raises RecursionError, not ValueError, on deep nesting
+        self.assertEqual(self.reply(b"[" * 60000)["code"], "bad_json")
+
+    def test_lone_surrogate_is_escaped(self):
+        # "\ud800" in a request decodes to a lone surrogate, which UTF-8 cannot encode; the echo is a \u escape
+        out = listener.reply(b'{"version": "0.8.0", "type": "ping", "id": "\\ud800"}', self.h)
+        line = listener.encode(out)
+        self.assertTrue(line.endswith(b"\n"))
+        self.assertIn(b"\\ud800", line)
+        self.assertEqual(json.loads(line)["in_reply_to"], "\ud800")
+        self.assertEqual(json.loads(listener.encode({"message": "Ω"}))["message"], "Ω")
+
 
 class TestServer(unittest.TestCase):
     def setUp(self):
@@ -161,6 +174,19 @@ class TestServer(unittest.TestCase):
     def test_too_large(self):
         out = self._talk(b"x" * (listener.MAX_LINE + 10), 1)
         self.assertEqual(out[0]["code"], "too_large")
+
+    def test_bad_lines_do_not_stop_the_server(self):
+        # a lone surrogate echoed back, a nesting too deep to parse, then a handler reply that is not JSON: each
+        # is answered, and the server goes on answering this and other connections
+        self.h.select_instances = lambda schematic, instances: {"found": [object()]}
+        lines = [b'{"version": "0.8.0", "type": "ping", "id": "\\ud800"}', b"[" * 60000,
+                 _fixture("valid", "select_instances.json"), _fixture("valid", "ping.json")]
+        out = self._talk(b"\n".join(lines) + b"\n", 4)
+        self.assertEqual([m["type"] for m in out], ["pong", "error", "error", "pong"])
+        self.assertEqual(out[0]["in_reply_to"], "\ud800")
+        self.assertEqual([m.get("code") for m in out[1:3]], ["bad_json", "failed"])
+        self.assertEqual(self._talk(_fixture("valid", "ping.json") + b"\n", 1)[0]["type"], "pong")
+        self.assertTrue(self.thread.is_alive())
 
     def test_port_taken(self):
         with self.assertRaises(OSError):
