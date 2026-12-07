@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
 # Install klayout-tools and klayout-magic-pcells into KLayout without Salt Mine (until DOC-2 lists them).
-#
-# Clones both repositories (or updates existing clones), checks out the klayout-magic-pcells version that
-# klayout-tools' grain.xml names, links both into KLayout's Salt folder and runs the installation check.
-# Run it again to update.
-#
-#   scripts/install.sh                       # klayout-tools main, into ~/.local/share/klayout-tools-src
-#   scripts/install.sh --ref v0.12.0         # a tagged release instead of main
-#   scripts/install.sh --dir ~/src           # where the clones go
-#   curl -fsSL https://raw.githubusercontent.com/uoftasic/klayout-tools/main/scripts/install.sh | bash
-#
-# KLAYOUT_HOME (default ~/.klayout) is honoured. An existing install that is not a link this script made
-# (a Salt Mine install, a folder) is left alone, and the script stops and says so.
+# What it does and its options: usage() below, or run it with --help.
 set -euo pipefail
 
 KT_URL=https://github.com/uoftasic/klayout-tools.git
@@ -19,20 +8,64 @@ KMP_URL=https://github.com/uoftasic/klayout-magic-pcells.git
 DIR="${XDG_DATA_HOME:-$HOME/.local/share}/klayout-tools-src"
 REF=main
 
+# The help text is here rather than read back from this file, so --help also works under curl | bash.
+usage() {
+  cat <<'EOF'
+Install klayout-tools and klayout-magic-pcells into KLayout without Salt Mine (until DOC-2 lists them).
+
+Clones both repositories (or updates existing clones), checks out the klayout-magic-pcells version that
+klayout-tools' grain.xml names, links both into KLayout's Salt folder and runs the installation check.
+Run it again to update.
+
+  scripts/install.sh                       # klayout-tools main, into ~/.local/share/klayout-tools-src
+  scripts/install.sh --ref v0.12.0         # a tagged release instead of main
+  scripts/install.sh --dir ~/src           # where the clones go
+  curl -fsSL https://raw.githubusercontent.com/uoftasic/klayout-tools/main/scripts/install.sh | bash
+  curl -fsSL https://raw.githubusercontent.com/uoftasic/klayout-tools/main/scripts/install.sh | bash -s -- --help
+
+KLAYOUT_HOME (default ~/.klayout) is honoured. An existing install that is not a link into the --dir folder
+(a Salt Mine install, a folder, a link to a checkout of your own) is left alone, and the script stops and says so.
+EOF
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) DIR="$2"; shift 2 ;;
     --ref) REF="$2"; shift 2 ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
 done
+
+# The links in the Salt folder point into $DIR: a relative --dir would make them relative to the Salt folder.
+case "$DIR" in
+  /*) ;;
+  *) DIR="$PWD/$DIR" ;;
+esac
+while [ "${DIR%/}" != "$DIR" ] && [ "$DIR" != / ]; do DIR="${DIR%/}"; done
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 
 command -v git >/dev/null || die "git is needed"
 command -v klayout >/dev/null || echo "note: klayout is not on PATH; KLayout 0.30.5 or newer is needed"
+
+SALT="${KLAYOUT_HOME:-$HOME/.klayout}/salt"
+# check_link: stop unless $SALT/$1 is free or a link this script made (one that points into $DIR)
+check_link() {
+  local link="$SALT/$1" current
+  if [ -L "$link" ]; then
+    current=$(readlink "$link")
+    case "$current" in
+      "$DIR"/*) ;;
+      *) die "$link links to $current, not into $DIR. Remove the link (or run with --dir set to the folder it points into), then run this again" ;;
+    esac
+  elif [ -e "$link" ]; then
+    die "$link already exists and is not a link (a Salt Mine install?). Remove it in Tools > Manage Packages, then run this again"
+  fi
+}
+# before anything is cloned, so a refused run changes nothing
+for name in klayout-magic-pcells klayout-tools; do check_link "$name"; done
 
 # fetch: clone $1 into $2, or update the clone there; then check out $3
 fetch() {
@@ -65,19 +98,13 @@ KMP_VERSION=$(sed -n '/<depends>/,/<\/depends>/s:.*<version>\(.*\)</version>.*:\
 say "klayout-magic-pcells (v$KMP_VERSION)"
 fetch "$KMP_URL" "$DIR/klayout-magic-pcells" "v$KMP_VERSION"
 
-SALT="${KLAYOUT_HOME:-$HOME/.klayout}/salt"
 mkdir -p "$SALT"
 say "linking into $SALT"
 for name in klayout-magic-pcells klayout-tools; do
   target="$DIR/$name"
   link="$SALT/$name"
-  if [ -L "$link" ]; then
-    ln -sfn "$target" "$link"
-  elif [ -e "$link" ]; then
-    die "$link already exists and is not a link (a Salt Mine install?). Remove it in Tools > Manage Packages, then run this again"
-  else
-    ln -s "$target" "$link"
-  fi
+  check_link "$name"
+  ln -sfn "$target" "$link"
   echo "$link -> $target"
 done
 
