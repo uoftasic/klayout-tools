@@ -230,6 +230,29 @@ CONFIG = {"version": "0.8.0", "models": {"pdk": "sky130A", "corner": "tt"},
           "analyses": [{"type": "op"}, {"type": "tran", "step": "10p", "stop": "6n"}]}
 
 
+class TestCommandLine(unittest.TestCase):
+    def test_negative_values_after_their_option(self):
+        """``--temps -40,27,125`` as pvt-results.md writes it: the value is not taken for an option."""
+        import io
+        from contextlib import redirect_stderr
+        from unittest import mock
+        seen = {}
+
+        def fake(testbench, config, work, **kw):
+            seen.update(kw)
+            raise pvt.BatchError("stop")
+        err = io.StringIO()
+        with mock.patch.object(pvt, "run_batch", fake), redirect_stderr(err):
+            code = pvt.main(["tb.spice", "--config", "c.json", "--temps", "-40,27,125", "--supply", "VDD",
+                             "--supplies", "-1.8"])
+        self.assertEqual(code, 2, err.getvalue())
+        self.assertEqual(seen["temps"], [-40.0, 27.0, 125.0])
+        self.assertEqual(seen["supplies"], [-1.8])
+        with mock.patch.object(pvt, "run_batch", fake), redirect_stderr(io.StringIO()):
+            pvt.main(["tb.spice", "--config=c.json", "--temps=-40"])
+        self.assertEqual(seen["temps"], [-40.0])
+
+
 class TestBatch(unittest.TestCase):
     """``python3 -m klayout_tools.sim.pvt`` on a sky130A testbench in ngspice: the results.json of the xschem
     contract (pvt-results.md), one raw file per condition, resume, and the exit codes."""
@@ -275,7 +298,8 @@ class TestBatch(unittest.TestCase):
         with open(path) as f:
             doc = json.load(f)
         self.assertEqual(self.schema_errors(doc), [])
-        self.assertEqual(doc["version"], "0.8.0")
+        from klayout_tools.schematic.listener import CONTRACT_VERSION
+        self.assertEqual(doc["version"], CONTRACT_VERSION)
         self.assertEqual(doc["supply"], "VDD")
         self.assertEqual(doc["axes"], {"corner": ["tt", "ss"], "supply": [1.62, 1.8], "temperature": [27, 125]})
         self.assertEqual(doc["views"], {})

@@ -20,7 +20,7 @@ import re
 import socket
 import time
 
-CONTRACT_VERSION = "0.8.0"          # docs/contracts/xschem/VERSION (tests.schematic.test_listener checks it)
+CONTRACT_VERSION = "0.8.1"          # docs/contracts/xschem/VERSION (tests.schematic.test_listener checks it)
 PORT = 2023
 HOST = "127.0.0.1"
 MAX_LINE = 65536                    # bytes, the newline included

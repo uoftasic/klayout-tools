@@ -6,7 +6,7 @@
 * the testbench fixture's SIMCMD and SIMMODELS markers carry its config's SHA-256;
 * the schemas' views, corners and PDKs, sim-config.md's model-line table and pvt-results.md's PVT tables match
   sim.config, sim.pvt and the PDKs' PVT tables;
-* the PVT results fixtures pass or fail pvt-results.schema.json and carry VERSION.
+* the PVT results fixtures pass or fail pvt-results.schema.json and carry VERSION's major.
 
 Plain Python and jsonschema; no KLayout, xschem or PDK files.
 
@@ -99,11 +99,11 @@ class Version(unittest.TestCase):
             with open(path) as f:
                 self.assertEqual(json.load(f)["version"].split(".")[0], major, path)
 
-    def test_pvt_results_fixtures_have_it(self):
-        version = _read("VERSION").strip()
+    def test_pvt_results_fixtures_have_its_major(self):
+        major = _read("VERSION").split(".")[0]
         for path in glob.glob(os.path.join(FIX, "pvt-results", "valid", "*.json")):
             with open(path) as f:
-                self.assertEqual(json.load(f)["version"], version, path)
+                self.assertEqual(json.load(f)["version"].split(".")[0], major, path)
 
 
 class Testbench(unittest.TestCase):

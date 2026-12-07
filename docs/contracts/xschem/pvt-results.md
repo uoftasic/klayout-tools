@@ -12,6 +12,9 @@ python3 -m klayout_tools.sim.pvt <testbench netlist> --config <tb>.sim.json
     [--parallel N] [--work DIR] [--no-resume] [--extract]
 ```
 
+Each option takes `--name value` or `--name=value`; a negative value works in both forms
+(`--temps -40,27,125`).
+
 | Option | Default | Meaning |
 |---|---|---|
 | `<testbench netlist>` | | xschem's netlist of the testbench, with the SIMCMD and SIMMODELS blocks of `--config` (sim-config.md) |
@@ -21,7 +24,7 @@ python3 -m klayout_tools.sim.pvt <testbench netlist> --config <tb>.sim.json
 | `--supplies` | the PDK's PVT table | Supply values in V. Needs `--supply` |
 | `--temps` | the PDK's PVT table | Temperatures in °C |
 | `--parallel` | a quarter of the cores | ngspice runs side by side (one thread each, `sim.runner`) |
-| `--work` | `<netlist>.kt/pvt/` | Folder for the decks, raw files, logs, run records and `results.json` |
+| `--work` | `<netlist>.kt/pvt/` | Folder for the decks, raw files, logs, run records and `results.json`. With the PDKs' xschemrc the netlist folder is `~/.xschem/simulations`, which is not kept in the IIC-OSIC-TOOLS container: pass a folder under the project to keep the results |
 | `--no-resume` | resume on | Run every condition again, ignoring run records that still match |
 | `--extract` | off | Extract missing or stale views with kpex, as `python3 -m klayout_tools.sim --extract` |
 
