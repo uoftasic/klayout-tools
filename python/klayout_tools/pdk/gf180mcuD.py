@@ -120,6 +120,12 @@ RULES = {
     # PWR_FINGER (roadmap PWR-7)
     "finger_ring_clear": R(0.5, "", "use", note="PWR_FINGER: the device's outline to its guard ring's tap"),
     "finger_gate_via_x": R(0.5, "", "use", note="PWR_FINGER: the gate bar's via1, left of the first gate pad"),
+    # Magic's MOS check (gf180mcu.tcl, the nf/m loop before drawing): a cell whose x extent (l + 1.0) nf + 1.1 and
+    # y extent (w + 3.0) m are both over 40 um (twice DF.13/DF.14's tap distance) has its nf, then m, cut
+    "magic_fet_extent": R(40.0, "", "tcl", note="the most a MOS cell may span both ways before Magic cuts nf or m"),
+    "magic_fet_x_add": R(1.0, "", "tcl", note="... the x extent per finger is l plus this"),
+    "magic_fet_x_end": R(1.1, "", "tcl", note="... plus this once"),
+    "magic_fet_y_add": R(3.0, "", "tcl", note="... the y extent per m is w plus this"),
     "finger_w_min": R(0.72, "", "use",
                       note="PWR_FINGER: the narrowest finger it draws clean; below it each strip's metal1 is under "
                            "metal1_area (M1.3). Swept 0.6-3.0 um in steps of 0.05 on all four devices in both decks"),
