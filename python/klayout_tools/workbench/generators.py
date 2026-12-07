@@ -83,25 +83,29 @@ def selected_mesh(view):
     return None
 
 
-def _draw_mesh(view, cell, top, p, pdk, picked=None):
-    """Clear ``cell`` and draw the mesh of parameters ``p`` into it (keeping away from the rest of ``top``)."""
-    import json
-    from klayout_tools.core.busy import working
+def _mesh_geometry(top, p, pdk, picked=None):
+    """Calculate the mesh before opening an undo transaction."""
     from klayout_tools.gen import metal_mesh as mm
-    layout = cell.layout()
-    skip = [c.cell_index() for c in layout.each_cell() if c.name.startswith("MESH_")]
-    keep = mm.existing(layout, top, p["outline"], p["layers"], pdk, skip=skip, ignore=picked) if p["avoid"] else ()
+    layout = top.layout()
+    keep = ()
+    if p["avoid"]:
+        skip = [c.cell_index() for c in layout.each_cell() if c.name.startswith("MESH_")]
+        keep = mm.existing(layout, top, p["outline"], p["layers"], pdk, skip=skip, ignore=picked)
     protected = None
     if p["layers"] and p["layers"][0][1] == "plane":
         protected = mm.plane_connections(layout, top, p["outline"], p["layers"][0][0], pdk)
-    with working("Drawing the metal mesh"):
-        regs, rep = mm.mesh(p["outline"], layers=p["layers"], keepouts=keep, offset=p["offset"],
-                            slot_above=p["slot_above"], label=p["net"], dbu=layout.dbu, pdk=pdk, protected=protected)
-        cell.clear_shapes()
-        mm.insert(layout, cell, regs, p["net"], p["layers"], pdk)
+    return mm.mesh(p["outline"], layers=p["layers"], keepouts=keep, offset=p["offset"],
+                   slot_above=p["slot_above"], label=p["net"], dbu=layout.dbu, pdk=pdk, protected=protected)
+
+
+def _install_mesh(cell, regs, p, pdk):
+    """Replace the mesh shapes and save their parameters in the same transaction."""
+    import json
+    from klayout_tools.gen import metal_mesh as mm
     value = json.dumps(dict(p, layers=[list(l) for l in p["layers"]], outline=_outline_json(p["outline"])))
+    cell.clear_shapes()
+    mm.insert(cell.layout(), cell, regs, p["net"], p["layers"], pdk)
     cell.add_meta_info(pya.LayoutMetaInfo(PROP, value, "klayout-tools metal mesh parameters", True))
-    return rep
 
 
 def _picked_shape(view):
@@ -134,10 +138,12 @@ def _mesh_defaults(view):
     return dict(net="VSS", layers=parse_layers(DEFAULT_LAYERS), offset=0.0, slot_above=0.0, avoid=True)
 
 
-def mesh_over(view, net, layers, slot_above=0.0, avoid=True, outline=None, offset=0.0):
-    """Draw the mesh over the selected shape (or ``outline``, a DBox/DPolygon in um) of the current cell. Returns
-    (cell, report). ValueError when there is no outline or the mesh cannot be drawn."""
-    from klayout_tools.gen import metal_mesh as mm
+def mesh_over(view, net, layers, slot_above=0.0, avoid=True, outline=None, offset=0.0, *, picked=None):
+    """Draw the mesh over an outline or a shape in the current cell.
+
+    ``picked`` preserves the shape chosen before the dialog opens. Returns (cell, report).
+    """
+    from klayout_tools.core.busy import working
     cv = view.active_cellview()
     if not cv.is_valid() or cv.cell is None:
         raise ValueError("open a layout first")
@@ -145,35 +151,43 @@ def mesh_over(view, net, layers, slot_above=0.0, avoid=True, outline=None, offse
     pdk = _pdk(view)
     if pdk not in ("sky130A", "gf180mcuD"):
         raise ValueError("the layout's technology is not sky130A or gf180mcuD")
-    picked = None
-    if outline is None:
+    if outline is None and picked is None:
         picked = _picked_shape(view)
         if picked is None:
             raise ValueError("select a box or polygon in this cell: the mesh's outline")
+    if picked is not None:
+        if not picked.is_valid() or picked.cell != top:
+            raise ValueError("the selected outline is no longer in the current cell")
         outline = picked.dbox if picked.is_box() else picked.dpolygon
     p = dict(net=net, layers=list(layers), offset=offset, slot_above=slot_above, avoid=bool(avoid),
              outline=pya.DPolygon(outline) if isinstance(outline, pya.DBox) else outline)
-    view.transaction("Metal mesh")
-    try:
-        name = layout.unique_cell_name("MESH_%s" % (net or "mesh"))
-        cell = layout.create_cell(name)
+    # working() paints its popup by dispatching Qt events. KLayout can refresh
+    # its cell tree during that call, so the undo transaction must stay inside it.
+    with working("Drawing the metal mesh"):
+        regs, rep = _mesh_geometry(top, p, pdk, picked=picked)
+        view.transaction("Metal mesh")
         try:
-            rep = _draw_mesh(view, cell, top, p, pdk, picked=picked)
-        except mm.MeshError:
-            layout.delete_cell(cell.cell_index())
-            raise
+            name = layout.unique_cell_name("MESH_%s" % (net or "mesh"))
+            cell = layout.create_cell(name)
+            try:
+                _install_mesh(cell, regs, p, pdk)
+                top.insert(pya.CellInstArray(cell.cell_index(), pya.Trans()))
+            except Exception:
+                layout.delete_cell(cell.cell_index())
+                raise
+            if picked is not None:
+                picked.delete()
+        finally:
+            view.commit()
         if picked is not None:
-            picked.delete()
             view.cancel()
-        top.insert(pya.CellInstArray(cell.cell_index(), pya.Trans()))
-    finally:
-        view.commit()
     return cell, rep
 
 
 def edit_mesh(view, inst, **changes):
     """Draw the mesh of instance ``inst`` again with ``changes`` (net, layers, offset, slot_above, avoid) over its
     stored outline: one undo step. Returns (cell, report)."""
+    from klayout_tools.core.busy import working
     cv = view.active_cellview()
     p = params_of(inst.cell)
     if p is None:
@@ -183,11 +197,14 @@ def edit_mesh(view, inst, **changes):
         raise ValueError("unknown mesh parameters: %s" % ", ".join(sorted(unknown)))
     p.update(changes)
     p["layers"] = list(p["layers"])
-    view.transaction("Edit metal mesh")
-    try:
-        rep = _draw_mesh(view, inst.cell, cv.cell, p, _pdk(view))
-    finally:
-        view.commit()
+    pdk = _pdk(view)
+    with working("Drawing the metal mesh"):
+        regs, rep = _mesh_geometry(cv.cell, p, pdk)
+        view.transaction("Edit metal mesh")
+        try:
+            _install_mesh(inst.cell, regs, p, pdk)
+        finally:
+            view.commit()
     return inst.cell, rep
 
 
@@ -269,11 +286,15 @@ def ask_mesh(view):
             pya.MessageBox.warning("Metal mesh", str(e), pya.MessageBox.Ok)
             return None
     else:
+        picked = _picked_shape(view)
+        if picked is None:
+            pya.MessageBox.warning("Metal mesh", "Select a box or polygon in the current cell.", pya.MessageBox.Ok)
+            return None
         values = mesh_dialog(_mesh_defaults(view))
         if values is None:
             return None
         try:
-            cell, rep = mesh_over(view, **values)
+            cell, rep = mesh_over(view, picked=picked, **values)
         except ValueError as e:
             pya.MessageBox.warning("Metal mesh", str(e), pya.MessageBox.Ok)
             return None
