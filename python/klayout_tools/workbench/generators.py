@@ -236,7 +236,7 @@ def mesh_dialog(p, title="Metal mesh", exec_dialog=True):
     row.addStretch(1)
     for label, slot_ in (("Cancel", dlg.reject), ("OK", dlg.accept)):
         b = pya.QPushButton(label, dlg)
-        b.clicked = slot_
+        b.clicked = lambda *_, action=slot_: action()
         b.default = label == "OK"
         row.addWidget(b)
     form.addRow(row)
