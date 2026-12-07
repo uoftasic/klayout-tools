@@ -47,6 +47,23 @@ what each tool does and `docs/ROADMAP.md` for what is planned.
   measurement or a source review, next to the tool version or commit.
 - Things that pass tests but need a person in KLayout go in `TO_TEST.md`, with leads if something is broken.
 
+## The xschem contract (`docs/contracts/xschem/`)
+
+xschem-tools (a Tcl add-on for xschem, `/foss/designs/xschem-tools`, its own repo and sessions) and this repo
+share only `docs/contracts/xschem/`: the cross-probe messages, the sim config and SIMCMD block, testbench
+symbols, environment, and fixtures. This copy is the only editable one; xschem-tools vendors it read-only in
+`contract/`. To change it:
+
+1. Edit it here, on a work branch, before any code on either side depends on the change.
+2. Bump `VERSION` (major = breaking, minor = additive, patch = wording/fixtures) and add a changelog entry in
+   its `README.md`.
+3. `tests/docs/test_contract_xschem.py` (fast tier) and `tests/schematic/test_xschem_contract.py` pass, plus the
+   suites of any code changed. Commit subject: `Contract xschem X.Y.Z: <what changed>`.
+4. `rm -rf /foss/designs/xschem-tools/contract && cp -a docs/contracts/xschem /foss/designs/xschem-tools/contract`,
+   then xschem-tools' `scripts/check-contract.sh` and its tests pass; commit there separately (`git -C /foss/designs/xschem-tools`).
+
+Code here that implements a part marked *Proposed* in the contract removes that mark in the same commit.
+
 ## Commits
 
 - **Work commits** (on a work branch): the subject starts with the item ID and says what now works, in plain

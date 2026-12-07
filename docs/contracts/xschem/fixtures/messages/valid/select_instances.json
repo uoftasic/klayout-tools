@@ -1,0 +1,1 @@
+{"version": "0.1.0", "type": "select_instances", "id": "2", "schematic": "/foss/designs/demo/inv.sch", "instances": ["M1", "M2"]}

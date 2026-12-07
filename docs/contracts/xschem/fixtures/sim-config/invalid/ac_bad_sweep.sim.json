@@ -1,0 +1,1 @@
+{"version": "0.1.0", "models": {"pdk": "sky130A", "corner": "tt"}, "analyses": [{"type": "ac", "sweep": "log", "points": 10, "start": 1, "stop": "1G"}]}

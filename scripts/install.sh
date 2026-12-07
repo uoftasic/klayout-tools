@@ -92,3 +92,7 @@ fi
 
 say "done"
 echo "Restart KLayout: the klayout-tools menu appears in the menu bar. Run this script again to update."
+# This script edits no xschemrc (docs/contracts/xschem/environment.md, rules 1 and 2).
+echo "Cross-probing with xschem through xschem-tools: hook each project's xschemrc with"
+echo "  xschem-tools/scripts/hook-xschemrc.sh <project>/xschemrc"
+echo "(see docs/contracts/xschem/environment.md in klayout-tools)."

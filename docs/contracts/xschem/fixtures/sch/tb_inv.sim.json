@@ -1,0 +1,14 @@
+{
+  "version": "0.1.0",
+  "default": "schematic",
+  "cells": {"inv": "schematic"},
+  "layouts": {"inv": "inv.gds"},
+  "substrate": {"inv": "vss"},
+  "models": {"pdk": "sky130A", "corner": "tt", "temperature": 27},
+  "analyses": [
+    {"type": "op"},
+    {"type": "tran", "step": "10p", "stop": "20n"}
+  ],
+  "output": {"raw": "tb_inv.raw"},
+  "control": ["meas tran tpd_hl trig v(in) val=0.9 rise=1 targ v(out) val=0.9 fall=1"]
+}

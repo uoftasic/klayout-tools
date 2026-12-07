@@ -134,6 +134,9 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SCH-6 | CDL import | Done | Could | — | — | [schematic.md](guide/schematic.md#pieces) |
 | SCH-7 | Flight lines labelled with their net name (in the view, readable at any zoom) | Done | Should | — | — | [schematic.md](guide/schematic.md#in-klayout-the-klayout-tools-menu) |
 | SCH-8 | Update schematic from layout: the devices whose W, L, nf or copies (m) differ from the link, as a checklist; the accepted values written into the open schematic through xschem's Tcl server (undoable there), never over an expression, copies of an m > 1 device as one change | Planned | Should | 2 | SCH-1 | [layout-xl.md §8](design/layout-xl.md#update-schematic-from-layout-sch-8) |
+| SCH-9 | xschem-tools to KLayout: a listener on 127.0.0.1 (`KT_LAYOUT_PORT`, 2023) for the xschem contract's newline-delimited JSON messages; ping/pong, and select_instances answered with ack (found, missing), next to the polled Follow xschem selection | Planned | Should | 0.5 | SCH-1 | [contract](contracts/xschem/messages.md) |
+| SCH-10 | Push to layout from xschem: push_to_layout runs Update from schematic on the layout linked to that schematic, without the file dialog, as one undo step; not_linked, ambiguous and busy answered as errors | Planned | Should | 0.25 | SCH-9 | [contract](contracts/xschem/messages.md) |
+| SCH-11 | Testbench sources left out of an import: `lvs_ignore 1` when a schematic is netlisted, so stimulus symbols with `lvs_ignore=open` are not reported as unmapped | Planned | Should | 0.25 | — | [contract](contracts/xschem/symbols.md) |
 
 ### PLC: Placement
 
@@ -249,6 +252,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SIM-5 | A thin front end with results history | Planned | Could | 1 | SIM-2 | — |
 | SIM-6 | Run records and a shared batch runner: every ngspice run writes `<deck>.run.json` (the view of each cell, deck and input hashes, kpex version, image tag, git revision); batches run a smoke test first, cap each job's memory and resume | Done | Should | — | SIM-1 | [simulation.md](guide/simulation.md#run-records-and-batches) |
 | SIM-7 | PVT grid for sweeps: MOS corner × supply × temperature, supplies per PDK, extremes run first | Done | Should | — | — | [simulation.md](guide/simulation.md#corners-supply-and-temperature) |
+| SIM-8 | The xschem contract's sim config: `Config.load` accepts `version`, `models`, `analyses`, `output` and `control` next to the view keys; `--deck-only` writes the assembled deck for xschem-tools to run | Planned | Should | 0.5 | SIM-1 | [contract](contracts/xschem/sim-config.md) |
 
 ### PDK: PDK ports
 
@@ -271,6 +275,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | PLT-6 | Tapeout target: density per 700 µm window (from 70 µm tiles), fill as a separate cell with keepouts from the sidecar, Magic antenna check; then seal ring, merge and one "run everything" target (done: sky130A density, `python3 -m klayout_tools.verify.fill`; the antenna check with Magic on both PDKs, `verify.antenna`; Verify > Tapeout checks with both in the marker browser; fill with Magic as a cell of its own, thinned to the limits, merged for the foundry, Magic DRC clean; gf180mcuD density (whole die) and fill (the PDK's KLayout script, keepouts on NDMY); keepouts drawn on their own overlay (Draw fill keepout); Save tapeout GDS with fill in the background; the seal ring from each PDK's generator; one command from the working layout to the checked foundry GDS, `python3 -m klayout_tools.verify.tapeout`, on both PDKs) | Done | Should | — | PLT-4 | [tapeout-checks.md](design/tapeout-checks.md#plt-6-density-fill-and-antenna) |
 | PLT-7 | GUI regression: switching cells with a deck job pending, tab and live-check settings kept when the dock collapses | Done | Should | — | PLT-3 | `tests/gui/test_regress_gui.py` |
 | PLT-8 | Visual layout diff in pull requests (per-layer XOR). The comparison CLI writes an inspectable GDS with `--xor-gds diff.gds`; left: publish the diff on pull requests | Partial | Could | 1 | — | [compare_gds.py](../tools/compare_gds.py) |
+| PLT-9 | `doctor` checks for the xschem side: the add-on's snippet, the hook block in project xschemrc files, the listen port set after the PDK rc, xschem and ngspice versions, contract versions; warnings only, nothing edited | Planned | Could | 0.25 | — | [contract](contracts/xschem/environment.md) |
 
 ### REF: Reference designs
 
@@ -368,7 +373,7 @@ Summed from the item rows above (backlog and investigations not included):
 
 | Workstream | Remaining (weeks) | Must items |
 |---|---|---|
-| SCH | 5.25–5.75 | — |
+| SCH | 6.25–6.75 | — |
 | PLC | 3.5 | — |
 | RTE | 11.75–15.75 | — |
 | VER | 2.5–4 | — |
@@ -376,13 +381,13 @@ Summed from the item rows above (backlog and investigations not included):
 | GEN | 4.5 | — |
 | PWR | 8–10.5 | PWR-1 |
 | RTL | 7–9 | — |
-| SIM | 2 | — |
+| SIM | 2.5 | — |
 | PDK | 6.5–9.5 | — |
-| PLT | 1 | — |
+| PLT | 1.25 | — |
 | REF | 3.75 | REF-1 |
 | TPO | 3.6–5.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 68.6–84.1** | **1.25–1.75** |
+| **Total** | **about 70.35–85.85** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the Layout XL gaps, the new generators and the TPO workstream). Besides the coding, the pace is set by

@@ -1,0 +1,8 @@
+{
+  "version": "0.1.0",
+  "cells": {"inv": "c"},
+  "instances": {"X1.XOTA": "schematic"},
+  "views": {"inv": {"c": "inv.gds.kt/pex/inv_C.spice"}},
+  "models": {"pdk": "sky130A", "corner": "ff"},
+  "analyses": [{"type": "op"}]
+}

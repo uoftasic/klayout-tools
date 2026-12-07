@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/uoftasic/klayout-tools/docs/contracts/xschem/messages.schema.json",
+  "title": "xschem to KLayout message (contract 0.x)",
+  "description": "One line of the xschem-to-KLayout protocol, as a sender must write it. See messages.md. Receivers ignore unknown fields; this schema is strict so that senders are checked.",
+  "type": "object",
+  "required": ["version", "type"],
+  "properties": {
+    "version": {"$ref": "#/$defs/version"},
+    "type": {"enum": ["ping", "pong", "select_instances", "push_to_layout", "ack", "error"]}
+  },
+  "oneOf": [
+    {"$ref": "#/$defs/ping"},
+    {"$ref": "#/$defs/pong"},
+    {"$ref": "#/$defs/select_instances"},
+    {"$ref": "#/$defs/push_to_layout"},
+    {"$ref": "#/$defs/ack"},
+    {"$ref": "#/$defs/error"}
+  ],
+  "$defs": {
+    "version": {
+      "description": "The contract version the sender implements. Major 0 for this schema.",
+      "type": "string",
+      "pattern": "^0\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "id": {
+      "description": "Chosen by the sender of a request; echoed as in_reply_to.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "in_reply_to": {
+      "description": "The id of the request this answers, or null when the request had none or could not be read.",
+      "oneOf": [{"$ref": "#/$defs/id"}, {"type": "null"}]
+    },
+    "schematic": {
+      "description": "Absolute path of the top schematic of the xschem window (the file at sch_path '.'), as saved on disk.",
+      "type": "string",
+      "pattern": "^/.*\\.sch$",
+      "maxLength": 4096
+    },
+    "instance_path": {
+      "description": "Instance names from the top schematic down, joined by '/'. Each segment is one instance name as drawn in xschem (no SPICE prefix added), one bit of a vector instance ('M5[1]', never 'M5[1:0]'), no ',' lists, no '#' copy suffix, no '.' (SPICE's separator).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^[^/\\s,#:.]+(/[^/\\s,#:.]+)*$"
+    },
+    "ping": {
+      "type": "object",
+      "required": ["version", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "type": {"const": "ping"},
+        "id": {"$ref": "#/$defs/id"}
+      }
+    },
+    "pong": {
+      "type": "object",
+      "required": ["version", "type", "app"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "type": {"const": "pong"},
+        "in_reply_to": {"$ref": "#/$defs/in_reply_to"},
+        "app": {"enum": ["klayout-tools", "xschem-tools"]},
+        "app_version": {"type": "string", "maxLength": 64}
+      }
+    },
+    "select_instances": {
+      "type": "object",
+      "required": ["version", "type", "schematic", "instances"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "type": {"const": "select_instances"},
+        "id": {"$ref": "#/$defs/id"},
+        "schematic": {"$ref": "#/$defs/schematic"},
+        "instances": {
+          "description": "Empty: clear the layout selection.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/instance_path"},
+          "uniqueItems": true
+        }
+      }
+    },
+    "push_to_layout": {
+      "type": "object",
+      "required": ["version", "type", "schematic"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "type": {"const": "push_to_layout"},
+        "id": {"$ref": "#/$defs/id"},
+        "schematic": {"$ref": "#/$defs/schematic"}
+      }
+    },
+    "ack": {
+      "type": "object",
+      "required": ["version", "type", "in_reply_to"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "type": {"const": "ack"},
+        "in_reply_to": {"$ref": "#/$defs/in_reply_to"},
+        "found": {
+          "description": "select_instances: the paths that matched something in the layout.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/instance_path"}
+        },
+        "missing": {
+          "description": "select_instances: the paths that matched nothing.",
+          "type": "array",
+          "items": {"$ref": "#/$defs/instance_path"}
+        },
+        "layout": {
+          "description": "The layout file (absolute path) and cell the request was applied to.",
+          "type": "object",
+          "required": ["cell"],
+          "additionalProperties": false,
+          "properties": {
+            "file": {"type": ["string", "null"], "maxLength": 4096},
+            "cell": {"type": "string", "maxLength": 256}
+          }
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["version", "type", "code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"$ref": "#/$defs/version"},
+        "type": {"const": "error"},
+        "in_reply_to": {"$ref": "#/$defs/in_reply_to"},
+        "code": {
+          "enum": ["bad_json", "bad_message", "bad_version", "unknown_type", "too_large",
+                   "not_linked", "ambiguous", "busy", "failed"]
+        },
+        "message": {"type": "string", "maxLength": 4096}
+      }
+    }
+  }
+}
