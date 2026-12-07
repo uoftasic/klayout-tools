@@ -31,7 +31,7 @@ So no symbol `type` is skipped today. This contract adds the following rule.
 1. Every stimulus symbol has **`type=vsource`** (voltage) or **`type=isource`** (current), xschem's own types
    for independent sources, so xschem's netlisters and simulators treat them as sources.
 2. Every stimulus symbol's `template` sets **`lvs_ignore=open`**.
-3. **Proposed for klayout-tools:** the importer sets `lvs_ignore 1` when it netlists a schematic, so these
+3. **Proposed for klayout-tools (SCH-11):** the importer sets `lvs_ignore 1` when it netlists a schematic, so these
    instances are left out of the netlist the layout is built from. Checked with xschem 3.4.8RC: with
    `set lvs_ignore 1`, an instance with `lvs_ignore=open` is not netlisted (`fixtures/sch/tb_inv.sch`:
    `VDD` and `VIN` disappear, `x1` stays). Until then such a source reaches the import as "unmapped", as

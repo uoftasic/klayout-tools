@@ -9,7 +9,7 @@ share. Version: [VERSION](VERSION).
 | [messages.md](messages.md), [messages.schema.json](messages.schema.json) | Cross-probing: the existing KLayout → xschem traffic over xschem's Tcl server, and the xschem → KLayout protocol (newline-delimited JSON) |
 | [sim-config.md](sim-config.md), [sim-config.schema.json](sim-config.schema.json) | The simulation config `<testbench>.sim.json`, the SIMCMD block that xschem-tools generates from it, the `.raw` output convention, schematic vs extracted netlists, corners |
 | [symbols.md](symbols.md) | Testbench-only stimulus symbols and how the importer keeps them out of a layout |
-| [environment.md](environment.md) | `PDK_ROOT`, the xschemrc lines, ports, and the checks `python3 -m klayout_tools doctor` runs for the xschem side |
+| [environment.md](environment.md) | `PDK_ROOT`, ports, how xschem loads its rc files, the rules for hooking an xschemrc, and the checks `python3 -m klayout_tools doctor` runs for the xschem side |
 | [fixtures/](fixtures/) | Valid and invalid messages and sim configs, and a testbench + DUT schematic pair, for both repositories' tests |
 
 ## Ports
@@ -30,7 +30,7 @@ defined here but not implemented on the side named; until it is, that side's tes
 | Owner | Owns |
 |---|---|
 | klayout-tools | This contract (the only editable copy). The KLayout listener for xschem → KLayout messages and what it does with them (selection, Update from schematic). Mapping xschem instance paths onto layout instances. The schematic importer and its rule for testbench sources. The meaning of the view keys of the sim config (SIM-1 in [ROADMAP.md](../../ROADMAP.md)) and the kpex netlists they point at. `doctor`. |
-| xschem-tools | Everything that runs inside xschem: hotkeys, placement, the simulation-command dialog, the stimulus symbols, writing `<testbench>.sim.json` and the SIMCMD and SIMMODELS blocks, sending xschem → KLayout messages, loading `.raw` files. A read-only copy of this folder in `contract/`. |
+| xschem-tools | Everything that runs inside xschem: hotkeys, placement, the simulation-command dialog, the stimulus symbols, writing `<testbench>.sim.json` and the SIMCMD and SIMMODELS blocks, sending xschem → KLayout messages, loading `.raw` files, the rc snippet (`xschemrc.snippet`) and `scripts/hook-xschemrc.sh`. A read-only copy of this folder in `contract/`. |
 | xschem | Its Tcl server (`xschem_listen_port`) and its subcommands. Neither side patches xschem or redefines its procedures. |
 
 ## Versioning
@@ -61,13 +61,32 @@ The major stays 0 until both sides implement every part marked Proposed.
 
 ## Changelog
 
+### 0.3.0
+
+Breaking for xschem-tools' install; replaces 0.2's entry file and rc line
+([environment.md](environment.md#rules)):
+
+* Facts about xschem's rc loading checked in the container. The system rc is read even with `--rcfile`;
+  `tcl_files` is also sourced in batch (`-x`), where `has_x` is unset.
+* Rules: never rewrite an xschemrc, only append a marked block (`# >>> xschem-tools >>>` …
+  `# <<< xschem-tools <<<`) idempotently after a timestamped backup; never edit the system or PDK rc. All
+  settings are in one snippet, `$XSCHEM_TOOLS/xschemrc.snippet`, guarded by `::xschem_tools_loaded`. The
+  primary hook is the end of each project's `./xschemrc`. Rc-time settings go in the snippet; GUI work is
+  deferred through `tcl_files` and skipped without `has_x`. `--rcfile` loads the add-on only if that file
+  sources the snippet.
+* `xschem-tools/scripts/hook-xschemrc.sh [path ...]` applies the append rule. klayout-tools' installer points
+  to it and edits nothing.
+* `doctor` checks (PLT-9): the snippet exists, each project xschemrc has the block, and the block comes after
+  the PDK rc. Fixtures in `fixtures/xschemrc/`.
+* Proposed parts now cite their roadmap items (SCH-9, SCH-10, SCH-11, SIM-8, PLT-9).
+
 ### 0.2.0
 
 Breaking for xschem-tools' install; provisional, still being investigated:
 
 * The add-on loads through one entry file, `$XSCHEM_TOOLS/xschemrc.tcl`, which sets `xschem_listen_port` and
   adds the add-on to `tcl_files`. An rc sources it with one line marked `;# xschem-tools`, replacing 0.1's
-  block of lines in `~/.xschem/xschemrc` ([environment.md](environment.md#one-entry-file-one-line-per-rc)).
+  block of lines in `~/.xschem/xschemrc` (environment.md; replaced in 0.3.0).
 * xschem-tools' installer adds the line to `~/.xschem/xschemrc`, or with `--project DIR` to a project's own
   `xschemrc`, which replaces the home rc when xschem starts there.
 * Proposed `doctor` checks look at the rc xschem would load from a given folder.
@@ -81,7 +100,7 @@ Decisions and checks, no change in behaviour:
   missing instances interrupts the user.
 * `select_instances` is sent only on an explicit command while Follow xschem selection keeps polling.
 * xschem's rc loading checked: one user rc, `./xschemrc` replacing `~/.xschem/xschemrc`
-  ([environment.md](environment.md#the-xschemrc-lines)).
+  ([environment.md](environment.md#how-xschem-finds-its-rc-files)).
 
 ### 0.1.0
 

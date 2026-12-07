@@ -1,0 +1,10 @@
+# Project xschemrc, IIC style: PDK setup first, then the project's own settings.
+source $env(PDK_ROOT)/$env(PDK)/libs.tech/xschem/xschemrc
+append XSCHEM_LIBRARY_PATH :[file dirname [file normalize [info script]]]
+
+# >>> xschem-tools >>>
+# Loads the xschem-tools add-on (klayout-tools docs/contracts/xschem/environment.md).
+# Added by xschem-tools/scripts/hook-xschemrc.sh. Delete the whole block to unhook.
+if {![info exists env(XSCHEM_TOOLS)]} {set env(XSCHEM_TOOLS) /foss/designs/xschem-tools}
+if {[file readable $env(XSCHEM_TOOLS)/xschemrc.snippet]} {source $env(XSCHEM_TOOLS)/xschemrc.snippet}
+# <<< xschem-tools <<<

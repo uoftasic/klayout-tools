@@ -1,0 +1,6 @@
+{
+  "description": "What doctor's hook-block and port checks report for each fixture project (environment.md).",
+  "unhooked": ["no_hook_block"],
+  "hooked": [],
+  "hooked-before-pdk": ["hook_before_pdk_rc"]
+}

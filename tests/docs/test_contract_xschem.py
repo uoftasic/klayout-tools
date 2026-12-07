@@ -109,6 +109,42 @@ class Testbench(unittest.TestCase):
             self.assertEqual(m.group(2), digest, "%s: run sha256sum tb_inv.sim.json and update the marker" % block)
 
 
+class Xschemrc(unittest.TestCase):
+    """The hook block in environment.md is the fixture's, and the fixture projects are what the rules say."""
+    START, END = "# >>> xschem-tools >>>", "# <<< xschem-tools <<<"
+
+    def setUp(self):
+        self.block = _read("fixtures", "xschemrc", "hook-block.txt")
+        self.rc = {name: _read("fixtures", "xschemrc", name, "xschemrc")
+                   for name in ("unhooked", "hooked", "hooked-before-pdk")}
+
+    def test_block_in_the_doc_is_the_fixture(self):
+        m = re.search(r"## The hook block.*?```tcl\n(.*?)```", _read("environment.md"), re.S)
+        self.assertEqual(m.group(1), self.block)
+        lines = self.block.splitlines()
+        self.assertEqual((lines[0], lines[-1]), (self.START, self.END))
+        self.assertIn("xschemrc.snippet", self.block)
+
+    def test_hooked_is_unhooked_plus_the_block(self):
+        self.assertEqual(self.rc["hooked"], self.rc["unhooked"] + "\n" + self.block)
+        self.assertNotIn(self.START, self.rc["unhooked"])
+
+    def _order(self, text):
+        lines = text.splitlines()
+        pdk = max(i for i, ln in enumerate(lines) if re.match(r"\s*source\s.*libs\.tech/xschem/xschemrc", ln))
+        return pdk < lines.index(self.START)
+
+    def test_expected_findings(self):
+        expected = _json("fixtures", "xschemrc", "expected.json")
+        for name, text in self.rc.items():
+            found = []
+            if self.START not in text:
+                found.append("no_hook_block")
+            elif not self._order(text):
+                found.append("hook_before_pdk_rc")
+            self.assertEqual(found, expected[name], name)
+
+
 class MatchesKlayoutTools(unittest.TestCase):
     def setUp(self):
         self.schema = _json("sim-config.schema.json")

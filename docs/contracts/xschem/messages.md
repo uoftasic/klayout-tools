@@ -6,7 +6,7 @@ channels:
 | Direction | Channel | Status |
 |---|---|---|
 | KLayout → xschem | xschem's own Tcl server: one Tcl command per connection | Exists (`schematic/xprobe.py`, `schematic/xfollow.py`). Documented below as it is; this contract does not change it |
-| xschem → KLayout | A klayout-tools listener: newline-delimited JSON | Proposed on both sides |
+| xschem → KLayout | A klayout-tools listener: newline-delimited JSON | Proposed on both sides (SCH-9, SCH-10 in [ROADMAP.md](../../ROADMAP.md)) |
 
 KLayout's polling of xschem's selection (Follow xschem selection) stays on, alongside the new channel. It is
 the existing KLayout → xschem channel used the other way around.

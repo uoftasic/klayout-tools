@@ -39,7 +39,7 @@ Each block's text starts with a marker line naming the file and its SHA-256 (the
 | `output` | new | `raw`: the raw file's bare name, default `<testbench stem>.raw` |
 | `control` | new | Extra lines for the control block after the analyses (`meas`, `print`, `let`) |
 
-**Proposed for klayout-tools:** `sim.config.Config.load` refuses keys it does not know. It has to accept the
+**Proposed for klayout-tools (SIM-8):** `sim.config.Config.load` refuses keys it does not know. It has to accept the
 new keys (and may ignore `analyses`, `output` and `control`, which are already in the netlist through SIMCMD)
 before it can read these files. Until then, klayout-tools tests only check the fixtures against the schema.
 
@@ -100,7 +100,7 @@ The "schematic vs extracted" switch uses SIM-1's view keys; it adds nothing new.
   testbench netlist.
 * The extracted netlist is assembled by klayout-tools from xschem's testbench netlist:
   `python3 -m klayout_tools.sim <testbench netlist> --config <testbench>.sim.json`.
-  **Proposed for klayout-tools:** a `--deck-only` option that writes the assembled deck, prints its path and
+  **Proposed for klayout-tools (SIM-8):** a `--deck-only` option that writes the assembled deck, prints its path and
   does not run it, so xschem-tools runs ngspice itself and loads the raw file. The current command runs the
   deck and fails when it measures nothing.
 * `instances` (SPICE paths, `.` separator, `X1.XOTA`) binds one instance differently from its cell. `substrate`
