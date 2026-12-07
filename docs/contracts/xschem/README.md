@@ -61,6 +61,11 @@ The major stays 0 until both sides implement every part marked Proposed.
 
 ## Changelog
 
+### 0.5.1
+
+* messages.md: the TODO(verify) on unsaved changes is resolved: `xschem get modified` and `xschem save`
+  (checked with xschem 3.4.8RC).
+
 ### 0.5.0
 
 * symbols.md: `lvs_ignore=open` goes in the symbol's `K` block (checked: a `template` value is not applied to

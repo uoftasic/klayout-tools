@@ -157,7 +157,8 @@ Runs Update from schematic (ECO) on the layout linked to this schematic, without
 
 * `schematic`: as in `select_instances`, the top schematic of the xschem window.
 * The file on disk is what gets imported. xschem-tools saves the schematic before sending, or refuses to send
-  while it has unsaved changes. TODO(verify): the xschem subcommands to test for unsaved changes and to save.
+  while it has unsaved changes. Checked with xschem 3.4.8RC: `xschem get modified` answers `1` after an edit and
+  `0` after `xschem save`, which writes the file without asking.
 * klayout-tools replies `ack` once the update is queued, then runs it on the GUI thread as **one undo step**:
   the linked `.sch` is netlisted again, `Session.update` runs, the report is shown in KLayout, and Check
   connectivity runs, as from the menu item. The outcome is shown in KLayout, not sent back.
