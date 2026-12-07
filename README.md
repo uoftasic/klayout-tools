@@ -1,7 +1,6 @@
 # klayout-tools
 
-A Virtuoso-style IC layout flow built on KLayout, for the open PDKs (sky130A, gf180mcuD; IHP SG13G2 / SG13CMOS5L
-later). It builds on [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells), whose device PCells
+A Virtuoso-style IC layout flow built on KLayout, for the open PDKs (sky130A, gf180mcuD; IHP coming soon). It builds on [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells), whose device PCells
 are drawn by Magic's own generators, and adds the rest of the flow: schematic-driven layout from xschem, routing
 by hand and by a router, live verification, power devices and power-aware analysis, matched structures,
 supporting generators, and a shared, probe-checked rule table.
