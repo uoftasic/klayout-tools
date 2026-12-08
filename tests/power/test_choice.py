@@ -50,6 +50,21 @@ class TestChoice(unittest.TestCase):
         with self.assertRaisesRegex(self.choice.ChoiceError, "from 300"):
             self.choice.override("waffle", "nfet_01v8", W=300.0, size=(5, 5))
 
+    def test_preview_of_a_large_waffle_is_quick(self):
+        # the buck's 2000 um high side as a waffle: the Device setup dialog's preview froze KLayout for minutes
+        # while it built four full cells; the preview sizes on the poly step only, with the same W
+        import time
+        row = {"name": "XMPH", "model": "pfet_01v8", "W": 2000.0, "allowed": ["standard", "finger", "waffle"],
+               "body_on_source": True}
+        t = time.time()
+        p = self.choice.preview(row, "waffle")
+        self.assertLess(time.time() - t, 10.0)
+        self.assertLess(abs(p["error"]), 0.05, p)
+        self.assertEqual(self.choice.preview(row, "waffle"), p)                 # kept for the session
+        small = self.choice.size_waffle(141.0, full=False)
+        self.assertEqual({k: small[k] for k in ("nx", "ny", "W")},
+                         {k: v for k, v in self.choice.size_waffle(141.0).items() if k in ("nx", "ny", "W")})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -84,7 +84,9 @@ the schematic's `m` from 8 to 10 changes the one PWR_FINGER's W from 400 to 500 
   the detected pairs. **Show in layout** selects the devices of the row you are on and zooms to them.
 * **Device types.** Each FET a power cell can draw (sky130A): standard (the map's Magic MOS, its m copies),
   finger (one PWR_FINGER) or waffle (one HW_FET). The last column shows what it draws, and warns when the drawn
-  W differs from the schematic's: a waffle draws whole squares, and KLayout's LVS compares W exactly. OK stores
+  W differs from the schematic's: a waffle draws whole squares, and KLayout's LVS compares W exactly. The waffle
+  size and its W come from its diffusion and poly alone, so the column answers at once even for a 2000 µm switch;
+  OK builds the full cell (about 30 s for 14 × 22 squares, under the "Working..." popup), stores
   the choice as an override and updates the layout; the device is replaced where it was, and a device changed
   back goes where it last was as that cell. Wires stay where they are.
 
