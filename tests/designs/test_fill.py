@@ -119,6 +119,37 @@ class TestFill(unittest.TestCase):
         self.assertEqual(res, {}, res)
 
 
+@needs_magic
+class TestFillCli(unittest.TestCase):
+    """``python3 -m klayout_tools.verify.fill x.gds --fill f.gds --merge m.gds`` with relative paths and no
+    ``--top``: the CLI path, where ``generate`` reads the top cell's name itself and works in a temporary folder."""
+
+    def test_fill_and_merge(self):
+        import klayout.db as db
+        from klayout_tools import pdk as P
+        T = P.get("sky130A")
+        work = tempfile.mkdtemp(prefix="kt_fillcli_")
+        self.addCleanup(shutil.rmtree, work, True)
+        ly = db.Layout()
+        ly.dbu = 0.001
+        top = ly.create_cell("small")
+        top.shapes(ly.layer(*T.layer("met1"))).insert(db.DBox(10, 10, 20, 90))
+        top.shapes(ly.layer(235, 4)).insert(db.DBox(0, 0, 100, 100))
+        ly.write(os.path.join(work, "small.gds"))
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(
+            [os.path.join(root, "python"), os.environ.get("PYTHONPATH", "")]))
+        p = subprocess.run(["python3", "-m", "klayout_tools.verify.fill", "small.gds", "--fill", "f.gds",
+                            "--merge", "m.gds"], cwd=work, env=env, capture_output=True, text=True, timeout=600)
+        self.assertNotIn("Traceback", p.stderr, p.stderr)
+        self.assertIn(p.returncode, (0, 1), p.stdout + p.stderr)      # 1: a block under one window may fail density
+        self.assertIn("cell small_FILL", p.stdout)
+        merged = db.Layout()
+        merged.read(os.path.join(work, "m.gds"))
+        self.assertEqual([merged.cell(i.cell_index).name for i in merged.cell("small").each_inst()], ["small_FILL"])
+        self.assertFalse(db.Region(merged.cell("small_FILL").begin_shapes_rec(merged.layer(36, 28))).is_empty())
+
+
 GF180 = os.path.isdir(os.path.join(os.environ.get("PDK_ROOT", "/foss/pdks"), "gf180mcuD", "libs.tech", "klayout"))
 
 

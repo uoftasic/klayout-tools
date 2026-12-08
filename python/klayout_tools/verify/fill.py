@@ -480,7 +480,9 @@ def generate(gds, top=None, work=None, pdk="sky130A", out=None, keepouts=(), tim
     import subprocess
     import tempfile
     if work is None:
-        top = _read(gds, top)[1].name
+        layout, cell = _read(gds, top)          # keep the layout: its cell dies with it
+        top = cell.name
+        del cell, layout
         with tempfile.TemporaryDirectory(prefix="fill_") as tmp:
             return generate(gds, top, tmp, pdk, out or os.path.abspath(top + "_fill.gds"), keepouts, timeout, trim)
     j = job(gds, top, work, pdk, out, keepouts, trim)
