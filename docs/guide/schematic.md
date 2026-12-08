@@ -223,7 +223,9 @@ More tools > Rooms and the layout sidebar's Rooms folder.
 | Abut selected transistors | Select two. The second moves to the first, on whichever side and mirroring moves it least. A device with an even number of fingers has its drain on both ends, so it is swapped (property `MOS_SWAP`, source on the ends) when the shared net is its source. One undo step, then the check. It refuses, and says why, when no end net is shared, when the end contacts differ in size (give them the same width), when the device would land on another instance, or when the two cells together break a spacing rule: on sky130A, one-finger devices at L 0.15 um have facing gate contacts 0.20 um apart (poly.2 wants 0.21), so use L 0.35 or more, or an even number of fingers |
 | Chain selected transistors in a row | Lines up two or more in the order that shares the most diffusion: each device is an edge between its source and drain nets, and an Euler trail through each connected group is a row with no break. The first device of the order stays where it is; each next one is abutted to the one before. Where no order can share, the next run starts 1 um to the right. The status bar gives the number of breaks and any pair that could not be abutted. One undo step |
 
-Each abutment is recorded in the sidecar (`abut: [[a, terminal, b, terminal], ...]`). Check connectivity lists,
+Each abutment is recorded on both instances (property `ABUT`, a JSON list `[[a, terminal, b, terminal], ...]`), so an
+undo of Abut or Chain takes the record back too; the sidecar's older `abut` list is read for layouts that have no such
+property yet. Check connectivity lists,
 as a warning, abutments that no longer hold: a device moved away, or an update from the schematic changed one
 width. Where the two cells' implants or wells leave a notch beside the shared strip (gf180mcuD's n+ stops 0.06 um
 short at each end, NP.2 wants 0.4), abut fills it in a small cell `ABUT_FILL_<a>_<b>` next to the devices.

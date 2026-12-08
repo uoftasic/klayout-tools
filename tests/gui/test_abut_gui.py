@@ -64,11 +64,14 @@ class TestAbutGui(unittest.TestCase):
             self.assertEqual(notes["abut_moved"], ["XM2"])
             self.assertNotIn("X1", notes["abut_open"])
             self.assertTrue(notes["abut_undone"])
+            self.assertEqual(notes["abut_records_after_undo"], [])
+            self.assertEqual(notes["abut_broken_after_undo"], [])
             self.assertEqual(notes["chain"]["breaks"], 0)
             self.assertEqual(notes["chain"]["failed"], [])
             self.assertEqual([a[2] for a in notes["chain"]["abutted"]], ["X1", "X2"])
             self.assertFalse({"X1", "X2"} & set(notes["chain_open"]))
             self.assertTrue(notes["chain_undone"])
+            self.assertEqual(notes["chain_broken_after_undo"], [])
         finally:
             shutil.rmtree(work, ignore_errors=True)
 

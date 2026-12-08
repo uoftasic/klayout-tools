@@ -44,6 +44,11 @@ def run():
         mw.cm_undo()
         events()
         notes["abut_undone"] = boxes() == start
+        # the record goes with the undo: nothing for the check to report as broken
+        from klayout_tools.schematic import abut
+        notes["abut_records_after_undo"] = abut.records(cell, u._array_link()[2]["sidecar"])
+        u.check(show_browser=False)
+        notes["abut_broken_after_undo"] = [list(a[:3]) for a in u.last.abutments] if u.last else None
         # Chain on the selection
         sel = []
         for name, inst in importer.instances_by_name(cell).items():
@@ -59,6 +64,8 @@ def run():
         mw.cm_undo()
         events()
         notes["chain_undone"] = boxes() == start
+        u.check(show_browser=False)
+        notes["chain_broken_after_undo"] = [list(a[:3]) for a in u.last.abutments] if u.last else None
     except Exception:          # noqa: BLE001
         notes["error"] = traceback.format_exc()
     with open(OUT, "w") as f:
