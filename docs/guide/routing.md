@@ -75,7 +75,9 @@ What changes with the width:
   threshold (3.5 µm on sky130A, 10.5 µm on gf180mcuD) keeps the wide spacing from everything.
 * A layer change is a via array: the most cuts that fit inside the narrower of the two wires with the cut's
   enclosure (VIA_STACK's fit), at the cut spacing; from 4 × 4 cuts on gf180mcuD at the array spacing (`V1.2b`,
-  0.36 µm), or fewer cuts at the normal spacing when those are more.
+  0.36 µm), or fewer cuts at the normal spacing when those are more. When two layer changes of one route
+  come close (a wide wire going down and up again at neighbouring corners), the second array leaves out the cuts
+  that would come closer than the cut spacing to the first, and the route's cut spacing is checked with the rest.
 * Width checks still use the layer's minimum.
 * The width is kept on the branch's shapes (GDS property 127, `core.props.ROUTE_WIDTH`), so **Move with
   routing** joins a net again at the widest width its branches were routed at.
@@ -218,7 +220,8 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
 
 * Speed (RTE-13, partly done): searches are bounded (`maze.MAX_CELLS` grid cells, `maze.MAX_EXPAND` steps shared
   across a connection's windows and retries), Ctrl-hover previews are capped and a failed one isn't retried on
-  every move, and a plain hover over a spot no wire can reach fails at once. A profile of what else grows with
+  every move (the status bar says why while the cursor stays on the line; a preview stopped by the cap says that
+  Ctrl+click searches further), and a plain hover over a spot no wire can reach fails at once. A profile of what else grows with
   the design (S-17) comes next.
 * One width for every net a route or Route all touches. Next: width per net class from the constraint file
   (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).

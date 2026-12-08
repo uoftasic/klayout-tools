@@ -244,3 +244,69 @@ class TestHoverOverNoWay(unittest.TestCase):
     def test_round_the_end_of_a_wall(self):
         leg = self.w.preview(self.db.DPoint(-1, 6))
         self.assertTrue(leg.ok)
+
+
+@needs_klayout
+class TestNeighbouringViaArrays(unittest.TestCase):
+    """Two layer changes of one wide route close together (met2 up to met3 and down again 1.9 um on, at 2 um, as
+    on the Miller OTA's VOUT): the second array leaves out the cuts that would crowd the first (via2.2)."""
+
+    def _space_errors(self, region, T, cut, dbu):
+        return region.space_check(int(round(T.um(cut + "_s") / dbu))).count()
+
+    def test_drawn_arrays_keep_the_cut_spacing(self):
+        from klayout_tools.route import Router
+        T = pdk_rules.get("sky130A")
+        ly, top = _cell()
+        r = Router(ly, top, T, width=2.0)
+        z2, z3 = [l_.name for l_ in r.layers].index("met2"), [l_.name for l_ in r.layers].index("met3")
+        r.x0 = r.y0 = 0
+        path = [(z2, 0, x) for x in range(0, 11)] + [(z3, 0, 10)] + [(z3, 0, x) for x in range(11, 49)] + \
+            [(z2, 0, 48)]
+        shapes, out = r._draw(path)
+        self.assertEqual(out.vias, 2)
+        self.assertGreater(shapes["via2"].count(), 1)
+        self.assertEqual(self._space_errors(shapes["via2"], T, "via2", ly.dbu), 0)
+
+    def test_route_reports_crowded_cuts(self):
+        import klayout.db as db
+        from klayout_tools.route import Router
+        T = pdk_rules.get("sky130A")
+        ly, top = _cell()
+        r = Router(ly, top, T, width=2.0)
+        found = r._new_violations({"via2": db.Region([db.Box(0, 0, 200, 200), db.Box(300, 0, 500, 200)])})
+        self.assertTrue(any(rule.startswith("via2 space") for rule, _ in found), found)
+
+    def test_miller_vout_at_2um(self):
+        import klayout.db as db
+        from klayout_tools.core import sidecar
+        from klayout_tools.route import maze
+        from klayout_tools.route.branches import ownership, removable_shapes
+        from klayout_tools.schematic import check
+        from klayout_tools.schematic.terminals import inside_point
+        from tests.power._util import REPO
+        T = pdk_rules.get("sky130A")
+        gds = os.path.join(REPO, "designs", "ota_miller", "sky130A", "ota_miller.gds")
+        sc = sidecar.read(sidecar.path(gds))["cells"]["ota_miller"]
+        ly = db.Layout()
+        ly.read(gds)
+        top = ly.cell("ota_miller")
+        r = maze.Router(ly, top, T)
+        vout = {r.l2n.probe_net(r.regions[t.layer], t.at).cluster_id
+                for t in maze.net_terminals(ly, top, sc, T)["VOUT"]}
+        keys = set()                         # the branches of VOUT's top-level wiring, as Unroute takes them
+        for name in {n for c in T.connect for n in (c[0], c[2])} & set(r.regions):
+            li = ly.find_layer(*T.layer(name))
+            for shape in list(top.shapes(li).each()) if li is not None else ():
+                net = r.l2n.probe_net(r.regions[name], inside_point(shape.polygon, ly.dbu))
+                if ownership(shape) is not None and net is not None and net.cluster_id in vout:
+                    keys.add(ownership(shape)[0])
+        for key in keys:
+            for shape in removable_shapes(ly, top, key):
+                shape.delete()
+        done, failed = maze.route_opens(ly, top, sc, T, nets=["VOUT"], width=2.0)
+        self.assertEqual(failed, [])
+        self.assertEqual([d.violations for d in done], [[]])
+        self.assertTrue(check.check(ly, top, sc, T).clean)
+        cuts = db.Region(top.begin_shapes_rec(ly.find_layer(*T.layer("via2"))))
+        self.assertEqual(self._space_errors(cuts, T, "via2", ly.dbu), 0)

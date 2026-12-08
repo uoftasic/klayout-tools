@@ -115,6 +115,13 @@ class Route:
         Branch(layout, cell, table).insert(self.shapes, self.width, self.centreline)
 
 
+def _closer(a, b, space):
+    """Whether boxes ``a`` and ``b`` overlap or come closer than ``space`` (Euclidean, as the decks measure)."""
+    dx = max(0, b.left - a.right, a.left - b.right)
+    dy = max(0, b.bottom - a.top, a.bottom - b.top)
+    return dx * dx + dy * dy < space * space
+
+
 class Router:
     """Routes connections in ``top`` (a cell of ``layout``) with the rules of ``table``."""
 
@@ -413,9 +420,14 @@ class Router:
                 break
             # what went wrong (a corner gap to the net's own metal the fill could not close): keep the wire
             # and the vias out of there and search again
+            cut_index = {v.cut: k for k, v in enumerate(V)}
             for rule, where in r.violations:
-                z = index[rule.split()[0]]
                 box = where.bbox().to_itype(self.ly.dbu)
+                if rule.split()[0] in cut_index:           # cuts too close: no via there
+                    k = cut_index[rule.split()[0]]
+                    self._mark(via[k], box, V[k].space + V[k].half)
+                    continue
+                z = index[rule.split()[0]]
                 self._mark(wire[z], box, L[z].s + L[z].w // 2)
                 if z < len(V):
                     self._mark(via[z], box, L[z].s + V[z].pad[0])
@@ -609,14 +621,20 @@ class Router:
             for c0, c1 in zip(corners, corners[1:]):
                 add(L[z].name, db.Box(node(c0[1], c0[2]), node(c1[1], c1[2])).enlarged(hw, hw))
                 out.length += (abs(c1[1] - c0[1]) + abs(c1[2] - c0[2])) * p * dbu
+        placed = {}
         for q0, q1 in changes:                       # a via between the two layers
             lo = min(q0[0], q1[0])
             v = V[lo]
             c = node(q1[1], q1[2])
-            for ox in v.offsets():
-                for oy in v.offsets():
-                    cc = db.Point(c.x + ox, c.y + oy)
-                    add(v.cut, db.Box(cc, cc).enlarged(v.size // 2, v.size // 2))
+            cuts = [db.Box(db.Point(c.x + ox, c.y + oy), db.Point(c.x + ox, c.y + oy)).enlarged(v.size // 2,
+                                                                                                v.size // 2)
+                    for ox in v.offsets() for oy in v.offsets()]
+            # two arrays of one route close together (a wide wire's vias at neighbouring corners): the cuts of
+            # this one that would crowd the other's are left out, as long as some stay
+            kept = [b for b in cuts if not any(_closer(b, o, v.space) for o in placed.get(v.cut, ()))]
+            for b in kept or cuts:
+                add(v.cut, b)
+            placed.setdefault(v.cut, []).extend(kept or cuts)
             add(L[lo].name, db.Box(c, c).enlarged(v.pad[0], v.pad[0]))
             add(L[lo + 1].name, db.Box(c, c).enlarged(v.pad[1], v.pad[1]))
             out.vias += 1
@@ -707,6 +725,16 @@ class Router:
                 for poly in after.interacting(r).each():
                     if poly.area() * dbu * dbu < layer.area - 1e-9:
                         out.append(("%s area < %g" % (layer.name, layer.area), poly.bbox().to_dtype(dbu)))
+        for v in self.vias:                    # cut spacing: the route's cuts among themselves and to the others
+            r = shapes.get(v.cut)
+            if r is None:
+                continue
+            near = r.bbox().enlarged(v.space * 2, v.space * 2)
+            before = self._region(v.cut) & db.Region(near)
+            old = {str(ep) for ep in before.space_check(v.space).each()}
+            for ep in (before + r).space_check(v.space).each():
+                if str(ep) not in old:
+                    out.append(("%s space < %g" % (v.cut, v.space * dbu), ep.to_dtype(dbu)))
         return out
 
 

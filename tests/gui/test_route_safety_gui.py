@@ -36,6 +36,10 @@ class TestRouteSafetyGui(unittest.TestCase):
             self.assertNotIn("error", notes, notes.get("error"))
             self.assertEqual(notes["ghost_calls"], 1)
             self.assertTrue(notes["ghost_cached_failure"])
+            # the failed preview says why on each hover, also when it is not searched again
+            self.assertEqual(len(notes["ghost_messages"]), 2, notes["ghost_messages"])
+            self.assertTrue(all(m.startswith("Route: ") for m in notes["ghost_messages"]), notes["ghost_messages"])
+            self.assertIn("Ctrl+click searches further", notes["limit_text"])
             self.assertTrue(notes["ghost_cleared"])
             self.assertTrue(notes["undo_stopped_wiring"])
             self.assertTrue(notes["closed_after_error"])          # LayoutView.cancel() left it open
