@@ -1,6 +1,6 @@
 ---
 name: verify-design
-description: Check the klayout-tools reference designs (ota5t, ota5t_cc, ota_miller, bandgap, ldo, buck, buck_hw, buck_ctrl, cdac6, rtl_box/mixed_top) against KLayout and Magic DRC and KLayout and netgen LVS, and explain any failure. Use after a change to routing, matching, power, schematic import, generators or verify; when a design test, `audit.py --strict` or the signoff CI fails; when a design's GDS or schematic is regenerated; before a release; or when asked whether a design is still clean.
+description: Check the klayout-tools reference designs (ota5t, ota5t_cc, ota_miller, bandgap, ldo, buck, buck_hw, buck_ctrl, cdac6, twophase, rtl_box/mixed_top) against KLayout and Magic DRC and KLayout and netgen LVS, and explain any failure. Use after a change to routing, matching, power, schematic import, generators or verify; when a design test, `audit.py --strict` or the signoff CI fails; when a design's GDS or schematic is regenerated; before a release; or when asked whether a design is still clean.
 ---
 
 # Verify the reference designs
@@ -28,7 +28,7 @@ touched. These tests rebuild in a temporary folder and sign off there (DRC in bo
 | Changed package | Tests (`scripts/check.sh <suite>` or one module through `in_image.sh`) |
 |---|---|
 | `route` | `tests.route.test_designs` (every design routed by the engine alone), `tests.route.test_adopt`, `tests.route.test_stubs`, `tests.schematic.test_ota_layout` |
-| `schematic` (import, placement, ECO) | `tests.schematic.test_ota_layout`, `test_ldo_layout`, `test_buck_layout`, `test_placement`, `test_eco`, `tests.designs.test_hierarchical_signoff` |
+| `schematic` (import, placement, ECO) | `tests.schematic.test_ota_layout`, `test_ldo_layout`, `test_buck_layout`, `test_placement`, `test_eco`, `test_stdcell_signoff` (twophase), `tests.designs.test_hierarchical_signoff` |
 | `matching` | the `matching` suite (`test_arrays` builds ota5t_cc's arrays), `tests.designs.test_cdac6` |
 | `power` | `tests.schematic.test_ldo_layout`, `test_buck_layout`, `test_device_choice`, the `power` suite |
 | `gen`, `pdk` | `tests.schematic.test_ota_layout` (GUARD_RING on gf180mcuD), the `gen` suite, `tests.route.test_designs` |

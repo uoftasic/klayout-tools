@@ -11,6 +11,36 @@ What klayout-tools can do now, what is still to come, and what each version adde
 
 Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the work on one item.
 
+## 0.16.0 (2026-12-08)
+
+- Standard cells in schematic-driven layout: a schematic instance of a library cell (sky130A `sky130_fd_sc_*`,
+  gf180mcuD `gf180mcu_fd_sc_mcu7t5v0` and `mcu9t5v0`) imports as that cell. **Rooms > Place standard cells in
+  rows…** lines them up on the library's site grid, every other row flipped, with well taps at the latch-up
+  distance and gf180mcuD's end caps. Signoff LVS reads the library's netlist for them in KLayout and netgen
+  (SCH-4). ([guide](docs/guide/schematic.md#standard-cells))
+- New reference design `twophase` (sky130A): a two-phase non-overlapping clock from standard cells and
+  transistor drivers. ([designs](designs/README.md#two-phase-non-overlapping-clock-twophase))
+- netgen LVS with W or L differences, or a resized device inside a subcell, reports a mismatch; signoff runs
+  take paths with spaces (VER-7).
+- gf180mcuD resistor arrays without a guard ring (MAT-3), VIA_STACK of any size, GUARD_RING n-tap rings round
+  small outlines and METAL_MESH pads between non-neighbour metals or on notched outlines (GEN-1) are DRC-clean.
+- A Move Routed pick and its move are one undo step, and Esc leaves nothing behind; Move with routing inside a
+  block refuses a move that would open wiring drawn above it (RTE-3). Unroute connection grows only the pieces
+  it left behind (RTE-12). Wide routes keep the cut spacing between their own via arrays (RTE-11). Drag Segment
+  takes a corner with a small backtrack (RTE-10).
+- Undo of Abut or Chain takes the abutment record back too (PLC-3); Place again refuses a schematic whose
+  instance name holds a pasted symbol (PLC-1).
+- SPICE import reads tab-separated `.param`, `mil` and port names in any case (SCH-3); Update from schematic
+  reports new and text parameters, and a failed update leaves the layout as it was (SCH-10); Device setup's
+  waffle preview answers at once (SCH-2); the xschem listener keeps serving after malformed lines and a taken
+  port is reported in the log (SCH-9); saving a linked layout to another folder keeps its link (PLT-5).
+- PWR_FINGER refuses settings it can't draw as reported and its form names the rows and grid (PWR-14); Ron, Qg
+  and the gate RC of the 5 V gate devices use their own gate drive and oxide (PWR-13); the SOA check covers
+  `nfet_g5v0d16v0` and lists unrated devices as unchecked (PWR-5).
+- PVT batches report only the raw files the run wrote, refuse clashing tags, and go on when one run can't
+  start (SIM-9). The fill command line runs (PLT-6). `install.sh` works with a relative `--dir` and repairs
+  the links older versions made from one (TPO-7).
+
 ## 0.15.0 (2026-12-07)
 
 - PWR_FINGER draws long fingers for a switch between two pads: **rows** cuts each finger into segments with

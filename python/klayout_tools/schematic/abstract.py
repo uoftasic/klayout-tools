@@ -16,7 +16,7 @@ an abstract's pieces (it would split them, and one kept cut per pair might no lo
 extracted flat instead.
 
 On the buck converter the check's extraction drops from about 44k shapes to about 5k. An abstract is built
-once per cell and kept while the cell's content fingerprint (``live_verify.dirty.cell_print`` over the cell
+once per cell and kept while the cell's content fingerprint (``core.dirty.cell_print`` over the cell
 and everything it calls) stays the same.
 
 Flat semantics on purpose (see ``sdl.check.extract``): the router and ``rooms`` keep using the flat
@@ -27,7 +27,7 @@ from collections import OrderedDict
 
 import klayout.db as db
 
-from klayout_tools.verify.dirty import cell_print
+from klayout_tools.core.dirty import cell_print
 
 VALIDATE_LIMIT = 5000      # cells up to this many shapes are hashed in full to validate a cached abstract
 MAX_CACHED = 256

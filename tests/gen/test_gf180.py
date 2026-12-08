@@ -61,9 +61,11 @@ class TestGf180(unittest.TestCase):
         cases = {"gf_gr_p": ("GUARD_RING", {"shape": db.DBox(0, 0, 10, 5)}),
                  "gf_gr_n": ("GUARD_RING", {"shape": db.DBox(0, 0, 10, 5), "kind": "ntap"}),
                  "gf_gr_L": ("GUARD_RING", {"shape": L}),
+                 "gf_gr_n_1um": ("GUARD_RING", {"shape": db.DBox(0, 0, 1, 1), "kind": "ntap"}),
                  "gf_vs_12": ("VIA_STACK", {}),
                  "gf_vs_14": ("VIA_STACK", {"top": "met4"}),
-                 "gf_vs_box": ("VIA_STACK", {"top": "met3", "width": 3.0, "height": 1.2})}
+                 "gf_vs_box": ("VIA_STACK", {"top": "met3", "width": 3.0, "height": 1.2}),
+                 "gf_vs_odd": ("VIA_STACK", {"width": 0.505, "height": 0.505})}
         for name, (pc, params) in cases.items():
             with self.subTest(name):
                 ly = db.Layout()

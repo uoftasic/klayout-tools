@@ -12,6 +12,7 @@ import tempfile
 import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO
+from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
@@ -29,8 +30,8 @@ class TestWidthAndSupplyGui(unittest.TestCase):
                     if name.endswith((".gds", ".kt.json", ".v", ".sch", ".sym", ".spice")):
                         shutil.copy(os.path.join(src, name), work)
             out = os.path.join(work, "notes.json")
-            env = dict(os.environ, OUT=out, OTA=os.path.join(work, "ota5t.gds"),
-                       BUCK=os.path.join(work, "buck_ctrl.gds"), PDK="sky130A")
+            env = klayout_env(work, OUT=out, OTA=os.path.join(work, "ota5t.gds"),
+                              BUCK=os.path.join(work, "buck_ctrl.gds"), PDK="sky130A")
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm",
                                 os.path.join(HERE, "width_supply_gui.py")],
                                env=env, capture_output=True, text=True, timeout=300)

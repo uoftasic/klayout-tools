@@ -326,6 +326,71 @@ def _reconnect(router, probes, members, name, routes):
         routes.append(_connect(router, a, b, name))
 
 
+class AboveError(NoRoute):
+    """A move refused because of wiring drawn in a cell that places the active one."""
+
+
+def _above(layout, cell, table, movers, what, delta, before, names_at):
+    """A check against wiring drawn in the cells that place ``cell`` (a top-level wire landing on a device or a
+    wire inside a block): the plan reconnects only the active cell's routing, so such wiring would be left open,
+    or land on something else, with no flight line in the block to show it. Returns check(plan), which raises
+    NoRoute when the plan changes geometry that wiring lands on, or None when nothing is drawn above."""
+    from . import hier
+    margin = int(round(5.0 / layout.dbu))           # what a move can touch: the cell, and routes just past it
+    wiring = hier.above(layout, cell, table, cell.bbox().enlarged(margin, margin))
+    if not wiring:
+        return None
+    names, cuts = hier.stack(table)
+    layer_ids = {name: li for name in names if (li := layout.find_layer(*table.layer(name))) is not None}
+    parents = sorted({layout.cell(p.parent_cell_index()).name for p in cell.each_parent_inst()})
+
+    def refuse(own, on):
+        nets = set()
+        for name, region in hier.touched(wiring, own, table).items():
+            for polygon in region.each():
+                for layer in cuts.get(name, (name,)):
+                    reg = before.regions.get(layer)
+                    net = before.l2n.probe_net(reg, inside_point(polygon, layout.dbu)) if reg is not None else None
+                    if net is not None:
+                        nets |= names_at.get(net.cluster_id, set())
+        raise AboveError("wiring or port labels in %s land on %s%s: moving %s inside %s would leave them "
+                         "unconnected. Unroute or move them in %s first" % (
+                             " and ".join(parents), on, " (%s)" % ", ".join(sorted(nets)) if nets else "", what,
+                             cell.name, parents[0]))
+
+    moved_old, moved_new = {}, {}
+    for name, li in layer_ids.items():
+        region = _own(movers, li)
+        if not region.is_empty():
+            moved_old[name], moved_new[name] = region, region.moved(delta)
+    old = hier.landing(wiring, moved_old, table)
+    new = hier.landing(wiring, moved_new, table)
+    if any(not (old.get(n, db.Region()) ^ new.get(n, db.Region())).is_empty() for n in set(old) | set(new)):
+        refuse(moved_old, what)
+    by_index = {li: name for name, li in layer_ids.items()}
+
+    def check(plan):
+        changed = {}
+
+        def add(li, region):
+            name = by_index.get(li)
+            if name is not None and not region.is_empty():
+                changed[name] = changed.get(name, db.Region()) + region
+        for shape in plan.removed:
+            add(shape.layer, db.Region(shape.polygon))
+        for li, shape, pieces in plan.trimmed:
+            add(li, db.Region(shape.polygon) - db.Region(pieces))
+        if any(hier.landing(wiring, changed, table).values()):
+            refuse(changed, "routing this move replaces")
+        for route in plan.routes:
+            new_metal = {name: region for name, region in route.shapes.items() if name in layer_ids}
+            if any(hier.landing(wiring, new_metal, table).values()):
+                raise AboveError("the new routing would touch wiring or port labels in %s: unroute or move them "
+                                 "there first, or move %s elsewhere" % (" and ".join(parents), what))
+        return plan
+    return check
+
+
 def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=False, companions=()):
     """Plan a translation in database units. A failure leaves the live layout untouched. ``companions``: other
     instances of ``cell`` that move with the device (its guard ring; the other devices and rings of a group)."""
@@ -371,6 +436,7 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
         c = _cluster(before, term)
         if c is not None and len(names_at.get(c.cluster_id, ())) == 1:
             probes.append((next(iter(names_at[c.cluster_id])), term))
+    above = _above(layout, cell, table, movers, instance_name, delta, before, names_at) or (lambda plan: plan)
     moved = [i for i, (_, term) in enumerate(probes) if is_moved(term)]
     if not moved:
         raise NoRoute("the device has no schematic terminals to check")
@@ -500,7 +566,7 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
         return routes
 
     try:
-        return MovePlan(transform, solve(), riding=riding, delta=delta, companions=together)
+        return above(MovePlan(transform, solve(), riding=riding, delta=delta, companions=together))
     except NoRoute as first:
         failure = first
     keys = {key for group, branch_keys in owners.items()
@@ -519,10 +585,12 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
             removable[key] = shapes
     if removable:
         try:
-            return MovePlan(transform, solve(removable), [shape for shapes in removable.values() for shape in shapes],
-                            riding=riding, delta=delta, companions=together)
-        except NoRoute:
-            pass
+            return above(MovePlan(transform, solve(removable),
+                                  [shape for shapes in removable.values() for shape in shapes],
+                                  riding=riding, delta=delta, companions=together))
+        except NoRoute as error:
+            if isinstance(error, AboveError):
+                failure = error
     # last: cut the routing away at the old place and join every net of the device again (dead ends left over
     # are for route.stubs)
     # port labels on the routing at the old place go with the device when they land on its metal of that net
@@ -571,11 +639,12 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
     trim = _trim(layout, cell, table, trim_box, keep, mine)
     if trim and not leave_open:
         try:
-            return MovePlan(transform, solve(trim=trim, riders=riders, relabel=(relabel_shapes, relabel_names)),
-                            riding=riders, delta=delta, trimmed=trim, companions=together,
-                            relabel=(relabel_shapes, relabel_names, sidecar) if relabel_names else ())
-        except NoRoute:
-            pass
+            return above(MovePlan(transform, solve(trim=trim, riders=riders, relabel=(relabel_shapes, relabel_names)),
+                                  riding=riders, delta=delta, trimmed=trim, companions=together,
+                                  relabel=(relabel_shapes, relabel_names, sidecar) if relabel_names else ()))
+        except NoRoute as error:
+            if isinstance(error, AboveError):
+                failure = error
     raise failure
 
 

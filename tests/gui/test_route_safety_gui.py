@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.gui import klayout_env
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
 
@@ -23,7 +25,7 @@ class TestRouteSafetyGui(unittest.TestCase):
         work = tempfile.mkdtemp(prefix="kt_route_safety_")
         try:
             out = os.path.join(work, "notes.json")
-            env = dict(os.environ, OUT=out, PDK="sky130A")
+            env = klayout_env(work, OUT=out, PDK="sky130A")
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm",
                                 os.path.join(HERE, "route_safety_gui.py")],
                                env=env, capture_output=True, text=True, timeout=120)
@@ -34,6 +36,10 @@ class TestRouteSafetyGui(unittest.TestCase):
             self.assertNotIn("error", notes, notes.get("error"))
             self.assertEqual(notes["ghost_calls"], 1)
             self.assertTrue(notes["ghost_cached_failure"])
+            # the failed preview says why on each hover, also when it is not searched again
+            self.assertEqual(len(notes["ghost_messages"]), 2, notes["ghost_messages"])
+            self.assertTrue(all(m.startswith("Route: ") for m in notes["ghost_messages"]), notes["ghost_messages"])
+            self.assertIn("Ctrl+click searches further", notes["limit_text"])
             self.assertTrue(notes["ghost_cleared"])
             self.assertTrue(notes["undo_stopped_wiring"])
             self.assertTrue(notes["closed_after_error"])          # LayoutView.cancel() left it open

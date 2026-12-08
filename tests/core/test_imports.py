@@ -117,7 +117,7 @@ class TestImports(unittest.TestCase):
                 "schematic.extensions (register in the provider, add it to PROVIDERS)")
         self.assertEqual(self._above("core", set()), {}, "core imports klayout_tools packages; " + hint)
         self.assertEqual(self._above("pdk", {"core"}), {}, "pdk imports above core; " + hint)
-        self.assertEqual(self._above("schematic", {"core", "pdk", "verify"}), {},
+        self.assertEqual(self._above("schematic", {"core", "pdk"}), {},
                          "schematic imports a package that builds on it; " + hint)
 
     def test_extensions_register_their_names(self):

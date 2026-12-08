@@ -24,11 +24,11 @@ import re
 from dataclasses import dataclass, field
 
 _SUFFIX = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15,
-           "a": 1e-18}
-_NUM = re.compile(r"^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|[tgkmunpfa])?[a-z]*$", re.I)
+           "a": 1e-18, "mil": 25.4e-6}
+_NUM = re.compile(r"^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|mil|[tgkmunpfa])?[a-z]*$", re.I)
 
 
-_TOKEN = re.compile(r"(?<![\w.])((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|[tgkmunpfa])?[a-z]*", re.I)
+_TOKEN = re.compile(r"(?<![\w.])((?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|mil|[tgkmunpfa])?[a-z]*", re.I)
 _QUOTES = "'\"{"
 
 
@@ -38,8 +38,8 @@ def _quoted(value):
 
 
 def si(value):
-    """A SPICE number as a float (``4u`` -> 4e-6, ``2.5`` -> 2.5), or a quoted expression over such numbers
-    (``'2*1u + 2*1u'``); ValueError otherwise."""
+    """A SPICE number as a float (``4u`` -> 4e-6, ``2.5`` -> 2.5, ``1mil`` -> 25.4e-6), or a quoted expression over
+    such numbers (``'2*1u + 2*1u'``); ValueError otherwise (a division by zero included)."""
     v = str(value).strip()
     if _quoted(v):
         from .devmap import _eval
@@ -47,8 +47,8 @@ def si(value):
                           v[1:-1])
         try:
             return float(_eval(expr, {}))
-        except (KeyError, SyntaxError) as e:
-            raise ValueError("not a number: %r (%s)" % (value, e))
+        except (KeyError, SyntaxError, ZeroDivisionError, TypeError, OverflowError) as e:
+            raise ValueError("not a number: %r (%s: %s)" % (value, type(e).__name__, e))
     m = _NUM.match(v)
     if not m:
         raise ValueError("not a number: %r" % value)
@@ -149,7 +149,8 @@ _PARAM = re.compile(r"([A-Za-z_]\w*)\s*=\s*('[^']*'|\{[^}]*\}|\"[^\"]*\"|\S+)")
 
 def _param_line(line):
     """{lower-case name: value as written} of a ``.param`` line (``.param a=1 b = 'a*2'``)."""
-    return {k.lower(): v for k, v in _PARAM.findall(line.split(None, 1)[1] if " " in line.strip() else "")}
+    parts = line.split(None, 1)          # ".param" then the rest, after a space or a tab
+    return {k.lower(): v for k, v in _PARAM.findall(parts[1] if len(parts) > 1 else "")}
 
 
 def scope_of(outer, defaults, local=None):
@@ -184,8 +185,8 @@ def flatten(circuits, top, globals_=(), keep=None, params=None):
             raise HierarchyError("hierarchy deeper than %d levels at %s" % (MAX_DEPTH, prefix.rstrip("/")))
 
         def net(n):
-            if n in netmap:
-                return netmap[n]
+            if n.lower() in netmap:                 # a port: SPICE names are case-insensitive
+                return netmap[n.lower()]
             return n if n.lower() in glob or not prefix else prefix + n
 
         for d in c.devices:
@@ -217,7 +218,7 @@ def flatten(circuits, top, globals_=(), keep=None, params=None):
                     continue
                 if verdict:
                     out.flattened[path] = verdict
-                expand(block, path + "/", {p: net(n) for p, n in zip(block.ports, d.nodes)}, block_scope,
+                expand(block, path + "/", {p.lower(): net(n) for p, n in zip(block.ports, d.nodes)}, block_scope,
                        stack + [block.name.lower()])
 
     gparams = dict(params or {})

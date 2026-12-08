@@ -23,6 +23,12 @@ def _L():
                         db.DPoint(18, 30), db.DPoint(0, 30)])
 
 
+def _notch():
+    import klayout.db as db
+    return db.DPolygon([db.DPoint(0, 0), db.DPoint(10, 0), db.DPoint(10, 10), db.DPoint(5.05, 10),
+                        db.DPoint(5.05, 2), db.DPoint(4.95, 2), db.DPoint(4.95, 10), db.DPoint(0, 10)])
+
+
 @needs_klayout
 class TestGeometry(unittest.TestCase):
     def test_strips_cuts_and_keepout(self):
@@ -109,6 +115,34 @@ class TestGeometry(unittest.TestCase):
         self.assertEqual(rep["dropped"].get("met2", 0) + rep["dropped"].get("met1", 0) > 0, True)
         self.assertTrue((regs["met2"] & db.Region(db.Box(0, 0, 20000, 2000))).is_empty())
 
+    def test_pads_between_layers_are_legal(self):
+        """met2 and met4 strips at fine pitches: the met3 pads at their crossings (0.4 x 0.4 um, 0.14 um apart)
+        would be under met3's area and spacing. They are grown to the area and merged along the met4 strips."""
+        import klayout.db as db
+        from klayout_tools import pdk as pdk_rules
+        from klayout_tools.gen import metal_mesh as mm
+        t = pdk_rules.get("sky130A")
+        regs, rep = mm.mesh(db.DBox(0, 0, 10, 10), [("met2", "h", 0.4, 0.54), ("met4", "v", 0.4, 0.8)])
+        m3 = regs["met3"]
+        self.assertTrue(m3.space_check(round(t.um("met3_s") * 1000)).is_empty())
+        self.assertTrue(m3.width_check(round(t.um("met3_w") * 1000)).is_empty())
+        self.assertTrue(m3.with_area(None, round(t.um("met3_area") * 1e6), False).is_empty())
+        self.assertTrue((regs["via2"] - m3).is_empty() and (regs["via3"] - m3).is_empty())
+        self.assertGreater(rep["cuts"]["via3"], 0)
+        # a pad 0.32 um from what is already on met3 is cut, but grown it would be too close: refused
+        with self.assertRaises(mm.MeshError):
+            mm.mesh(db.DBox(0, 0, 10, 10), [("met2", "h", 0.4, 0.54), ("met4", "v", 0.4, 0.8)],
+                    keepouts={"met3": [db.DBox(4.72, 0, 4.75, 10)]})
+
+    def test_outline_notch(self):
+        """An outline with a 0.1 um notch: the strips either side of it keep the metal's spacing."""
+        from klayout_tools import pdk as pdk_rules
+        from klayout_tools.gen import metal_mesh as mm
+        t = pdk_rules.get("sky130A")
+        regs, _ = mm.mesh(_notch(), [("met1", "h", 1.0, 2.0), ("met2", "v", 1.0, 3.0)])
+        for m in ("met1", "met2"):
+            self.assertTrue(regs[m].space_check(round(t.um(m + "_s") * 1000)).is_empty(), m)
+
     def test_refusals(self):
         import klayout.db as db
         from klayout_tools.gen import metal_mesh as mm
@@ -188,6 +222,10 @@ class TestDrcSky130(unittest.TestCase):
                                    "slot_above": 2.9, "label": "VDD"},
                 "mm_li_m2": {"shape": db.DBox(0, 0, 15, 15), "metal_a": "li", "dir_a": "v", "width_a": 0.5,
                              "pitch_a": 2.0, "metal_b": "met2", "width_b": 0.5, "pitch_b": 2.0, "label": "G"},
+                "mm_m2_m4_fine": {"shape": db.DBox(0, 0, 10, 10), "metal_a": "met2", "width_a": 0.4,
+                                  "pitch_a": 0.54, "metal_b": "met4", "width_b": 0.4, "pitch_b": 0.8, "label": "VSS"},
+                "mm_notch": {"shape": _notch(), "width_a": 1.0, "pitch_a": 2.0, "width_b": 1.0, "pitch_b": 3.0,
+                             "label": "VSS"},
             }, work)
         finally:
             shutil.rmtree(work, ignore_errors=True)
@@ -205,6 +243,11 @@ class TestDrcGf180(unittest.TestCase):
                                 "label": "VSS"},
                 "mm_gf_m2_m4": {"shape": db.DBox(0, 0, 25, 25), "metal_a": "met2", "metal_b": "met4",
                                 "width_a": 2.0, "pitch_a": 5.0, "width_b": 2.0, "pitch_b": 5.0, "label": "VDD"},
+                "mm_gf_m2_m4_fine": {"shape": db.DBox(0, 0, 10, 10), "metal_a": "met2", "width_a": 0.4,
+                                     "pitch_a": 0.68, "metal_b": "met4", "width_b": 0.4, "pitch_b": 0.8,
+                                     "label": "VSS"},
+                "mm_gf_notch": {"shape": _notch(), "width_a": 1.0, "pitch_a": 2.0, "width_b": 1.0, "pitch_b": 3.0,
+                                "label": "VSS"},
             }, work)
         finally:
             shutil.rmtree(work, ignore_errors=True)

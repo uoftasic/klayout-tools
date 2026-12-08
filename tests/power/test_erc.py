@@ -99,6 +99,25 @@ XM3 X FLOAT VSS VSS sky130_fd_pr__nfet_g5v0d10v5 W=1 L=0.5
         self.assertEqual(erc.rating("nfet_01v8_lvt")["gs"], 1.95)
         self.assertIsNone(erc.rating("sky130_fd_pr__res_xhigh_po"))
 
+    def test_16v_nfet_and_unrated_devices(self):
+        """PWR-5: nfet_g5v0d16v0 had no rating and so no SOA check; it now has the 11V/16V NMOS limits of
+        SkyWater's documentation. gf180mcuD's FETs have no published operating limits: each is reported as
+        unchecked, never passed silently."""
+        from klayout_tools.power import erc
+        from klayout_tools.schematic import constraints, netlist
+        self.assertEqual(erc.rating("sky130_fd_pr__nfet_g5v0d16v0"), {"gs": 5.5, "ds": 16.0, "gd": 16.0, "bs": 2.0})
+        self.assertEqual(erc.rating("pfet_g5v0d16v0")["bs"], 2.0)
+        for m in ("nfet_03v3", "pfet_03v3", "nfet_05v0", "pfet_05v0", "nfet_06v0"):
+            self.assertIsNone(erc.rating(m), m)
+        net = (".subckt t D G VSS\nXM1 D G VSS VSS sky130_fd_pr__nfet_g5v0d16v0 W=5 L=1.06\n"
+               "XM2 D G VSS VSS nfet_03v3 W=1 L=0.28\n.ends\n")
+        c = constraints.from_dict({"net_classes": {"a": {"nets": ["D"], "voltage": 18.0},
+                                                   "b": {"nets": ["G"], "voltage": 5.0},
+                                                   "c": {"nets": ["VSS"], "voltage": 0.0}}})
+        soa = [m for k, m, _ in erc.netlist_checks(netlist.read(net, "t"), c) if k == "SOA"]
+        self.assertTrue(any(m.startswith("XM1 (nfet_g5v0d16v0): |Vds| 18 V over its 16 V") for m in soa), soa)
+        self.assertIn("XM2: no rating for nfet_03v3, its voltages are not checked", soa)
+
 
 if __name__ == "__main__":
     unittest.main()

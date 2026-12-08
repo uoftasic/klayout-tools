@@ -1,0 +1,22 @@
+* Two-phase non-overlapping clock, sky130A, tt: 10 MHz clock, 200 fF on each phase
+* ngspice -b tb_twophase.spice   (from this folder; needs $PDK_ROOT)
+.lib /foss/pdks/sky130A/libs.tech/ngspice/sky130.lib.spice tt
+.include /foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/spice/sky130_fd_sc_hd.spice
+.include twophase.spice
+VDD VDD 0 1.8
+VSS VSS 0 0
+VCLK CLK 0 PULSE(0 1.8 10n 100p 100p 50n 100n)
+X1 CLK PH1 PH2 VDD VSS twophase
+CL1 PH1 0 200f
+CL2 PH2 0 200f
+* the lower of the two phases: high only while both are
+BOV OV 0 V=min(v(PH1),v(PH2))
+.control
+tran 10p 300n
+* dead time after the clock's rising edge (PH1 falls, then PH2 rises) and after its falling edge
+meas tran gap12 TRIG v(PH1) VAL=0.9 FALL=2 TARG v(PH2) VAL=0.9 RISE=2
+meas tran gap21 TRIG v(PH2) VAL=0.9 FALL=2 TARG v(PH1) VAL=0.9 RISE=2
+meas tran overlap MAX v(OV) FROM=50n TO=300n
+meas tran ph1_high MAX v(PH1) FROM=50n TO=300n
+.endc
+.end

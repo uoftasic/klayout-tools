@@ -63,7 +63,7 @@ MAGIC_MISSES = {
     "gf180mcuD": {
         "masked": {"via1_s", "via2_s", "via3_s"},
         "silent": {"comp_s", "comp_w", "contact", "contact_s", "dualgate_s", "metal4_area", "nplus_s",
-                   "nwell_s_diff", "pplus_s", "via1_s_array", "via2_s_array", "via3_s_array"},
+                   "nwell_s_diff", "pplus_s", "sab_s", "via1_s_array", "via2_s_array", "via3_s_array"},
     },
 }
 

@@ -282,6 +282,8 @@ def schematic_positions(sch, pdk=None, *, top_positions=None, search_dirs=()):
 
     Sub-schematic coordinates are offset, flipped and rotated by each enclosing block symbol's transform, and
     both drawn and ``spiceprefix``-prefixed names are recorded (preserving literal names on collision).
+    XschemError when a sheet has an instance whose name holds a pasted symbol file (``refuse_damaged``): its
+    position would be read under the wrong name.
     """
     sch = os.path.abspath(sch)
     extra_dirs = list(search_dirs)
@@ -300,6 +302,7 @@ def schematic_positions(sch, pdk=None, *, top_positions=None, search_dirs=()):
         real = os.path.realpath(file_path)
         if real in stack:
             return
+        refuse_damaged(file_path)
         here = os.path.dirname(file_path)
         for symbol, x, y, rot, flip, attrs in _parse_sch_instances(file_path):
             name = attrs.get("name", "").strip()
@@ -341,6 +344,19 @@ def damaged(sch):
     return out
 
 
+def refuse_damaged(sch):
+    """XschemError naming each instance of ``sch`` that ``damaged`` finds and the name to set back."""
+    bad = damaged(sch)
+    if bad:
+        raise XschemError(
+            "%s is damaged: the name of %s holds a symbol file's text, not a name. In xschem, select it, edit its "
+            "attributes (q) and set the name back (%s). If its symbol does not show, start xschem in the "
+            "schematic's folder, where the symbol is." % (
+                os.path.basename(sch),
+                ", ".join("the %s at (%g, %g)" % (s_, x, y) for s_, x, y, _ in bad),
+                ", ".join("name=%s" % g for *_, g in bad if g) or "a name"))
+
+
 def netlist(sch, pdk, out_dir, timeout=TIMEOUT, *, positions=None):
     """The path of the LVS netlist xschem writes for ``sch`` into ``out_dir``. XschemError if xschem is missing,
     fails or writes nothing; its log's tail is in the message. Fill ``positions`` with instance coordinates
@@ -352,15 +368,7 @@ def netlist(sch, pdk, out_dir, timeout=TIMEOUT, *, positions=None):
     sch = os.path.abspath(sch)
     if not os.path.isfile(sch):
         raise XschemError("no schematic %s" % sch)
-    bad = damaged(sch)
-    if bad:
-        raise XschemError(
-            "%s is damaged: the name of %s holds a symbol file's text, not a name. In xschem, select it, edit its "
-            "attributes (q) and set the name back (%s). If its symbol does not show, start xschem in the "
-            "schematic's folder, where the symbol is." % (
-                os.path.basename(sch),
-                ", ".join("the %s at (%g, %g)" % (s_, x, y) for s_, x, y, _ in bad),
-                ", ".join("name=%s" % g for *_, g in bad if g) or "a name"))
+    refuse_damaged(sch)
     rc = xschemrc(pdk)
     if not os.path.isfile(rc):
         raise XschemError("no xschemrc for %s (%s)" % (pdk, rc))

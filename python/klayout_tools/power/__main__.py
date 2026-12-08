@@ -8,7 +8,7 @@
   verify [k=v ...]                draw it, then KLayout DRC, Magic DRC and netgen LVS
   ron [k=v ...] [--pixel 0.1] [--heatmap out.png]
                                   metal resistance R_S + R_D (Phase 2.1)
-  gate [k=v ...] [--pixel 0.05] [--rdrive 0] [--cox 8.4] [--compare out.png] [--finger]
+  gate [k=v ...] [--pixel 0.05] [--rdrive 0] [--cox C] [--compare out.png] [--finger]
                                   gate RC: Elmore delay spread, t50/t90, R_eq; --finger: of PWR_FINGER
                                   (values device, W, w_finger, l, tiles)
   sweep [--P 0,4,6] [--nx 2,4,6] [--device nfet_01v8] -o out (.csv and .png)
@@ -440,7 +440,8 @@ def main(argv=None):
     p.add_argument("values", nargs="*")
     p.add_argument("--pixel", type=float, default=0.05)
     p.add_argument("--rdrive", type=float, default=0.0, help="driver resistance, ohm")
-    p.add_argument("--cox", type=float, default=8.4, help="gate capacitance per area, fF/um2 (an estimate)")
+    p.add_argument("--cox", type=float, default=None,
+                   help="gate capacitance per area, fF/um2 (default: the device's; 8.4 on the 1.8 V devices)")
     p.add_argument("--compare", help="met1_mesh vs frame_only Elmore maps to this PNG")
     p.add_argument("--finger", action="store_true", help="PWR_FINGER instead of HW_FET")
     p = sub.add_parser("sweep")

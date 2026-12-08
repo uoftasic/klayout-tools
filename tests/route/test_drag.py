@@ -180,6 +180,39 @@ class TestDrag(unittest.TestCase):
         a, b = chain.nodes[run][1], chain.nodes[run + 1][1]
         self.assertEqual((a.y, b.y, a.x, b.x), (3000, 3000, 250, 6250))
 
+    def test_a_short_backtrack_at_a_corner_is_folded(self):
+        """A hand-routed leg can end 50 nm past its corner (snapped to a pin's centre) while the next leg starts
+        on the track: (3, 2) -> (3, 1.95), then (3, 1.95) up. The run up from there is still a run between two
+        bends; before, it was refused as going on straight through a via."""
+        import klayout.db as db
+        from klayout_tools.route import drag
+        from klayout_tools.route.branches import Branch
+        ly, top = _cell()
+        _box(ly, top, "met1", 0, 0, 0.5, 0.5)
+        _box(ly, top, "met1", 6, 0, 6.5, 0.5)
+        hw = 70
+
+        def leg(branch, points):
+            region = db.Region()
+            for a, b in zip(points, points[1:]):
+                region.insert(db.Box(db.Point(*a), db.Point(*b)).enlarged(hw, hw))
+            branch.insert({"met1": region.merged()}, centreline=[("met1", x, y) for x, y in points])
+
+        branch = Branch(ly, top, T)
+        leg(branch, [(250, 250), (250, 2000), (3000, 2000), (3000, 1950)])
+        leg(branch, [(3000, 1950), (3000, 4000), (6250, 4000), (6250, 250)])
+        chain, run = drag.pick(ly, top, T, db.DPoint(3.0, 3.0))
+        self.assertNotIn((("met1", db.Point(3000, 1950))), chain.nodes)
+        plan = drag.plan_drag(ly, top, T, chain, run, db.Vector(500, 0))
+        self.assertEqual(plan.violations, [])
+        drag.commit(ly, top, T, plan)
+        self.assertEqual(_net_of(ly, top, db.DPoint(0.25, 0.25)), _net_of(ly, top, db.DPoint(6.25, 0.25)))
+        # a longer turn back is not folded, and the refusal says what is there
+        with self.assertRaisesRegex(drag.DragError, "turns back"):
+            drag.moved(drag.Chain(None, [("met1", db.Point(*p)) for p in
+                                         ((0, 0), (0, 2000), (3000, 2000), (3000, 1500), (3000, 4000),
+                                          (6000, 4000), (6000, 0))], []), 3, db.Vector(500, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

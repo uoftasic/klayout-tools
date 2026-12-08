@@ -70,12 +70,31 @@ def run():
             calls[0] += 1
             return orig_route(self, *args, **kw)
 
+        messages = []
+        real_sdl = route_ui._sdl
+
+        class Recorder:                          # the status line the failed preview writes
+            def message(self, text, ms=0):
+                messages.append(text)
+                mw.message(text, ms)
+
+        class Sdl:
+            def __init__(self, sdl):
+                self._sdl = sdl
+
+            def __getattr__(self, name):
+                return Recorder() if name == "mw" else getattr(self._sdl, name)
+
         maze.Router.route = spy_route
+        route_ui._sdl = lambda: Sdl(real_sdl())
         try:
             pl1.mouse_moved_event(mid, pya.ButtonState.ControlKey, True)
             pl1.mouse_moved_event(pya.DPoint(mid.x + 0.1, mid.y), pya.ButtonState.ControlKey, True)
         finally:
             maze.Router.route = orig_route
+            route_ui._sdl = real_sdl
+        notes["ghost_messages"] = messages
+        notes["limit_text"] = route_ui._ghost_failure("search limit reached")
         notes["ghost_calls"] = calls[0]
         notes["ghost_cached_failure"] = pl1.ghost is None and pl1.ghost_failed is not None
         pl1.mouse_moved_event(mid, 0, True)

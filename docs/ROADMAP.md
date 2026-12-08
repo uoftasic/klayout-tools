@@ -42,7 +42,7 @@ the items below.
 
 ## Where things stand
 
-Package version 0.15.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
+Package version 0.16.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
 the pinned iic-osic-tools 2026.11 image.
 
 | Area | What exists | PDKs | Guide |
@@ -80,8 +80,9 @@ the pinned iic-osic-tools 2026.11 image.
   IHP allow. The finding that HW_FET loses 2.2–3.6× on Ron·area (metal and contacts counted on both devices) is
   provisional until `ron` is validated (PWR-1).
 - **Gaps against Virtuoso Layout XL** ([design/layout-xl.md](design/layout-xl.md)): wells and taps for a
-  group, standard cells in SDL, MOS abutment (stage A), per-net router rules, the rest of dragging route segments (RTE-10)
-  and updating the schematic's device parameters from the layout (SCH-8) are planned. Live R and C while routing
+  group and standard cells in SDL are done, MOS abutment (stage A) partly; per-net router rules, the rest of
+  dragging route segments (RTE-10) and updating the schematic's device parameters from the layout (SCH-8) are
+  planned. Live R and C while routing
   and a native multi-gate MOS row are in the backlog. PDK migration and stretch handles are not planned.
 - **New generators:** VIA_WALL, DECAP_FILL, the tapped resistor string and the bandgap BJT array.
 - **Initial placement aims at a good first draft** ([design/placement.md](design/placement.md)).
@@ -129,7 +130,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SCH-1 | Cross-probing with xschem: select a device or net on one side, see it on the other (done: KLayout to xschem, Show selection in xschem; xschem to KLayout, Follow xschem selection, polled, on by default) | Done | Should | — | — | [schematic.md](guide/schematic.md#in-klayout-the-klayout-tools-menu) |
 | SCH-2 | Per-instance power device choice: map each schematic FET to PWR_FINGER or HW_FET from the Schematic tab; exit on the buck with one switch of each kind (done: Schematic > Device setup… > Device types, replaced in place and restored when changed back, Ron per choice, a warning when a waffle's W differs from the schematic's; left: Ron in the dialog, undo of the stored choice) | Partial | Should | 1–1.5 | PLT-2 | [power-device-choice.md](design/power-device-choice.md) |
 | SCH-3 | Importer gaps: `.param`, `.include`, more sky130 devices (varactors, generic resistors, photodiodes); done except the photodiode (varactors and li/metal resistors match in the KLayout deck, not in netgen) | Partial | Should | 0.25 | — | [schematic-import.md](design/schematic-import.md) |
-| SCH-4 | Standard cells in schematic-driven layout | Planned | Should | 2 | — | [layout-xl.md §9](design/layout-xl.md#9-standard-cells-in-schematic-driven-layout) |
+| SCH-4 | Standard cells in schematic-driven layout: imported as the library's cells, Place standard cells in rows with taps and end caps, LVS with the library's netlist in both engines | Done | Should | — | — | [schematic.md](guide/schematic.md#standard-cells) |
 | SCH-5 | Room follow-ups: native Move and Undo of a room selection (also with the room layer hidden), Reconnect room for the wires crossing its edge, Route branch tags kept by Copy room and Make block from room | Done | Should | — | — | [schematic.md](guide/schematic.md#rooms) |
 | SCH-6 | CDL import | Done | Could | — | — | [schematic.md](guide/schematic.md#pieces) |
 | SCH-7 | Flight lines labelled with their net name (in the view, readable at any zoom) | Done | Should | — | — | [schematic.md](guide/schematic.md#in-klayout-the-klayout-tools-menu) |
@@ -377,7 +378,7 @@ Summed from the item rows above (backlog and investigations not included):
 
 | Workstream | Remaining (weeks) | Must items |
 |---|---|---|
-| SCH | 5.25–5.75 | — |
+| SCH | 3.25–3.75 | — |
 | PLC | 3.5 | — |
 | RTE | 11.75–15.75 | — |
 | VER | 2.5–4 | — |
@@ -391,7 +392,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 3.6–5.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 67.85–82.85** | **1.25–1.75** |
+| **Total** | **about 65.85–80.85** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the Layout XL gaps, the new generators and the TPO workstream). Besides the coding, the pace is set by

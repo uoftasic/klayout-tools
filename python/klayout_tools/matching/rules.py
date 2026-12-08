@@ -34,6 +34,9 @@ _SPACING = {
         ("via2", "via2_s", "keep"), ("metal3", "metal3_s_wide", "keep"),
         ("nwell", "nwell_s", "merge"), ("nplus", "nplus_s", "merge"), ("pplus", "pplus_s", "merge"),
         ("dualgate", "dualgate_s", "merge"),
+        # a poly resistor's salicide block (kept apart: Magic reads SAB over Poly2 as part of the device) and its
+        # RESISTOR marker (HRES.1 merges markers closer than its spacing)
+        ("sab", "sab_s", "keep"), ("resistor", "resistor_s", "merge"),
     ],
 }
 

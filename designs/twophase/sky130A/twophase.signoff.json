@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "design": "twophase",
+  "pdk": "sky130A",
+  "top": "twophase",
+  "blackboxes": [],
+  "date": "2026-12-07T23:49:13Z",
+  "inputs": {
+    "gds": {
+      "path": "designs/twophase/sky130A/twophase.gds",
+      "size": 56534,
+      "sha256": "63fe7774ada8a702025f3efccba87f84e64c3fa0eb53c9f2d2c69dd5e9a6260a"
+    },
+    "schematic": {
+      "path": "designs/twophase/sky130A/twophase.spice",
+      "size": 764,
+      "sha256": "85f8b07bcf2414529f1de04df33c8d5f41762767fc2203feae7ba87ad7383abd"
+    }
+  },
+  "drc": {
+    "klayout": {
+      "violations": 0,
+      "rules": {}
+    },
+    "magic": {
+      "violations": 0,
+      "rules": {}
+    }
+  },
+  "lvs": {
+    "klayout": {
+      "matched": true,
+      "circuits": {
+        "sky130_fd_sc_hd__dlygate4sd3_1": "Match",
+        "sky130_fd_sc_hd__inv_1": "Match",
+        "sky130_fd_sc_hd__inv_2": "Match",
+        "sky130_fd_sc_hd__nor2_1": "Match",
+        "twophase": "Match"
+      }
+    },
+    "netgen": {
+      "matched": true
+    }
+  },
+  "versions": {
+    "klayout_tools": "0.15.0",
+    "git": "8f8123fee205d6d4a348e7d6b16f70d67aa0cd33-dirty",
+    "klayout": "0.30.14",
+    "magic": "8.3.706",
+    "netgen": "1.5.332",
+    "image": "2026.11"
+  },
+  "passed": true
+}

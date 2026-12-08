@@ -121,7 +121,8 @@ class TestAbut(unittest.TestCase):
         self.assertEqual((rep["net"], rep["swapped"]), ("X", []))
         res = check.check(ly, top, sc, self.T)
         self.assertNotIn("X", res.pairs)                  # one shared strip: nothing to route on X
-        self.assertEqual(sc[abut.KEY], [["XM1", "D", "XM2", "S"]])
+        self.assertEqual(abut.records(top, sc), [["XM1", "D", "XM2", "S"]])
+        self.assertNotIn(abut.KEY, sc)                    # on the instances, so an undo takes it back
         self.assertEqual(abut.broken(ly, top, sc, self.T), [])
         self.signoff(ly, top, sc, spice, "stack")
 
@@ -151,7 +152,7 @@ class TestAbut(unittest.TestCase):
             abut.abut(ly, top, sc, self.T, "XM1", "XM2")
         self.assertIn("poly", str(e.exception))
         self.assertEqual(importer.instances_by_name(top)["XM2"].dbbox(), before)     # left where it was
-        self.assertNotIn(abut.KEY, sc)
+        self.assertEqual(abut.records(top, sc), [])
 
     def test_chain_and_broken(self):
         from klayout_tools.schematic import abut, check, importer

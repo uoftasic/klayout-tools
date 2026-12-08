@@ -376,7 +376,8 @@ def job(gds, top, work, pdk="sky130A", out=None, keepouts=(), trim=True):
     in ``cwd``, then ``finish(output, exit code)`` assembles the fill GDS and returns a ``Fill``. ``generate``
     does both here."""
     import os
-    from .signoff import PDK_ROOT, _rc
+    import re
+    from .signoff import PDK_ROOT, _rc, tcl_word
     rules = pdk_rules.get(pdk).density
     if not rules or not rules.get("fill"):
         raise ValueError("no fill for %s yet (PLT-6)" % pdk)
@@ -393,8 +394,11 @@ def job(gds, top, work, pdk="sky130A", out=None, keepouts=(), trim=True):
     if spec["engine"] == "magic":
         o = outline.to_dtype(layout.dbu)
         tcl = os.path.join(work, "fill.tcl")
+        for name in os.listdir(work):          # tiles left from an earlier run must not read as this run's
+            if re.fullmatch(r"fill_\d+_\d+\.gds", name):
+                os.remove(os.path.join(work, name))
         with open(tcl, "w") as f:
-            f.write(MAGIC_FILL.format(gds=os.path.abspath(gds), top=top, tile=rules["window"],
+            f.write(MAGIC_FILL.format(gds=tcl_word(os.path.abspath(gds)), top=tcl_word(top), tile=rules["window"],
                                       x0=o.left, y0=o.bottom, x1=o.right, y1=o.top))
         cmd = ["magic", "-dnull", "-noconsole", "-rcfile", _rc(pdk), tcl]
 
@@ -476,7 +480,9 @@ def generate(gds, top=None, work=None, pdk="sky130A", out=None, keepouts=(), tim
     import subprocess
     import tempfile
     if work is None:
-        top = _read(gds, top)[1].name
+        layout, cell = _read(gds, top)          # keep the layout: its cell dies with it
+        top = cell.name
+        del cell, layout
         with tempfile.TemporaryDirectory(prefix="fill_") as tmp:
             return generate(gds, top, tmp, pdk, out or os.path.abspath(top + "_fill.gds"), keepouts, timeout, trim)
     j = job(gds, top, work, pdk, out, keepouts, trim)

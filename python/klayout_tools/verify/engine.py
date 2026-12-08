@@ -29,6 +29,8 @@ def prepare(layout, cell, window, pdk=None, workdir=None, tiers=(0, 1)):
         work = workdir or tempfile.mkdtemp(prefix="live_drc_")
         gds = os.path.join(work, "clip.gds")
         report = os.path.join(work, "clip.lyrdb")
+        if os.path.exists(report):
+            os.remove(report)                   # finish reads the report only if this run wrote it
         lay.write(gds)
         job.update(work=work, gds=gds, report=report, cmd=deck_mod.command(gds, top.name, report, pdk))
     return job

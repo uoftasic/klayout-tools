@@ -136,6 +136,31 @@ class TestUnrouteConnection(unittest.TestCase):
         with self.assertRaisesRegex(unroute.NoConnection, "lands on a pin"):
             self.unroute(0.1, 0)                             # on the pin
 
+    def test_growth_only_where_the_wire_was(self):
+        """With grow on (as the GUI calls it), only the pieces the removal left are grown: an under-area pad drawn in
+        a device cell, or one in the top cell away from the wire, stays as it is."""
+        from klayout_tools.route import unroute
+        db = self.db
+        m1 = self.ly.layer(*T.layer("met1"))
+        dev = self.ly.create_cell("dev")
+        dev.shapes(m1).insert(db.DBox(-0.1, -0.1, 0.1, 0.1))           # 0.04 um2, under met1's minimum area
+        self.top.insert(db.DCellInstArray(dev.cell_index(), db.DTrans(db.DVector(50, 50))))
+        self.pad("met1", 30, 0, half=0.1)                               # a small top-cell pad, not on the wire
+        self.pad("met1", 0, 0)
+        self.pad("met1", 10, 0)
+        self.wire("met1", 0, 0, 10, 0)
+        self.via(5, 0)                                                   # leaves a met1 pad on the trunk
+        self.wire("met2", 5, 0, 5, 10)
+        self.pad("met2", 5, 10)
+        before = sorted(str(s.dbbox()) for s in self.top.shapes(m1).each())
+        unroute.connection(self.ly, self.top, T, db.DPoint(5, 6), layer="met2")
+        after = [s.dbbox() for s in self.top.shapes(m1).each()]
+        for box in after:
+            if str(box) not in before:
+                self.assertFalse(box.overlaps(db.DBox(49, 49, 51, 51)), box)    # nothing on the device pad
+                self.assertFalse(box.overlaps(db.DBox(29, -1, 31, 1)), box)     # nor on the far pad
+        self.assertEqual(db.Region(dev.shapes(m1)).area(), 40000)
+
 
 if __name__ == "__main__":
     unittest.main()

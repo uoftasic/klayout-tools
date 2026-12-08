@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 from tests.power._util import REPO
+from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -26,7 +27,7 @@ class TestOverlayGui(unittest.TestCase):
             for name in ("mixed_top.gds", "mixed_top.gds.kt.json", "thermometer.v"):
                 shutil.copy(os.path.join(src, name), work)
             gds, out = os.path.join(work, "mixed_top.gds"), os.path.join(work, "out.json")
-            env = dict(os.environ, KT_OVERLAY_GDS=gds, KT_OVERLAY_OUT=out, PDK="sky130A")
+            env = klayout_env(work, KT_OVERLAY_GDS=gds, KT_OVERLAY_OUT=out, PDK="sky130A")
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "overlay_gui.py")],
                                env=env, capture_output=True, text=True, timeout=240)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])

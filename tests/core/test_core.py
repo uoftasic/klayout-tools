@@ -209,5 +209,24 @@ class TestSidecar(unittest.TestCase):
         self.assertGreater(found, 0)
 
 
+class TestDirty(unittest.TestCase):
+    def test_lives_in_core_and_verify_reexports_it(self):
+        # schematic (abstracts, the ui's fingerprint) may not import verify, so dirty lives in core
+        try:
+            from klayout_tools.core import dirty
+            from klayout_tools.verify import dirty as old
+        except ImportError as e:            # no klayout.db
+            self.skipTest(str(e))
+        for name in ("FULL_HASH_TOP", "FULL_HASH_CHILD", "cell_print", "fingerprint", "snapshot", "changed",
+                     "affected"):
+            self.assertIs(getattr(old, name), getattr(dirty, name), name)
+        import klayout.db as db
+        ly = db.Layout()
+        top = ly.create_cell("TOP")
+        before = dirty.fingerprint(ly, top)
+        top.shapes(ly.layer(1, 0)).insert(db.Box(0, 0, 10, 10))
+        self.assertNotEqual(dirty.fingerprint(ly, top), before)
+
+
 if __name__ == "__main__":
     unittest.main()

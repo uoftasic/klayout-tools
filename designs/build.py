@@ -32,6 +32,9 @@ PDKS = {
               "L=%(L)g\nmodel=%(model)s\nspiceprefix=X\nmult=%(m)d", 0.35),       # 2 kohm/sq, W fixed by the model
         "c": ("sky130_fd_pr/cap_mim_m3_1.sym", "cap_mim_m3_1",
               "model=%(model)s\nW=%(W)g\nL=%(L)g\nMF=%(m)d\nspiceprefix=X", 2.0),  # 2 fF/um2
+        # standard cells (SCH-4): the PDK's xschem symbol of each cell, its supplies set as attributes
+        "g": ("sky130_stdcells/%s.sym", "sky130_fd_sc_hd__",
+              {"VGND": "n", "VNB": "n", "VPB": "p", "VPWR": "p"}),
     },
     "gf180mcuD": {
         "n": ("symbols/nfet_03v3.sym", "nfet_03v3"),
@@ -51,6 +54,8 @@ PIN_XY = {"n": {"D": (20, -30), "G": (-20, 0), "S": (20, 30), "B": (20, 0)},
           "c": {"P": (0, -30), "M": (0, 30)}}
 
 # Designs: ports {name: direction}, devices (name, n|p, {D, G, S, B: net}, W um, L um or "min", nf[, m])
+# Standard cells: (name, g, {signal pin: net}, cell, None, None): the cell of the PDK's library (sky130A's
+# sky130_fd_sc_hd, ``inv_2``), its supplies the design's ``supply`` nets.
 # W is the total width of one device (nf fingers), m parallel devices; L "min" is the PDK's minimum.
 # Passives: (name, r|c, {P, M[, B]: net}, W um or "min", L um, 1[, m]): r is the PDK's high-resistance
 # poly resistor (sky130 xhigh_po, W fixed at 0.35; gf180 ppolyf_u_1k), c its MIM capacitor.
@@ -116,6 +121,29 @@ DESIGNS = {
     # Synchronous buck power stage: pMOS high side, nMOS low side, each with a tapered inverter driver
     # (3 stages for the high side so HSON=1 turns it on, 2 for the low side). Dead time comes from the
     # two inputs; the LC filter and load are in the testbench.
+    # Two-phase non-overlapping clock generator (SCH-4): standard cells make the phases, two cross-coupled NOR2s
+    # each fed back through a delay gate; transistor inverters sized to drive the outputs' load. PH1 is high
+    # while CLK is low, PH2 while it is high, never both. sky130A only: gf180mcuD's xschem has no symbols for
+    # its standard cells.
+    "twophase": {
+        "title": "Two-phase non-overlapping clock: standard-cell NOR latch and delays, transistor output drivers",
+        "pdks": ["sky130A"],
+        "ports": {"CLK": "in", "PH1": "out", "PH2": "out", "VDD": "inout", "VSS": "inout"},
+        "supply": {"n": "VSS", "p": "VDD"},
+        "devices": [
+            ("x1", "g", {"A": "CLK", "Y": "CLKB"}, "inv_1", None, None),
+            ("x2", "g", {"A": "CLK", "B": "D2", "Y": "A1"}, "nor2_1", None, None),
+            ("x3", "g", {"A": "A1", "Y": "A2"}, "inv_2", None, None),
+            ("x4", "g", {"A": "A1", "X": "D1"}, "dlygate4sd3_1", None, None),
+            ("x5", "g", {"A": "CLKB", "B": "D1", "Y": "B1"}, "nor2_1", None, None),
+            ("x6", "g", {"A": "B1", "Y": "B2"}, "inv_2", None, None),
+            ("x7", "g", {"A": "B1", "X": "D2"}, "dlygate4sd3_1", None, None),
+            ("M1", "p", {"D": "PH1", "G": "A2", "S": "VDD", "B": "VDD"}, 8.0, "min", 4),
+            ("M2", "n", {"D": "PH1", "G": "A2", "S": "VSS", "B": "VSS"}, 4.0, "min", 2),
+            ("M3", "p", {"D": "PH2", "G": "B2", "S": "VDD", "B": "VDD"}, 8.0, "min", 4),
+            ("M4", "n", {"D": "PH2", "G": "B2", "S": "VSS", "B": "VSS"}, 4.0, "min", 2),
+        ],
+    },
     "buck": {
         "title": "Buck power stage: pMOS high side, nMOS low side, tapered gate drivers",
         "ports": {"HSON": "in", "LSON": "in", "SW": "out", "VIN": "inout", "PGND": "inout"},
@@ -140,6 +168,15 @@ DESIGNS = {
     },
 }
 
+def _sym_pins(sym):
+    """{pin: (x, y)} of an xschem symbol of the PDK's library: the centres of its pin boxes (B 5 lines)."""
+    import re
+    with open(os.path.join(PDK_ROOT, "sky130A", "libs.tech", "xschem", sym)) as f:
+        text = f.read()
+    return {m.group(5): ((float(m.group(1)) + float(m.group(3))) / 2, (float(m.group(2)) + float(m.group(4))) / 2)
+            for m in re.finditer(r"^B 5 (\S+) (\S+) (\S+) (\S+) \{name=(\w+)", text, re.M)}
+
+
 HEADER = "v {xschem version=3.4.4 file_version=1.2\n}\nG {}\nK {}\nV {}\nS {}\nE {}\n"
 PIN_SYM = {"in": "ipin.sym", "out": "opin.sym", "inout": "iopin.sym"}
 
@@ -153,6 +190,17 @@ def schematic(design, pdk):
         l = d.get("L", {}).get(pdk, {}).get(name, l)           # a PDK's own gate length for a device
         m = dev[6] if len(dev) > 6 else 1
         x, y = 200 * i, 0
+        if kind == "g":
+            sym, prefix, supplies = p["g"]
+            sym = sym % w
+            attrs = "".join("%s=%s\n" % (pin, d["supply"][side]) for pin, side in supplies.items())
+            out.append("C {%s} %d %d 0 0 {name=%s\n%sprefix=%s\n}\n" % (sym, x, y, name, attrs, prefix))
+            for pin, net in nets.items():
+                px, py = _sym_pins(sym)[pin]
+                n += 1
+                out.append("C {lab_pin.sym} %g %g 0 %d {name=l%d sig_type=std_logic lab=%s}\n"
+                           % (x + px, y + py, 1 if px > 0 else 0, n, net))
+            continue
         if kind in ("r", "c"):
             sym, model, attrs, wmin = p[kind]
             W = wmin if w == "min" else w

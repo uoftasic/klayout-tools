@@ -99,7 +99,12 @@ def smoke_deck(deck, span=SMOKE_SPAN):
     return path
 
 
-def _run(deck, timeout, memory_gb, require_results=True):
+def _run(deck, timeout, memory_gb, require_results=True, before_run=None):
+    if before_run is not None:
+        try:
+            before_run(deck)
+        except OSError as e:            # e.g. an old raw file that can't be removed: this run fails, the batch goes on
+            return Outcome(deck, error="before the run: %s" % e)
     try:
         return Outcome(deck, configs.simulate(deck, timeout=timeout, threads=1, memory_gb=memory_gb,
                                               require_results=require_results))
@@ -108,10 +113,11 @@ def _run(deck, timeout, memory_gb, require_results=True):
 
 
 def run_many(decks, parallel=None, smoke=True, resume=True, memory_gb=MEMORY_GB, timeout=3600,
-             require_results=True):
+             require_results=True, before_run=None):
     """Run ``decks`` (paths) as described above: [Outcome], in the order of ``decks``. Raises SmokeFailed when
     the smoke run fails (nothing else has run then). ``require_results=False`` accepts a run that measures
-    nothing (a testbench whose output is its raw file)."""
+    nothing (a testbench whose output is its raw file). ``before_run(deck)`` is called just before each deck's
+    full run (not for a resumed deck), e.g. to remove output files an earlier run left."""
     decks = [os.path.abspath(d) for d in decks]
     outcomes = [None] * len(decks)
     todo = []
@@ -125,7 +131,7 @@ def run_many(decks, parallel=None, smoke=True, resume=True, memory_gb=MEMORY_GB,
         first = decks[todo[0]]
         short = smoke_deck(first)
         if short is None:                  # no transient: the full run is the smoke run
-            o = _run(first, timeout, memory_gb, require_results)
+            o = _run(first, timeout, memory_gb, require_results, before_run)
             if not o.ok:
                 raise SmokeFailed("the first run failed, so the batch stopped: %s" % o.error)
             outcomes[todo.pop(0)] = o
@@ -144,6 +150,7 @@ def run_many(decks, parallel=None, smoke=True, resume=True, memory_gb=MEMORY_GB,
         cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 4)
         workers = min(len(todo), parallel or max(1, cores // 4))
         with ThreadPoolExecutor(workers) as pool:
-            for i, o in zip(todo, pool.map(lambda i: _run(decks[i], timeout, memory_gb, require_results), todo)):
+            for i, o in zip(todo, pool.map(lambda i: _run(decks[i], timeout, memory_gb, require_results, before_run),
+                                                  todo)):
                 outcomes[i] = o
     return outcomes

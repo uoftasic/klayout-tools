@@ -13,6 +13,7 @@ test suites sign each one off: KLayout and Magic DRC, and LVS in the KLayout dec
 | [`ota_miller`](#two-stage-miller-ota-ota_miller) | sky130A | Hierarchy: each stage its own cell, a MIM compensation capacitor | [ota_miller](../docs/img/designs/ota_miller.png) |
 | [`cdac6`](#6-bit-capacitor-dac-cdac6) | sky130A | A **capacitor DAC**: one MIM CC_ARRAY with a common top plate, block-chessboard pattern, linearity on the extracted layout | [cdac6](../docs/img/designs/cdac6.png) |
 | [`bandgap`](#bandgap-reference-bandgap) | sky130A | Hierarchy, common-centroid resistor strings, vertical PNPs | [bandgap](../docs/img/designs/bandgap.png) |
+| [`twophase`](#two-phase-non-overlapping-clock-twophase) | sky130A | **Standard cells** from the schematic (`sky130_fd_sc_hd`) placed in a row with their taps next to transistor drivers, routed by the maze router, LVS with the library's netlist | [twophase](../docs/img/designs/twophase.png) |
 | [`rtl_box`](#rtl-box-and-the-mixed-signal-top-rtl_box) | sky130A | An **RTL block** hardened by LibreLane and kept as its own file, an analog input stage, separate supplies | [mixed_top](../docs/img/designs/mixed_top.png) |
 | [`buck_ctrl`](#buck-with-its-controller-buck_ctrl) | sky130A | The buck stage driven by a hardened PWM controller (milestone M5) | [buck_ctrl](../docs/img/designs/buck_ctrl.png) |
 
@@ -39,6 +40,7 @@ it on every pull request that touches `designs/`.
 | `ota_miller` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `bandgap` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `cdac6` | sky130A | clean | clean | match | match | unchanged | 2026-12-03 `7c62f6b1` |
+| `twophase` | sky130A | clean | clean | match | match | unchanged | 2026-12-07 `8f8123fe` |
 | `mixed_top` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `buck_ctrl` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 <!-- signoff:end -->
@@ -74,6 +76,7 @@ geometry is checked unchanged). The pictures are made by `tools/screenshots/desi
 |---|---|---|
 | `buck`: power stage, pMOS high side 2000 µm and nMOS low side 1000 µm at L min (W 100, nf 20, m 20 / m 10), 3- and 2-stage tapered drivers; testbench 5 MHz, D 0.5, about 5 ns dead time, 1 µH / 1 µF, about 100 mA | 0.76 V out, 84 % efficient (drivers included) | 1.44 V out, 88 % efficient (38 mV ripple; drivers at L 0.5) |
 | `cdac6`: 6-bit binary capacitor DAC, 63 MIM units of 5 × 5 µm; all 64 codes, VREF 1 V | gain 1.000, DNL and INL below 1e-5 LSB (schematic); extracted layout: gain 0.9933, DNL 0.025 LSB, INL 0.016 LSB (Magic), gain 0.9924, DNL 0.024 LSB, INL 0.015 LSB (kpex) | — |
+| `twophase`: two-phase non-overlapping clock, standard cells and transistor drivers; 10 MHz clock, 200 fF per phase | dead time 0.49 ns each way, overlap below 0.4 mV | — |
 | `bandgap` | 1.192 V at 25 °C; 5.9 mV peak to peak from −40 to 125 °C | — |
 
 `build.py` writes the passives with the PDKs' own symbols: kind `r` is the high-resistance poly resistor
@@ -298,6 +301,28 @@ INL 0.016 LSB. kpex (CC mode) on the same layout agrees: it folds each MIM capac
 its plates' nets, 55.23 to 55.40 fF per unit from each bit to `TOP`, and `TOP` has 26.8 fF to the substrate; the
 same testbench gives gain 0.9924, DNL 0.024 LSB and INL 0.015 LSB. The bits' coupling to each other agrees with
 Magic's within a few percent. Mismatch between units is not modelled.
+
+## Two-phase non-overlapping clock (`twophase`)
+
+![The two-phase non-overlapping clock, sky130A](../docs/img/designs/twophase.png)
+
+The [schematic](twophase/sky130A/twophase.sch) (written by `build.py`) makes two clock phases that are never high
+together from one clock `CLK`, with standard cells of `sky130_fd_sc_hd`: an inverter for `CLKB`, two cross-coupled
+`nor2_1` gates, each fed back through a `dlygate4sd3_1` delay gate, and an `inv_2` after each NOR. Each `inv_2`
+drives a transistor inverter (pMOS 8 µm in 4 fingers, nMOS 4 µm in 2, minimum L) onto `PH1` or `PH2`. `PH1` is
+high while `CLK` is low and `PH2` while it is high. sky130A only: gf180mcuD's xschem has no symbols for its
+standard cells.
+
+[`layout.py`](twophase/layout.py) follows the steps in KLayout: import the schematic (the cells come in as cells of
+the library, the transistors as Magic PCells), **Place standard cells in rows** (one row, with a tap at each
+end), the four transistors in a row under it, route every open with the maze router (the two feedback nets
+first), label the ports. The [layout](twophase/sky130A/twophase.gds) passes Magic and KLayout DRC and LVS in both
+engines; signoff gives both engines the cells' transistors from the library's SPICE
+([schematic.md](../docs/guide/schematic.md#standard-cells)).
+
+The [testbench](twophase/sky130A/tb_twophase.spice) runs a 10 MHz clock into 200 fF on each phase: the dead time
+between one phase falling and the other rising is 0.49 ns both ways (`gap12`, `gap21`), and the lower of the two
+phases never rises above 0.35 mV (`overlap`).
 
 ## RTL box and the mixed-signal top (`rtl_box`)
 

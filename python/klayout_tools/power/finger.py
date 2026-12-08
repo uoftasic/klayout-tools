@@ -108,11 +108,17 @@ def _snap(v):
     return math.ceil(round(v / MFG, 6)) * MFG
 
 
+def _fit(span, size, space):
+    """How many cuts of ``size`` at ``space`` fit in ``span`` (um), less one grid step for centring, with a
+    tolerance for the float sums."""
+    return max(0, int(math.floor((span - MFG + space) / (size + space) + 1e-6)))
+
+
 def _via_array(cell, layer, box, size, space, enc):
     """The most cuts of ``size`` at ``space`` that fit in ``box`` (DBox) less ``enc`` on every side, centred to
     the manufacturing grid."""
-    nx = int((box.width() - 2 * enc - MFG + space) // (size + space))
-    ny = int((box.height() - 2 * enc - MFG + space) // (size + space))
+    nx = _fit(box.width() - 2 * enc, size, space)
+    ny = _fit(box.height() - 2 * enc, size, space)
     x0 = _snap(box.center().x - (nx * size + (nx - 1) * space) / 2)
     y0 = _snap(box.center().y - (ny * size + (ny - 1) * space) / 2)
     for i in range(nx):
@@ -124,11 +130,19 @@ def _via_array(cell, layer, box, size, space, enc):
 def _stripes(lo, hi, w, space):
     """[(lo, hi)] of the most stripes of width ``w`` at ``space`` in [lo, hi], centred; at least two (narrower
     when the span is short), or [] when two of the minimum width don't fit."""
-    n = int((hi - lo - MFG + space) // (w + space))
+    n = _fit(hi - lo, w, space)
     if n < 2:
-        n, w = 2, math.floor((hi - lo - space - MFG) / 2 / MFG) * MFG
+        n, w = 2, math.floor(round((hi - lo - space - MFG) / 2 / MFG, 6)) * MFG
     x = _snap((lo + hi) / 2 - (n * w + (n - 1) * space) / 2)
     return [(x + k * (w + space), x + k * (w + space) + w) for k in range(n)]
+
+
+def grid_w_min(T):
+    """The narrowest grid stripe (um) that takes a via2 in its met3 and a via3 between its met3 and met4, each
+    with its enclosure, centred on the manufacturing grid: 0.385 on sky130A."""
+    via2 = T.um("via2") + 2 * T.um("via2_enc_hi")
+    via3 = T.um("via3") + 2 * max(T.um("via3_enc_lo"), T.um("via3_enc_hi"))
+    return _snap(max(via2, via3, T.um("met3_w"), T.um("met4_w")) + MFG)
 
 
 def _grid(top, L, T, ring, s_bus, d_bus, fingers, w):
@@ -140,8 +154,9 @@ def _grid(top, L, T, ring, s_bus, d_bus, fingers, w):
     VIA3, VIA3_S, E3 = T.um("via3"), T.um("via3_s"), max(T.um("via3_enc_lo"), T.um("via3_enc_hi"))
     rows3 = _stripes(ring.bottom, ring.top, w, s3)
     cols4 = _stripes(ring.left, ring.right, w, s4)
-    if min(b - a for a, b in rows3 + cols4) < T.um("met4_w"):
-        raise ValueError("the device is too small for a grid of two stripes a side")
+    if min(b - a for a, b in rows3 + cols4) < grid_w_min(T) - 1e-6:
+        raise ValueError("the device is too small for a grid of two stripes a side (each at least %.3f um)"
+                         % grid_w_min(T))
     nets3 = [("S" if k % 2 == 0 else "D") for k in range(len(rows3))][::-1]     # S at the top, next to its bus
     nets4 = [("S" if k % 2 == 0 else "D") for k in range(len(cols4))]
     for (y0, y1), net in zip(rows3, nets3):
@@ -150,7 +165,7 @@ def _grid(top, L, T, ring, s_bus, d_bus, fingers, w):
             if fnet != net:
                 continue
             a, b = max(y0, lo) + E2, min(y1, hi) - E2
-            n = int((b - a - MFG + VIA2_S) // (VIA2 + VIA2_S))
+            n = _fit(b - a, VIA2, VIA2_S)
             yv = _snap((a + b) / 2 - (n * VIA2 + (n - 1) * VIA2_S) / 2)
             for k in range(n):
                 _box(top, L["via2"], cx - VIA2 / 2, yv + k * (VIA2 + VIA2_S), cx + VIA2 / 2,
@@ -161,6 +176,43 @@ def _grid(top, L, T, ring, s_bus, d_bus, fingers, w):
         for (r0, r1), n3 in zip(rows3, nets3):
             if n3 == net:
                 _via_array(top, L["via3"], db.DBox(x0, r0, x1, r1), VIA3, VIA3_S, E3)
+
+
+def w_finger_min(device, pdk="sky130A"):
+    """A finger's smallest W, um: the rule table's ``fet_w_min`` (``fet_w_min_hv`` for a 5 V device where the PDK
+    has one), or ``finger_w_min`` where the drawing needs more (gf180mcuD: room for a via1 row on each strip)."""
+    from klayout_tools import pdk as pdk_rules
+    T = pdk_rules.get(pdk)
+    hv = T.devices.get(device, {}).get("hv") and "fet_w_min_hv" in T.rules
+    w = T.um("fet_w_min_hv" if hv else "fet_w_min")
+    return max(w, T.um("finger_w_min")) if "finger_w_min" in T.rules else w
+
+
+def plan(W, w_finger, rows=1, tiles=1):
+    """(fingers per tile and row, nf, the finger's W) for ``W`` in fingers of about ``w_finger``: every row gets
+    round(W / rows / w_finger) fingers, rounded up to a multiple of ``tiles``."""
+    rows, tiles = max(1, int(rows)), max(1, int(tiles))
+    per = max(1, -(-int(round(W / rows / w_finger)) // tiles))
+    nf = per * tiles * rows
+    return per, nf, W / nf
+
+
+def check_w_finger(device, wf, pdk="sky130A", tiles=1):
+    """The reason a finger of ``wf`` (after rounding to whole fingers and tiles) can't be drawn, or None."""
+    wmin = w_finger_min(device, pdk)
+    if wf < wmin - 1e-9:
+        return ("fingers of %.4f um after rounding to whole fingers%s: at least %.3f (raise W or w_finger%s)"
+                % (wf, " in %d tiles" % tiles if tiles > 1 else "", wmin, ", or use fewer tiles" if tiles > 1 else ""))
+    return None
+
+
+def gf180_max_nf(wf, l, table):
+    """The most fingers of ``wf`` at ``l`` Magic's gf180 MOS cell draws (m = 1): it cuts nf while both its x
+    extent and its y extent are over ``magic_fet_extent`` (gf180mcu.tcl). None: no limit."""
+    span = table.um("magic_fet_extent")
+    if wf + table.um("magic_fet_y_add") <= span + 1e-9:
+        return None
+    return max(1, int(math.floor((span - table.um("magic_fet_x_end")) / (l + table.um("magic_fet_x_add")) + 1e-9)))
 
 
 def tap_distance(ly, cell, table):
@@ -238,16 +290,18 @@ def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, 
     VIA1, VIA1_S, VIA1_END = T.um("via"), T.um("via_s"), T.um("via_enc1")
     VIA2, VIA2_S, VIA2_ENC = T.um("via2"), T.um("via2_s"), T.um("via2_enc_hi")
     if grid_w:
-        if not T.um("met3_w") <= grid_w <= GRID_W_MAX:
-            raise ValueError("grid_w %.3f um: between %.2f and %.1f" % (grid_w, T.um("met3_w"), GRID_W_MAX))
+        if not grid_w_min(T) - 1e-6 <= grid_w <= GRID_W_MAX + 1e-6:
+            raise ValueError("grid_w %.3f um: between %.3f (a via3 with its enclosure) and %.1f"
+                             % (grid_w, grid_w_min(T), GRID_W_MAX))
         bus_metals = ("met2", "met3", "met4")
     m2w = VIA2 + 2 * T.um("via2_enc_side") if grid_w else STRIP_M1   # the met2 finger, wide enough for via2
     if tiles == 0:
         tiles = auto_tiles(ly, device, W / rows, w_finger, l, T)
     tiles = max(1, int(tiles))
-    per = max(1, -(-int(round(W / rows / w_finger)) // tiles))  # fingers per tile and row
-    nf = per * tiles * rows
-    wf = W / nf
+    per, nf, wf = plan(W, w_finger, rows, tiles)     # fingers per tile and row
+    why = check_w_finger(device, wf, pdk, tiles)
+    if why:
+        raise ValueError(why)
     dev = _magic(ly, device, wf, l, per)
     L = {n: ly.layer(*T.layer(n))
          for n in ("li", "licon", "mcon", "met1", "via", "met2", "via2", "met3", "via3", "met4", "diff", "tap",
@@ -379,13 +433,25 @@ def _draw_gf180(ly, top, device, W, w_finger, l, bus_w, bus_metals, gate_pin, la
     metals = tuple(_GF_METAL[m] for m in bus_metals)
     if metals not in (("metal2",), ("metal2", "metal3")):
         raise ValueError("bus_metals: metal2 or metal2,metal3 on gf180mcuD")
-    nf = max(1, int(round(W / w_finger)))
-    wf = W / nf
+    _, nf, wf = plan(W, w_finger)
+    why = check_w_finger(device, wf, "gf180mcuD")
+    if why:
+        raise ValueError(why)
+    most = gf180_max_nf(wf, l, T)
+    if most is not None and nf > most:
+        raise ValueError(_gf180_too_many(nf, wf, l, most))
     dev = ly.create_cell(device, "gf180mcu_magic",
                          {"w": wf, "l": l, "nf": nf, "guard": False, "glc": False, "grc": False, "gtc": False,
                           "gbc": False, "topc": True, "botc": False})
     if dev is None:
         raise RuntimeError("gf180mcu_magic is not registered")
+    # what Magic drew: one gate (poly2 over comp) per finger, each wf tall; never report a device that isn't drawn
+    drawn, heights = _gates(ly, dev, T)
+    if drawn != nf or heights != {round(wf, 2)}:
+        ly.delete_cell(dev.cell_index())
+        raise ValueError("Magic drew %d fingers of %s um, not %d of %.3f um%s" % (
+            drawn, "/".join("%g" % h for h in sorted(heights)) or "-", nf, wf,
+            ": " + _gf180_too_many(nf, wf, l, drawn) if 0 < drawn < nf else ""))
     inst = top.insert(db.CellInstArray(dev.cell_index(), db.Trans()))
     L = {n: ly.layer(*T.layer(n)) for n in ("comp", "poly2", "contact", "metal1", "via1", "metal2", "via2", "metal3",
                                              "nplus", "pplus", "nwell", "dualgate")}
@@ -556,6 +622,19 @@ def _draw_gf180(ly, top, device, W, w_finger, l, bus_w, bus_metals, gate_pin, la
     bb = top.dbbox()
     return FingerFET(device, W, l, nf, wf, ly, top, regions, strips, pins, bb.width() * bb.height(), bb, 1, tap_um,
                      gate_pad, pdk="gf180mcuD")
+
+
+def _gates(ly, cell, table):
+    """(the number of gates of ``cell``, {their heights in um, to 0.01}): poly over diffusion, merged."""
+    d, p = table.gate
+    gates = (db.Region(cell.begin_shapes_rec(ly.layer(*table.layer(p))))
+             & db.Region(cell.begin_shapes_rec(ly.layer(*table.layer(d))))).merged()
+    return gates.count(), {round(g.bbox().height() * ly.dbu, 2) for g in gates.each()}
+
+
+def _gf180_too_many(nf, wf, l, most):
+    return ("Magic's gf180 cell draws at most %d fingers of %.3f um at L %.3f um (it keeps the cell within the tap "
+            "distance), %d asked: W at most %.1f um, or shorter fingers" % (most, wf, l, nf, most * wf))
 
 
 def ron_metal(f, pixel=0.1):

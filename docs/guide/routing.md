@@ -75,7 +75,9 @@ What changes with the width:
   threshold (3.5 µm on sky130A, 10.5 µm on gf180mcuD) keeps the wide spacing from everything.
 * A layer change is a via array: the most cuts that fit inside the narrower of the two wires with the cut's
   enclosure (VIA_STACK's fit), at the cut spacing; from 4 × 4 cuts on gf180mcuD at the array spacing (`V1.2b`,
-  0.36 µm), or fewer cuts at the normal spacing when those are more.
+  0.36 µm), or fewer cuts at the normal spacing when those are more. When two layer changes of one route
+  come close (a wide wire going down and up again at neighbouring corners), the second array leaves out the cuts
+  that would come closer than the cut spacing to the first, and the route's cut spacing is checked with the rest.
 * Width checks still use the layer's minimum.
 * The width is kept on the branch's shapes (GDS property 127, `core.props.ROUTE_WIDTH`), so **Move with
   routing** joins a net again at the widest width its branches were routed at.
@@ -218,7 +220,8 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
 
 * Speed (RTE-13, partly done): searches are bounded (`maze.MAX_CELLS` grid cells, `maze.MAX_EXPAND` steps shared
   across a connection's windows and retries), Ctrl-hover previews are capped and a failed one isn't retried on
-  every move, and a plain hover over a spot no wire can reach fails at once. A profile of what else grows with
+  every move (the status bar says why while the cursor stays on the line; a preview stopped by the cap says that
+  Ctrl+click searches further), and a plain hover over a spot no wire can reach fails at once. A profile of what else grows with
   the design (S-17) comes next.
 * One width for every net a route or Route all touches. Next: width per net class from the constraint file
   (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
@@ -263,14 +266,16 @@ because a later branch landed on the one clicked. A **junction** is a tee, a via
 ways, or where the wire lands on metal the router didn't draw (a device or block pin, a hand-drawn wire) or on a
 port label. The removal runs on both sides of the click, through layer changes along the way; a via left joining
 routing on one layer only goes too, its pad on that layer stays. What stays keeps its branch tags and width, and
-pieces left under the minimum area are grown. One undo step. Clicking right where the wire lands on a pin is
+pieces it leaves under the minimum area are grown; metal elsewhere in the cell, and any metal drawn inside an
+instance (a device pad), is left as it is. One undo step. Clicking right where the wire lands on a pin is
 refused (click the wire away from it). Shift+click and Ctrl+click keep their meaning (whole net, stubs).
 
 `route.unroute.connection` works on the geometry, not the tags: the clicked wire's routing is cut into pieces
 wherever other metal touches it, the cuts of a via together with their pads are one node, and pieces are pruned
 from the click outwards until a junction. Checked (`tests/route/test_unroute_connection.py`): a plain connection, a
 branch off a trunk, one side of a tee whatever the drawing order, a layer change along the way, a via onto a
-trunk, the tags kept; on the routed 5T OTA, each unrouted connection opens only its net, shorts nothing, and Route
+trunk, the tags kept, growth limited to what the removal left (an under-area device pad elsewhere is not touched);
+on the routed 5T OTA, each unrouted connection opens only its net, shorts nothing, and Route
 all closes it again.
 
 ### Unroute a whole net, and the rip-up after an ECO
@@ -308,11 +313,19 @@ Drag a linked device, or click it once and move the cursor to preview its new pl
 The status bar names what was picked.
 
 Moves (and Unroute branch, Remove stubs) work on wiring the router owns. Wiring drawn by a design script or by
-hand has no owner, so the first pick in Move with routing **makes it editable** (one undo step of its own):
+hand has no owner, so the first pick in Move with routing **makes it editable** (in the move's undo step; Esc
+after the pick leaves it as it was):
 in each connected piece of wiring, the shapes on its highest metal become one branch (the trunk) and each piece
 hanging off it a later branch, as the router would have drawn them (`route.branches.adopt`). **klayout-tools >
 More tools > Route > Make wiring editable** does the same on demand. The reference designs are stored with
 their wiring adopted (`tools/route/adopt_designs.py`, rerun after regenerating a design).
+
+In a block placed in another cell, a move edits the block only. When wiring or a port label drawn in a cell that
+places the block lands on the device, or on block routing the move would replace, the move is refused and the
+message names that cell and the nets: unroute or move that wiring there first (`route.hier`). Remove stubs keeps
+block routing that such wiring lands on. Both look only at the shapes that wiring touches: block routing that
+joins such a shape to the device is not protected, so after Remove stubs or a move inside a block, check the
+cell that places it. Wiring above is looked for at the block's first 64 placements only.
 
 A move also keeps every contact and via in the window on both of its metals; a body contact that would be left
 half off the li of a moved sky130A device makes the move refuse (rather than break `ct.4`). Click to drop.

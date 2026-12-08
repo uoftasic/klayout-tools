@@ -46,6 +46,7 @@ TARGETS = [
     ("ota_miller", "sky130A", "ota_miller", "ota_miller", "ota_miller.spice", (), {}),
     ("bandgap", "sky130A", "bandgap", "bandgap", "bandgap.spice", (), {}),
     ("cdac6", "sky130A", "cdac6", "cdac6", "cdac6.spice", (), {}),
+    ("twophase", "sky130A", "twophase", "twophase", "twophase.spice", (), {}),
     ("rtl_box", "sky130A", "mixed_top", "mixed_top", "mixed_top_lvs.spice", ("thermometer",), {}),
     ("buck", "sky130A", "buck_ctrl", "buck_ctrl", "buck_ctrl_lvs.spice", ("pwm_dt",), {}),
 ]

@@ -12,6 +12,7 @@ import tempfile
 import unittest
 
 from tests.power._util import HAVE_MAGIC
+from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
@@ -65,7 +66,7 @@ class TestRoomMoveGui(unittest.TestCase):
         try:
             gds = self.fixture(work)
             out = os.path.join(work, "notes.json")
-            env = dict(os.environ, ROOM_OUT=out, ROOM_GDS=gds, PDK="sky130A")
+            env = klayout_env(work, ROOM_OUT=out, ROOM_GDS=gds, PDK="sky130A")
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "room_move_gui.py")],
                                env=env, capture_output=True, text=True, timeout=300)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])

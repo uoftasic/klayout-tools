@@ -15,7 +15,7 @@ LAYERS = {
     "pplus": (31, 0), "dualgate": (55, 0), "contact": (33, 0),
     "metal1": (34, 0), "via1": (35, 0), "metal2": (36, 0), "via2": (38, 0), "metal3": (42, 0),
     "via3": (40, 0), "metal4": (46, 0), "via4": (41, 0), "metal5": (81, 0),
-    "res_mk": (110, 5), "fusetop": (75, 0),
+    "res_mk": (110, 5), "fusetop": (75, 0), "sab": (49, 0), "resistor": (62, 0),
 }
 PIN = {"metal1": (34, 10), "metal2": (36, 10), "metal3": (42, 10), "metal4": (46, 10), "metal5": (81, 10)}
 LABEL = dict(PIN)
@@ -39,6 +39,7 @@ RULES = {
     "fet_w_min": R(0.22, "DF.2a", "drm", note="minimum channel width (a finger's W), 3.3 V"),
     "fet_w_min_hv": R(0.30, "DF.2a", "drm", note="minimum channel width (a finger's W), 5 V/6 V column"),
     "lu_max": R(20.0, "DF.13/DF.14", "drm", note="LV active to well or substrate tap"),
+    "lu_max_mv": R(15.0, "DF.13_MV/DF.14_MV", "drm", note="MV (5 V/6 V) active to well or substrate tap"),
     "ndiff_nwell_s": R(0.43, "DF.16", "drm", note="LV n-active to unrelated n-well"),
     "nwell_comp_enc": R(0.12, "DF.4c", "drm", note="n-well around an n-tap"),
     "poly2_w": R(0.18, "PL.1", "drm", kind="width", on="poly2"),
@@ -51,6 +52,15 @@ RULES = {
     "nplus_s": R(0.40, "NP.2", "drm", kind="space", on="nplus"),
     "pplus_s": R(0.40, "PP.2", "drm", kind="space", on="pplus"),
     "dualgate_s": R(0.44, "DV.2", "drm", kind="space", on="dualgate"),
+    "sab_s": R(0.42, "SB.2", "drm", kind="space", on="sab", note="salicide block over a poly resistor body"),
+    # high-value poly resistors (ppolyf_u_1k: Poly2 under SAB and the RESISTOR marker, 62/0)
+    "resistor_s": R(0.40, "HRES.1", "drm", note="RESISTOR markers of high-value resistors; closer ones are merged, "
+                    "as the rule says; needs a resistor under it, no probe"),
+    "hres_comp_s": R(0.30, "HRES.6", "drm", note="RESISTOR marker to COMP; needs a resistor around it, no probe"),
+    "hres_diff_s": R(0.70, "HRES.4/HRES.5", "mg",
+                     note="Magic grows the whole resistor poly, contact heads included, by 0.7 um and flags any "
+                          "diffusion in it (\"High value resistor spacing to diffusion\"); stricter than the "
+                          "KLayout deck's HRES.6"),
     "nwell_w": R(0.86, "NW.1a", "drm", kind="width", on="nwell"),
     "nwell_s": R(0.60, "NW.2a", "drm", note="same potential (the placer merges n-wells closer than this); "
                  "two separate n-wells are different potential to the deck (NW.2b 1.4), so no probe"),
@@ -111,6 +121,12 @@ RULES = {
     # PWR_FINGER (roadmap PWR-7)
     "finger_ring_clear": R(0.5, "", "use", note="PWR_FINGER: the device's outline to its guard ring's tap"),
     "finger_gate_via_x": R(0.5, "", "use", note="PWR_FINGER: the gate bar's via1, left of the first gate pad"),
+    # Magic's MOS check (gf180mcu.tcl, the nf/m loop before drawing): a cell whose x extent (l + 1.0) nf + 1.1 and
+    # y extent (w + 3.0) m are both over 40 um (twice DF.13/DF.14's tap distance) has its nf, then m, cut
+    "magic_fet_extent": R(40.0, "", "tcl", note="the most a MOS cell may span both ways before Magic cuts nf or m"),
+    "magic_fet_x_add": R(1.0, "", "tcl", note="... the x extent per finger is l plus this"),
+    "magic_fet_x_end": R(1.1, "", "tcl", note="... plus this once"),
+    "magic_fet_y_add": R(3.0, "", "tcl", note="... the y extent per m is w plus this"),
     "finger_w_min": R(0.72, "", "use",
                       note="PWR_FINGER: the narrowest finger it draws clean; below it each strip's metal1 is under "
                            "metal1_area (M1.3). Swept 0.6-3.0 um in steps of 0.05 on all four devices in both decks"),
@@ -183,3 +199,9 @@ DENSITY = {
              # holds dummy COMP) excepts it, so the fill cell carries the marker into the merged layout
              "keepout_layer": (111, 5)},
 }
+
+# standard-cell libraries (SCH-4, pdk.stdcells): by the prefix of their cell names; the well-tap and end-cap cells
+# Place in row adds, and the latch-up rule of their 5 V devices
+STDCELLS = {"gf180mcu_fd_sc_%s__" % k: {"library": "gf180mcu_fd_sc_%s" % k, "tap": "gf180mcu_fd_sc_%s__filltie" % k,
+                                       "endcap": "gf180mcu_fd_sc_%s__endcap" % k, "lu_rule": "lu_max_mv"}
+            for k in ("mcu7t5v0", "mcu9t5v0")}

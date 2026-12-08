@@ -54,6 +54,13 @@ GHOST_MAX_CELLS = 4_000_000   # grid cap for interactive Ctrl-hover flight-line 
 GHOST_LIMIT = 60_000          # A* expansion cap for Ctrl-hover flight-line previews
 
 
+def _ghost_failure(reason):
+    """The status line for a Ctrl-hover preview that found no route: a capped search is not a refusal."""
+    if reason == "search limit reached":
+        return "Route: no preview within the hover search limit; Ctrl+click searches further"
+    return "Route: %s" % reason
+
+
 _schematic_ui = None        # the schematic-driven layout UI (schematic.ui.SdlUI), given by install()
 
 
@@ -864,6 +871,7 @@ class RoutePlugin(pya.Plugin):
         if not commit and previous and previous[0] == key and previous[1] is res:
             return
         if not commit and self.ghost_failed and self.ghost_failed[0] == key and self.ghost_failed[1] is res:
+            s.mw.message(_ghost_failure(self.ghost_failed[2]), 3000)     # still on it: keep saying why
             return
         ly, cell, sidecar, table = ctx
         self._clear_ghost()
@@ -875,7 +883,7 @@ class RoutePlugin(pya.Plugin):
         except maze.NoRoute as e:
             if not commit:
                 self.ghost_failed = (key, res, str(e))
-            s.mw.message("Route: %s" % e, 3000)
+            s.mw.message(_ghost_failure(str(e)) if not commit else "Route: %s" % e, 3000)
             return
         if commit and not route.violations:
             if previous is None or (previous[0] == key and _same_geometry(previous[2], route)):

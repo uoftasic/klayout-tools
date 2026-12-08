@@ -1,0 +1,15 @@
+** sch_path: /foss/designs/klayout-tools/designs/twophase/sky130A/twophase.sch
+.subckt twophase CLK PH1 PH2 VDD VSS
+*.PININFO CLK:I PH1:O PH2:O VDD:B VSS:B
+x1 CLK VSS VSS VDD VDD CLKB sky130_fd_sc_hd__inv_1
+x2 CLK D2 VSS VSS VDD VDD A1 sky130_fd_sc_hd__nor2_1
+x3 A1 VSS VSS VDD VDD A2 sky130_fd_sc_hd__inv_2
+x4 A1 VSS VSS VDD VDD D1 sky130_fd_sc_hd__dlygate4sd3_1
+x5 CLKB D1 VSS VSS VDD VDD B1 sky130_fd_sc_hd__nor2_1
+x6 B1 VSS VSS VDD VDD B2 sky130_fd_sc_hd__inv_2
+x7 B1 VSS VSS VDD VDD D2 sky130_fd_sc_hd__dlygate4sd3_1
+XM1 PH1 A2 VDD VDD sky130_fd_pr__pfet_01v8 L=0.15 W=8 nf=4
+XM2 PH1 A2 VSS VSS sky130_fd_pr__nfet_01v8 L=0.15 W=4 nf=2
+XM3 PH2 B2 VDD VDD sky130_fd_pr__pfet_01v8 L=0.15 W=8 nf=4
+XM4 PH2 B2 VSS VSS sky130_fd_pr__nfet_01v8 L=0.15 W=4 nf=2
+.ends

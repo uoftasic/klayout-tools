@@ -216,6 +216,28 @@ class TestRunMany(_Fake):
         with open(record.path_of(decks[0])) as f:
             self.assertEqual(json.load(f)["status"], "ok")
 
+    def test_before_run_on_full_runs_only(self):
+        from klayout_tools.sim import runner
+        decks = [self.deck("p%d.spice" % i, deck_text()) for i in range(2)]
+        seen = []
+        runner.run_many(decks, before_run=lambda d: seen.append(os.path.basename(d)))
+        self.assertEqual(sorted(seen), ["p0.spice", "p1.spice"])        # not the smoke copy
+        seen.clear()
+        runner.run_many(decks, before_run=seen.append)
+        self.assertEqual(seen, [])                                      # both resumed
+
+    def test_before_run_error_fails_that_run_only(self):
+        """A raw file that can't be removed before a run fails that run; the other runs of the batch go on."""
+        from klayout_tools.sim import runner
+        decks = [self.deck("q%d.spice" % i, deck_text()) for i in range(2)]
+
+        def remove(d):
+            if d.endswith("q0.spice"):
+                raise PermissionError("q0.raw is read-only")
+        out = runner.run_many(decks, before_run=remove)
+        self.assertEqual([o.ok for o in out], [False, True])
+        self.assertIn("read-only", out[0].error)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ import tempfile
 import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO
+from tests.gui import klayout_env
 
 from klayout_tools.core import sidecar  # noqa: E402
 
@@ -34,8 +35,8 @@ class TestSdlGui(unittest.TestCase):
             shutil.copy(os.path.join(src, "ota5t.gds.kt.json"), sidecar.path(gds))
             shutil.copy(os.path.join(src, "ota5t.spice"), os.path.join(work, "ota5t.spice"))
             out = os.path.join(work, "out.json")
-            env = dict(os.environ, SDL_GUI_OUT=out, SDL_GUI_GDS=gds, PDK="sky130A",
-                       SDL_GUI_REPO=os.path.join(REPO, "tests"))
+            env = klayout_env(work, SDL_GUI_OUT=out, SDL_GUI_GDS=gds, PDK="sky130A",
+                              SDL_GUI_REPO=os.path.join(REPO, "tests"))
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "sdl_gui.py")],
                                env=env, capture_output=True, text=True, timeout=300)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])
@@ -54,7 +55,8 @@ class TestSdlGui(unittest.TestCase):
                                     "Split matched array"]],
                 ["Rooms", ["Select room", "Reconnect room after a move", "Show room outlines", "Copy room...", "Make block from room",
                            "Generate shared well and taps…", "Place again…",
-                           "Fit room to devices", "Abut selected transistors", "Chain selected transistors in a row"]],
+                           "Fit room to devices", "Abut selected transistors", "Chain selected transistors in a row",
+                           "Place standard cells in rows…"]],
                 ["RTL block", ["Resize RTL room...", "RTL block settings...", "Set up RTL power grid...", "Estimate RTL fit and preview PDN...",
                                "Compare RTL library fit...", "Preview generated RTL PDN...", "Suggest RTL size...",
                                "Find verified RTL size...", "Shrink hardened RTL room...",
@@ -83,7 +85,7 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(notes["actions"], sorted([
                 "schematic.import", "schematic.check", "schematic.locate_short", "schematic.locate_open", "schematic.live", "schematic.eco",
                 "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup", "schematic.names", "schematic.show", "rooms.outlines", "rooms.select", "rooms.reconnect", "rooms.copy", "rooms.make_block",
-                "rooms.well_group", "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain",
+                "rooms.well_group", "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.place_in_row",
                 "matching.make_array", "matching.from_constraints", "matching.split_array",
                 "rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",
                 "rtl.preview_pdn", "rtl.suggest", "rtl.search_size", "rtl.shrink",

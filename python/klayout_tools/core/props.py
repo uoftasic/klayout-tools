@@ -26,6 +26,10 @@ REGISTRY = (
         'JSON {"<library>/<cell>": [x, y]}: the top left corner (um) a device last had as each cell'),
     Key("MOS_SWAP", 10, "linked MOS instances", "schematic.abut",
         '"1": source and drain strips swapped, so the end strips of an even-finger device are its source (PLC-3)'),
+    Key("ABUT", 11, "linked MOS instances", "schematic.abut",
+        'JSON [[a, a\'s end terminal, b, b\'s end terminal], ...]: the abutments the device is in (PLC-3)'),
+    Key("STDCELL_FILL", 12, "tap and end-cap instances", "schematic.stdcells",
+        '"tap" or "endcap": a standard cell Place in row added (SCH-4), replaced when the row is placed again'),
     Key("ROUTE_BRANCH", 126, "shapes", "route.branches", '"klayout-tools:route:" + branch id'),
     Key("ROUTE_WIDTH", 127, "shapes", "route.branches", "the wire width a branch was routed at, um (RTE-11)"),
     Key("ROUTE_PATH", 128, "the first shape of a routed leg", "route.branches",
@@ -47,6 +51,8 @@ WELL_GROUP = BY_NAME["WELL_GROUP"].key
 WELL_MEMBER = BY_NAME["WELL_MEMBER"].key
 DEVICE_HOME = BY_NAME["DEVICE_HOME"].key
 MOS_SWAP = BY_NAME["MOS_SWAP"].key
+ABUT = BY_NAME["ABUT"].key
+STDCELL_FILL = BY_NAME["STDCELL_FILL"].key
 ROUTE_BRANCH = BY_NAME["ROUTE_BRANCH"].key
 ROUTE_WIDTH = BY_NAME["ROUTE_WIDTH"].key
 ROUTE_PATH = BY_NAME["ROUTE_PATH"].key

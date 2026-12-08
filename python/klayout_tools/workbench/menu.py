@@ -42,7 +42,7 @@ FOLDERS = [
                                 "schematic.names"]),
     ("matching", "Matched arrays", ["matching.make_array", "matching.from_constraints", "matching.split_array"]),
     ("rooms", "Rooms", ["rooms.select", "rooms.reconnect", "rooms.outlines", "rooms.copy", "rooms.make_block", "rooms.well_group",
-                          "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain"]),
+                          "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.place_in_row"]),
     ("rtl", "RTL block", ["rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",
                           "rtl.preview_pdn", "rtl.suggest",
                           "rtl.search_size", "rtl.shrink", "rtl.apply_size", "rtl.place_pins", "rtl.check_pins", "rtl.harden",

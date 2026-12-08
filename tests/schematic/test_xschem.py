@@ -101,7 +101,8 @@ class TestSessionFromSch(unittest.TestCase):
             self.assertEqual(rep["unmapped"], [])
             self.assertTrue(os.path.isfile(os.path.join(sidecar.work_dir(gds), "ota5t.spice")))     # the netlist's place
             sc = importer.read_sidecar(sidecar.path(gds))
-            self.assertEqual(sc["source"]["path"], "ota5t.sch")
+            self.assertEqual(sc["source"]["path"], os.path.abspath(sch))
+            self.assertEqual(sidecar.read(sidecar.path(gds))["source"]["path"], "ota5t.sch")    # relative on disk
             self.assertIn("netlist_sha256", sc["source"])
             self.assertEqual(s.schematic(ly, gds), sch)
             self.assertFalse(s.stale(ly, gds))
@@ -141,6 +142,10 @@ class TestDamaged(unittest.TestCase):
             with open(sch, "w") as f:
                 f.write(text.replace("{name=xinput}", "{name=v " + sym + "xinput}"))
             self.assertEqual(xschem.damaged(sch), [("miller_input.sym", 0.0, 0.0, "xinput")])
+            # Place again reads the symbol positions: refused there too, not "left in place"
+            with self.assertRaisesRegex(xschem.XschemError, "name=xinput"):
+                xschem.schematic_positions(sch)
+            self.assertIn("xinput", xschem.schematic_positions(os.path.join(src, "ota_miller.sch")))
             if HAVE_XSCHEM and _rc("sky130A"):
                 with self.assertRaises(xschem.XschemError) as cm:
                     xschem.netlist(sch, "sky130A", work)

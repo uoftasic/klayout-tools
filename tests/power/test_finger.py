@@ -117,6 +117,58 @@ class TestFinger(unittest.TestCase):
         self.assertEqual((f.rows, f.tiles, f.nf), (3, 2, 24))
         self._verify(f, "rows_grid", 120)
 
+    def test_grid_at_its_minimum_is_connected(self):
+        """PWR-14: grid stripes narrower than a via3 with its enclosure were drawn without via2 or via3 (floating
+        met3) and 0.3 um failed a float comparison. The minimum is now the via fit (0.385 um on sky130A), refused
+        below it by the generator and the PCell's check, and at it every met3 stripe takes its via2 and via3 and
+        every met4 stripe its via3; clean in both decks, one device of W."""
+        import klayout.db as db
+        from klayout_tools import pdk as pdk_rules
+        from klayout_tools.power import finger
+        from klayout_tools.power.finger_pcell import check
+        gmin = finger.grid_w_min(pdk_rules.get("sky130A"))
+        self.assertAlmostEqual(gmin, 0.385)
+        v = dict(device="nfet_01v8", W=40.0, w_finger=5.0, L=0.0, bus_w=2.0, bus_metals="met2",
+                 body_to_source=False, tiles=1, rows=2)
+        for w in (0.3, 0.35, 0.38):
+            with self.subTest(w):
+                self.assertIn("grid", check(dict(v, grid_w=w)))
+                with self.assertRaises(ValueError):
+                    finger.build("nfet_01v8", W=40, w_finger=5.0, rows=2, grid_w=w)
+        self.assertIsNone(check(dict(v, grid_w=gmin)))
+        self.assertIsNone(check(dict(v, grid_w=finger.GRID_W_MAX)))
+        f = finger.build("nfet_01v8", W=40, w_finger=5.0, rows=2, grid_w=gmin)
+        ring = db.Region(f.regions["li"].bbox())
+        m3 = (f.regions["met3"] & ring).merged()
+        m4 = (f.regions["met4"] & ring).merged()
+        self.assertGreaterEqual(m3.count(), 2)
+        for p in m3.each():
+            stripe = db.Region(p)
+            self.assertFalse((f.regions["via2"] & stripe).is_empty(), "met3 stripe without via2 at %s" % p.bbox())
+            self.assertFalse((f.regions["via3"] & stripe).is_empty(), "met3 stripe without via3 at %s" % p.bbox())
+        for p in m4.each():
+            self.assertFalse((f.regions["via3"] & db.Region(p)).is_empty(), "met4 stripe without via3")
+        self._verify(f, "grid_min", 40)
+
+    def test_tiles_keep_the_minimum_finger(self):
+        """PWR-14: rounding the fingers up to a multiple of the tiles made them narrower than the device allows
+        (W 1.26 um in 0.42 um fingers over 2 tiles: 4 fingers of 0.315 um, which Magic widened to 0.42, so the
+        device drawn wasn't the one reported). Refused by the generator and the PCell's check, also when the tiles
+        are automatic; the same W in one tile is still drawn."""
+        from klayout_tools.power import finger
+        from klayout_tools.power.finger_pcell import check
+        v = dict(device="nfet_01v8", W=1.26, w_finger=0.42, L=0.0, bus_w=2.0, bus_metals="met2",
+                 body_to_source=False, tiles=2, rows=1, grid_w=0.0)
+        self.assertIn("at least 0.420", check(v))
+        with self.assertRaisesRegex(ValueError, "at least 0.420"):
+            finger.build("nfet_01v8", W=1.26, w_finger=0.42, tiles=2)
+        with self.assertRaisesRegex(ValueError, "at least 0.420"):
+            finger.build("nfet_01v8", W=0.42 * 401, w_finger=0.42, tiles=0)     # 2 automatic tiles of 201
+        self.assertIsNone(check(dict(v, tiles=1)))
+        f = finger.build("nfet_01v8", W=1.26, w_finger=0.42, tiles=1)
+        self.assertEqual(f.nf, 3)
+        self.assertAlmostEqual(f.w_finger, 0.42)
+
     def test_rows_cut_gate_resistance(self):
         """Fingers 100 um long fed from one end against the same fingers in five rows of 20 um, each with its own
         gate bar: the gate's R_eq falls about with the square of the rows (1096 to 54 ohm at W 1000)."""
@@ -171,6 +223,28 @@ class TestFinger(unittest.TestCase):
         self.assertTrue(texts(wide) and "grid" in texts(wide)[0], texts(wide))
         bad = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "nfet_g5v0d16v0", "W": 40.0})
         self.assertTrue(texts(bad) and "HW_FET" in texts(bad)[0], texts(bad))
+
+    def test_result_line(self):
+        """PWR-14: the form's result line (set in coerce_parameters_impl; KLayout drops parameters set while
+        drawing) names the rows and the grid, and once the cell is drawn also its area and tap distance."""
+        import klayout.db as db
+        from klayout_tools.power import pcell
+        lib = pcell.register()
+        decl = lib.layout().pcell_declaration("PWR_FINGER")
+        names = [p.name for p in decl.get_parameters()]
+        given = {"device": "nfet_01v8", "W": 400.0, "w_finger": 20.0, "rows": 4, "grid_w": 2.0}
+        values = [given.get(p.name, p.default) for p in decl.get_parameters()]
+        ly = db.Layout()
+        ly.dbu = 0.001
+
+        def info():
+            return decl.coerce_parameters(ly, values)[names.index("info")]
+        self.assertTrue(info().startswith("20 fingers of 20.000 um and 4 rows, met3/met4 grid of 2 um, W 400.00 um, "
+                                          "L 0.150 um"), info())
+        self.assertTrue(info().endswith("(count before automatic tiling)"), info())    # tiles 0: not drawn yet
+        ly.create_cell("PWR_FINGER", "sky130_tools", given)
+        self.assertIn("um2 (W/area", info())
+        self.assertIn("of a tap", info())
 
     def test_gate_rc(self):
         """PWR-2: the gate model meshes the finger's poly, contacts and gate bar from its pad. C_gate is W L C_ox
@@ -311,6 +385,35 @@ class TestFingerGf180(unittest.TestCase):
         from klayout_tools.power import finger
         with self.assertRaises(ValueError):
             finger.build("nfet_03v3", W=20, w_finger=5.0, l=0.28, pdk="gf180mcuD", tiles=3)
+
+    def test_refuses_fingers_magic_cuts(self):
+        """PWR-7: Magic's gf180 generator cuts nf when the fingers are tall (50 um fingers at L 0.28: 30 drawn of
+        60 asked), and PWR_FINGER reported nf 60, W 3000 for a device of half that. Refused by the generator and
+        the PCell's check with the most it draws; 30 fingers are drawn and counted; and the gate count after
+        Magic draws catches a cut the rule-table estimate misses."""
+        from unittest import mock
+        from klayout_tools.power import finger
+        from klayout_tools.power.finger_pcell import check
+        v = dict(device="nfet_03v3", W=3000.0, w_finger=50.0, L=0.28, bus_w=2.0, bus_metals="metal2",
+                 body_to_source=False, tiles=0, rows=1, grid_w=0.0)
+        self.assertIn("at most 30 fingers", check(v, "gf180mcuD"))
+        self.assertIsNone(check(dict(v, W=1500.0), "gf180mcuD"))
+        with self.assertRaisesRegex(ValueError, "at most 30 fingers"):
+            finger.build("nfet_03v3", W=3000, w_finger=50.0, l=0.28, pdk="gf180mcuD")
+        with mock.patch.object(finger, "gf180_max_nf", return_value=None):
+            with self.assertRaisesRegex(ValueError, "Magic drew 30 fingers"):
+                finger.build("nfet_03v3", W=3000, w_finger=50.0, l=0.28, pdk="gf180mcuD")
+        from klayout_tools import pdk as pdk_rules
+        from klayout_tools.verify import signoff as verify
+        f = finger.build("nfet_03v3", W=1500, w_finger=50.0, l=0.28, pdk="gf180mcuD")
+        self.assertEqual(f.nf, 30)
+        self.assertEqual(finger._gates(f.layout, f.top, pdk_rules.get("gf180mcuD")), (30, {50.0}))
+        gds = os.path.join(self.work, "tall.gds")
+        f.layout.write(gds)
+        w = os.path.join(self.work, "tall")
+        os.makedirs(w, exist_ok=True)
+        self.assertEqual(verify.klayout_drc(gds, "FINGER", w, pdk="gf180mcuD"), {})
+        self.assertEqual(verify.magic_drc(gds, "FINGER", w, pdk="gf180mcuD"), {})
 
     @unittest.skipUnless(shutil.which("ngspice"), "needs ngspice")
     def test_point(self):

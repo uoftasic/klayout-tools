@@ -55,7 +55,9 @@ transistor of W for LVS.
 `tiles = 0` takes the fewest tiles that keep every diffusion within `lu_max`: none when the top and bottom
 runners are near enough (short fingers), otherwise as many as the finger pitch and the ring's margin need. A
 tile holds at most 400 fingers (Magic's cell), so automatic tiling also splits anything larger. The finger count
-becomes a multiple of the tile count; W stays exact. Each tile costs one runner's width (about 1.2 um).
+becomes a multiple of the tile count; W stays exact, so the fingers get narrower. Values whose fingers end up under
+the device's minimum width (0.42 um; W 1.26 um in 0.42 um fingers over 2 tiles would give 0.315 um) are refused.
+Each tile costs one runner's width (about 1.2 um).
 
 From Python:
 
@@ -91,8 +93,9 @@ fingers per row`.
 - **The buses** are drawn on met2, met3 and met4 with via arrays (`bus_metals` is then ignored), and the pins are
   labelled on met4.
 
-`grid_w` is 0.3 to 3 um (under the 3.5 um wide-metal width). The stripes keep met3's and met4's wide spacing,
-0.4 um. A device too narrow for two met4 stripes is refused.
+`grid_w` is 0.385 to 3 um: at least a via3 with its enclosure (0.2 + 2 x 0.09 um, plus one grid step for centring;
+`finger.grid_w_min`), and under the 3.5 um wide-metal width. The stripes keep met3's and met4's wide spacing,
+0.4 um. A device too narrow for two stripes of that minimum a side is refused.
 
 nfet_01v8, L 0.15, W 1000 um, fingers 100 um long:
 
@@ -133,6 +136,10 @@ f = finger.build("nfet_01v8", W=4000, w_finger=20.0, l=0.15, rows=5, grid_w=2.0)
   within M2.2a of the gate's metal2 jumper, the gate via moves further left.
 - Fingers are 0.72 um or wider (`finger_w_min` in the rule table): narrower strips are under the metal1 minimum
   area (M1.3). 0.72 um and every 0.05 um step from 0.75 to 3 um are clean in both DRC decks for all four devices.
+- Magic's gf180 generator keeps its cell within the tap distance: when the fingers are taller than 37 um it cuts
+  the finger count until the cell is at most 40 um wide ((L + 1) x nf + 1.1 um; the `magic_fet_*` rules). For
+  50 um fingers at L 0.28 um that is 30 fingers. Values past that limit are refused with the most it draws, and
+  the generator counts the gates Magic drew, so a device it didn't draw in full is never reported.
 
 ```python
 f = finger.build("pfet_03v3", W=20, w_finger=5.0, l=0.28, pdk="gf180mcuD", bus_metals=("metal2",))

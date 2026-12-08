@@ -35,7 +35,7 @@ from klayout_tools import pdk as pdk_rules
 from klayout_tools.core import actions, overlay_store, overlays
 from klayout_tools.core.busy import working
 
-from klayout_tools.verify import dirty
+from klayout_tools.core import dirty
 
 from . import check as chk, extensions, rooms, xschem
 from . import session as sess
@@ -47,7 +47,7 @@ ACTION_IDS = {
     "sdl_eco": "schematic.eco", "sdl_clear": "schematic.clear",
     "sdl_room_outlines": "rooms.outlines", "sdl_room_select": "rooms.select", "sdl_room_copy": "rooms.copy",
     "sdl_room_block": "rooms.make_block", "sdl_room_reconnect": "rooms.reconnect",
-    "sdl_abut": "rooms.abut", "sdl_chain": "rooms.chain",
+    "sdl_abut": "rooms.abut", "sdl_chain": "rooms.chain", "sdl_place_in_row": "rooms.place_in_row",
     "sdl_well_group": "rooms.well_group", "sdl_place_again": "rooms.place_again", "sdl_room_fit": "rooms.fit",
     "sdl_device_setup": "schematic.device_setup",
     "sdl_array_make": "matching.make_array", "sdl_array_constraints": "matching.from_constraints",
@@ -166,6 +166,7 @@ class SdlUI:
                  ("sdl_room_fit", "Fit room to devices", None, lambda: self.fit_rooms()),
                  ("sdl_abut", "Abut selected transistors", None, lambda: self.abut()),
                  ("sdl_chain", "Chain selected transistors in a row", None, lambda: self.chain()),
+                 ("sdl_place_in_row", "Place standard cells in rows…", None, lambda: self.place_in_row()),
                  ("sdl_device_setup", "Device setup…", None, lambda: self.device_setup()),
                  ("sdl_array_make", "Make matched array from selection", None, lambda: self.make_array()),
                  ("sdl_array_constraints", "Make matched arrays from constraints", None,
@@ -309,8 +310,16 @@ class SdlUI:
         except OSError as e:
             text = "xschem-tools link: port %s is taken (%s); Show in layout and Push to layout from xschem " \
                    "will not reach this KLayout" % (port or listener.port(), e.strerror or e)
-            print("klayout-tools: " + text)
+            # flushed: KLayout's stdout is often a pipe or a file, and a buffered line is lost when KLayout is
+            # ended; the status line after startup, which would otherwise write over it
+            print("klayout-tools: " + text, flush=True)
             self.mw.message(text, 10000)
+            again = pya.QTimer(self.mw)
+            again.singleShot = True
+            again.interval = 2000
+            again.timeout = lambda: self.mw.message(text, 10000)
+            again.start()
+            self._port_taken = again
             return None
         self.listener.on_drop = self._unwatch
         self._watch(self.listener.fileno())
@@ -1034,6 +1043,45 @@ class SdlUI:
         else:
             text = "%s on %s%s" % (names[1], rep["net"], ", swapped " + ", ".join(rep["swapped"]) if rep["swapped"] else "")
         self.mw.message("SDL: %s: %s" % (title.lower(), text), 10000)
+        return rep
+
+    # -- standard cells in rows (schematic.stdcells, SCH-4) -------------------------------------------------------
+    def place_in_row(self, names=None, rows=None):
+        """The selected standard cells (or ``names``; with none selected, every linked standard cell of the cell)
+        lined up in ``rows`` rows (asked when None) on their library's site grid, with taps and end caps: one undo
+        step, then the check."""
+        from . import importer, stdcells
+        v, cv, ln = self._array_link()
+        if v is None:
+            return None
+        title = "Place standard cells in rows"
+        specs = ln["sidecar"]["instances"]
+        names = names or self._selected_names(v, cv) or sorted(
+            n for n, spec in specs.items() if spec.get("kind") == stdcells.KIND)
+        names = [n for n in names if specs.get(n, {}).get("kind") == stdcells.KIND]
+        if not names:
+            self.mw.message("SDL: select linked standard cells (none in this cell)", 5000)
+            return None
+        if rows is None:
+            choices = ["About square"] + ["%d row%s" % (k, "s" if k > 1 else "") for k in range(1, min(len(names), 8) + 1)]
+            pick = pya.InputDialog.ask_item(title, "%d cells in:" % len(names), choices, 0)
+            if pick is None:
+                return None
+            rows = None if pick == choices[0] else int(pick.split()[0])
+        have = importer.instances_by_name(cv.cell)
+        rep = None
+        v.transaction(title)
+        try:
+            rep = stdcells.place_in_row(cv.layout(), cv.cell, [have[n] for n in names if n in have], ln["pdk"], rows)
+        except (ValueError, RuntimeError) as e:
+            self._error(title, e)
+        finally:
+            v.commit()
+        if rep is None:
+            return None
+        self.check(show_browser=False)
+        self.mw.message("SDL: %d cells in %d rows, %d taps, %d end caps" % (
+            len(names), rep["rows"], rep["taps"], rep["endcaps"]), 10000)
         return rep
 
     # -- matched arrays (matching.arrays) --------------------------------------------------------------------

@@ -27,6 +27,22 @@ class TestSweep(unittest.TestCase):
         r_long, _ = channel("nfet_01v8", 0.5)
         self.assertGreater(r_long, r)
 
+    def test_5v_gate_devices_at_5v(self):
+        """PWR-13: the 5 V gate devices (g5v0d10v5 and the g5v0d16v0 LDMOS) had Ron and Qg taken at 1.8 V; they
+        are now driven at 5 V (their gate's rating is 5.5 V), and their charge follows their thick oxide's C_ox
+        (the rule table's cox, about 3 fF/um2: the model's charge adds the overlaps, 10-35 % over C_ox L Vgs)."""
+        from klayout_tools.power.analysis.gate import cox_of
+        from klayout_tools.power.analysis.sweep import channel, gate_drive
+        self.assertEqual(gate_drive("nfet_01v8"), 1.8)
+        for dev in ("nfet_g5v0d10v5", "pfet_g5v0d10v5", "nfet_g5v0d16v0", "pfet_g5v0d16v0"):
+            self.assertEqual(gate_drive(dev), 5.0, dev)
+        L = 0.5
+        r5, q5 = channel("nfet_g5v0d10v5", L)
+        r18, _ = channel("nfet_g5v0d10v5", L, vgs=1.8)
+        self.assertLess(r5 * 2, r18)                        # 1.8 V barely turns the thick oxide on
+        cq = cox_of("nfet_g5v0d10v5") * L * 5.0
+        self.assertAlmostEqual(q5, cq, delta=0.4 * cq)
+
     def test_point(self):
         from klayout_tools.power.analysis.sweep import point
         from klayout_tools.power.waffle import WaffleParams

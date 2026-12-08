@@ -14,10 +14,12 @@ optional driver resistance.
   every channel pixel.
 * export_spice(): the same RC network as a SPICE deck for ngspice.
 
-C_ox is a parameter. The default, 8.4 fF/um2, is eps_ox / t_ox for a
-~4.1 nm gate oxide: an estimate for sky130's 1.8 V devices, not a PDK
-number. It doesn't change the *relative* spread between gate straps, only
-the absolute times.
+C_ox is a parameter. The default is the device's (``cox_of``): the rule
+table's ``cox`` where it has one (sky130A's 5 V gate devices, about
+2.9-3.0 fF/um2, eps_ox / toxe of their models), else 8.4 fF/um2, eps_ox /
+t_ox for a ~4.1 nm gate oxide: sky130's 1.8 V devices (their models' toxe
+gives 8.2-8.3). It doesn't change the *relative* spread between gate
+straps, only the absolute times.
 """
 
 import math
@@ -29,6 +31,16 @@ from .ron import SKY130A, Mesh, RonError
 POLY = [("poly", 48.2)]
 PCON = [("licon_poly", "poly", "li", 152.0, 0.17)]
 COX_FF_UM2 = 8.4
+
+
+def cox_of(device, pdk="sky130A"):
+    """The gate oxide capacitance of ``device`` (fF/um2): the rule table's ``cox``, else ``COX_FF_UM2``."""
+    from klayout_tools import pdk as pdk_rules
+    name = (device or "").lower()
+    T = pdk_rules.get(pdk)
+    if T.model_prefix and name.startswith(T.model_prefix):
+        name = name[len(T.model_prefix):]
+    return T.devices.get(name, {}).get("cox", COX_FF_UM2)
 
 
 def _gate_regions(w):
@@ -51,20 +63,24 @@ def _g_pin(w):
     raise RonError("the FET has no G pin on met1")
 
 
-def network(params, pixel=0.05, cox=COX_FF_UM2, r_drive=0.0):
+def network(params, pixel=0.05, cox=None, r_drive=0.0):
     """Gate RC network of an HW_FET: {"mesh", "C" (F per node), "pin" (nodes), "chan"
-    (nodes over the channel), "keep" (nodes connected to the pin), "w"}."""
+    (nodes over the channel), "keep" (nodes connected to the pin), "w"}. ``cox`` None: the device's."""
     from ..waffle import build
+    if cox is None:
+        cox = cox_of(params.device)
     w = build(params)
     regs, channel = _gate_regions(w)
     return _network(regs, channel, _g_pin(w), pixel, cox, r_drive, w)
 
 
-def finger_network(f, pixel=0.05, cox=COX_FF_UM2, r_drive=0.0):
+def finger_network(f, pixel=0.05, cox=None, r_drive=0.0):
     """Gate RC network of a drawn ``finger.FingerFET`` (``finger.build``), as ``network`` gives it for HW_FET:
     the poly fingers, their contacts, Magic's li and met1 gate bar, our met1 strap and the gate pad (the pin)."""
     if f.gate_pad is None:
         raise RonError("the finger FET has no gate pad")
+    if cox is None:
+        cox = cox_of(f.device, f.pdk)
     regs, channel = _gate_regions(f)
     pad = db.Region(f.gate_pad.to_itype(f.layout.dbu)) & f.regions["met1"]
     return _network(regs, channel, [("met1", pad)], pixel, cox, r_drive, f)
@@ -192,13 +208,13 @@ def export_spice(net, path, name="hw_gate"):
     return path
 
 
-def gate_delay(params, pixel=0.05, cox=COX_FF_UM2, r_drive=0.0, transient=False):
+def gate_delay(params, pixel=0.05, cox=None, r_drive=0.0, transient=False):
     """Summary of an HW_FET's gate turn-on: Elmore delays over the channel and,
     with ``transient``, t50/t90."""
     return _summary(network(params, pixel, cox, r_drive), pixel, transient)
 
 
-def finger_delay(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, pixel=0.05, cox=COX_FF_UM2, r_drive=0.0,
+def finger_delay(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, pixel=0.05, cox=None, r_drive=0.0,
                  transient=False, **kw):
     """``gate_delay`` for PWR_FINGER: the finger FET drawn by ``finger.build`` (other keywords go there)."""
     from ..finger import build

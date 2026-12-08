@@ -20,11 +20,11 @@ with notches) or a path. The tap ring sits outside the outline at
 |---|---|
 | Outline to enclose | box, polygon or path; or select a drawn shape and use Edit > Selection > Convert To PCell. KLayout's parameter form has no field for it: drag its handles with the Partial tool, or use the next two |
 | Inside width, Inside height | the outline's size as numbers; typing one resizes a box outline about its centre, dragging the outline updates them (a polygon or path outline only shows its bounding box here) |
-| Tap | `ptap` (psdm; around nfets, ties the substrate) or `ntap` (nsdm and an n-well ring at least 0.84 um wide) |
+| Tap | `ptap` (psdm; around nfets, ties the substrate) or `ntap` (nsdm and an n-well ring at least 0.84 um wide; a hole or notch in it narrower than the n-well spacing (sky130A 1.27 um, gf180mcuD 0.6 um) is filled) |
 | Ring width | 0 = 0.41 um, the narrowest that holds a licon with 0.12 um enclosure |
 | Clearance | from the outline to the ring's inside edge |
 | met1 | mcon and met1 over the ring (otherwise li only) |
-| Deep n-well | `ntap` only: a dnwell under the inside, with the n-well ring 0.4 um past its edge and 1.03 um inside (nwell.5a, nwell.6). The p-well inside is isolated |
+| Deep n-well | `ntap` only: a dnwell under the inside, with the n-well ring 0.4 um past its edge and 1.03 um inside (nwell.5a, nwell.6). The p-well inside is isolated. Round a small outline the ring moves out until the dnwell is 3 um wide (dnwell.1) and the p-well hole in the n-well 1.27 um (nwell.2a) |
 | Pin name | li/met1 pin and label (`B`) |
 
 The reference designs place their rings as GUARD_RING instances too (`guard_ring.place`), so a ring there is
@@ -60,7 +60,7 @@ A via stack from any metal to any higher one (li, met1 to met5).
 | Parameter | Meaning |
 |---|---|
 | Bottom metal, Top metal | the span, e.g. li to met5 |
-| Width, Height | the stack's size; 0 = the smallest that holds one cut of every layer and meets every metal's width and area (met5: 1.6 um, 4 um²) |
+| Width, Height | the stack's size, rounded up to an even number of grid steps so the sides of a stack centred on its origin stay on the grid; 0 = the smallest that holds one cut of every layer and meets every metal's width and area (met5: 1.6 um, 4 um²) |
 | DC current | 0 = no EM sizing; otherwise every cut layer gets at least ceil(I / I_cut) cuts, and a stack of size 0 grows until it has them |
 | EM limit per cut | I_cut in mA |
 | Label | text on the bottom and top metals |
@@ -101,9 +101,12 @@ in the tapeout density windows.
 | Net | its label, on every layer of the mesh (LVS sees the mesh as that net's wire) |
 
 - **Clipping.** Strips are clipped to the outline; what is left narrower than the metal's minimum width or
-  smaller than its minimum area is dropped.
+  smaller than its minimum area is dropped. Where the outline has a notch narrower than the metal's spacing,
+  the metal keeps half that spacing from each side of it.
 - **Vias.** At each crossing, the largest centred array of the PDK's fixed-size cuts with both metals'
-  enclosures; gf180mcuD's larger spacing for arrays of 4 × 4 and more.
+  enclosures; gf180mcuD's larger spacing for arrays of 4 × 4 and more. A pad on a metal in between is grown to
+  that metal's minimum area and merged with pads closer than its spacing; when that still breaks its width,
+  spacing or area, or comes too close to what is already on it, the mesh is refused: give coarser pitches.
 - **Floating pieces.** A piece no via joins to the rest is dropped and counted in the result.
 - **Density.** The result line gives each layer's density over the outline and says when it is above the
   PDK's maximum (sky130A 60 %, met5 76 %), which fill cannot lower.

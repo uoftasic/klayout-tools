@@ -14,6 +14,7 @@ import tempfile
 import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO
+from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
@@ -28,7 +29,7 @@ class TestTutorialGui(unittest.TestCase):
         try:
             shutil.copy(os.path.join(REPO, "designs", "ota5t", "sky130A", "ota5t.sch"), work)
             out = os.path.join(work, "notes.json")
-            env = dict(os.environ, TUT_OUT=out, TUT_WORK=work, PDK="sky130A")
+            env = klayout_env(work, TUT_OUT=out, TUT_WORK=work, PDK="sky130A")
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm",
                                 os.path.join(HERE, "tutorial_gui.py")],
                                env=env, capture_output=True, text=True, timeout=600)

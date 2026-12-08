@@ -7,7 +7,9 @@ stays contacted (stage B, a multi-gate row of our own, would drop it).
 
 * ``ends``: a device's two end strips, each with its box and its net;
 * ``abut``: device ``b`` moved (and mirrored left to right when that puts the shared net on the facing end) so its
-  end strip lands on ``a``'s, on whichever side moves it least; recorded in the link's ``abut`` list;
+  end strip lands on ``a``'s, on whichever side moves it least; recorded on both instances (``props.ABUT``), so
+  an undo of the move takes the record back with it (``records``; the link's ``abut`` list of older files is
+  read while no instance carries one);
 * ``chain``: several devices of one type in one row, in the order that shares the most diffusion (an Euler trail
   over the S/D nets), each abutted to the one before; a break where no order can share;
 * ``broken``: the recorded abutments whose strips no longer coincide (a device moved, or an update changed its
@@ -17,13 +19,15 @@ Both devices must be MOS of the same cell and the same width, without their own 
 and down (not rotated by 90 degrees). Moving them is one undo step in the GUI (``ui``).
 """
 
+import json
+
 import klayout.db as db
 from klayout_tools.core import props
 
 from .importer import instances_by_name
 from .terminals import _body, _region, mos_terminals
 
-KEY = "abut"                  # link key: [[a, a's end terminal, b, b's end terminal], ...]
+KEY = "abut"                  # older link key: [[a, a's end terminal, b, b's end terminal], ...]
 MIRROR = db.DCplxTrans(1.0, 180.0, True, 0, 0)      # x -> -x about the cell's origin
 
 
@@ -80,6 +84,38 @@ def ends(layout, top, sidecar, table, name):
 
 def _same_size(a, b, tol):
     return abs(a.width() - b.width()) < tol and abs(a.height() - b.height()) < tol
+
+
+def records(top, sidecar):
+    """[[a, a's end terminal, b, b's end terminal]] of the abutments in ``top``: those recorded on the instances
+    (``props.ABUT``, undone with the layout), else the link's ``abut`` list (files written before)."""
+    out = []
+    for inst in top.each_inst():
+        value = inst.property(props.ABUT)
+        if value is None:
+            continue
+        try:
+            found = json.loads(str(value))
+        except ValueError:
+            continue
+        for r in found:
+            if isinstance(r, list) and len(r) == 4 and r not in out:
+                out.append(r)
+    return out if out else [list(r) for r in sidecar.get(KEY, [])]
+
+
+def _write(top, found):
+    """Record the abutments ``found`` on their instances (each carries those it is in), in the open undo step."""
+    for name, inst in instances_by_name(top).items():
+        mine = [r for r in found if name in (r[0], r[2])]
+        value = json.dumps(mine) if mine else None
+        old = inst.property(props.ABUT)
+        if (str(old) if old is not None else None) == value:
+            continue
+        if value is None:
+            inst.delete_property(props.ABUT)
+        else:
+            inst.set_property(props.ABUT, value)
 
 
 def _swapped(inst):
@@ -179,7 +215,7 @@ def candidates(layout, top, sidecar, table, a, b):
     other = {"D": "S", "S": "D"}
     even_a = ea["left"][1] == ea["right"][1]
     even_b = strips_b[0][1] == strips_b[-1][1]
-    free_a = even_a and not any(a in (r[0], r[2]) for r in sidecar.get(KEY, []))
+    free_a = even_a and not any(a in (r[0], r[2]) for r in records(top, sidecar))
     out = []
     for swap_a in ((False, True) if free_a else (False,)):
         for swap_b in ((False, True) if even_b else (False,)):
@@ -241,14 +277,13 @@ def abut(layout, top, sidecar, table, a, b):
             if on:
                 _set_swap(inst, not _swapped(inst))
                 swapped.append(name)
-        records = []
-        for r in sidecar.get(KEY, []):
+        kept = []
+        for r in records(top, sidecar):
             if b in (r[0], r[2]):
                 remove_fill(layout, top, r[0], r[2])
             else:
-                records.append(r)
-        records.append([a, term_a, b, term_b])
-        sidecar[KEY] = records
+                kept.append(r)
+        _write(top, kept + [[a, term_a, b, term_b]])
         filled = fill_implants(layout, top, table, a, ia, b, ib)
         return {"side": side, "net": net, "flipped": flipped, "swapped": swapped, "moved_um": dist,
                 "filled": filled}
@@ -330,7 +365,7 @@ def broken(layout, top, sidecar, table):
     on top of each other (one moved, or an update changed its width)."""
     insts = instances_by_name(top)
     out = []
-    for a, ta, b, tb in sidecar.get(KEY, []):
+    for a, ta, b, tb in records(top, sidecar):
         if a not in insts or b not in insts:
             out.append((a, b, "a device is gone"))
             continue

@@ -73,7 +73,7 @@ def reply(line, handler):
         if text.startswith("﻿"):
             raise ValueError("a BOM")
         msg = json.loads(text.rstrip("\r"))
-    except ValueError:
+    except (ValueError, RecursionError):          # RecursionError: nested too deep for the parser
         return _error("bad_json", "the line is not one JSON object")
     if not isinstance(msg, dict):
         return _error("bad_json", "the line is not one JSON object")
@@ -113,7 +113,9 @@ def reply(line, handler):
 
 
 def encode(msg):
-    return (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")
+    """One line of JSON. ASCII only: text the sender sent (an id, an instance path) may hold a lone surrogate
+    (``"\\ud800"`` decodes to one), which has no UTF-8 encoding; a ``\\u`` escape carries it."""
+    return (json.dumps(msg) + "\n").encode("ascii")
 
 
 class _Conn:
@@ -200,7 +202,11 @@ class Server:
                 self._too_large(c)
                 return
             line, c.inbuf = c.inbuf[:nl], c.inbuf[nl + 1:]
-            c.outbuf += encode(reply(line, self.handler))
+            try:
+                out = encode(reply(line, self.handler))
+            except Exception as e:     # noqa: BLE001 - one bad line must not stop poll() for the others
+                out = encode(_error("failed", "%s: %s" % (type(e).__name__, e)))
+            c.outbuf += out
 
     def _too_large(self, c):
         c.outbuf += encode(_error("too_large", "a line is at most %d bytes" % MAX_LINE))

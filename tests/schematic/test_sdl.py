@@ -53,6 +53,29 @@ class TestNetlistAndMap(unittest.TestCase):
         self.assertAlmostEqual(netlist.to_um("0.5e-6", 1.0), 0.5)
         self.assertAlmostEqual(netlist.si("2.2k"), 2200.0)
         self.assertAlmostEqual(netlist.si("1meg"), 1e6)
+        self.assertAlmostEqual(netlist.si("1mil"), 25.4e-6)            # SPICE: a thousandth of an inch
+        self.assertAlmostEqual(netlist.si("2MIL"), 50.8e-6)
+        self.assertAlmostEqual(netlist.si("'1mil*2'"), 50.8e-6)
+        self.assertAlmostEqual(netlist.si("1ms"), 1e-3)                # m and other letters: still milli
+
+    def test_bad_expressions_are_value_errors(self):
+        for v in ("'1/0'", "'max()'", "'(1e300)**2'", "x1", "'a+1'"):
+            with self.subTest(v), self.assertRaises(ValueError):
+                netlist.si(v)
+
+    def test_param_after_a_tab(self):
+        c = netlist.read(".param\tWN=2\n.subckt t a b\nXM1 a b a a nfet W=WN L=1\n.ends\n")
+        self.assertEqual(c.devices[0].params["w"], "2")
+        c = netlist.read(".subckt t a b\n.param\tLN = 3\nXM1 a b a a nfet W=1 L=LN\n.ends\n")
+        self.assertEqual(c.devices[0].params["l"], "3")
+
+    def test_port_names_ignore_case(self):
+        # the block's ports are A Y VDD VSS, its devices write vss and vdd: the same nets in SPICE
+        c = netlist.read(".subckt top in out vdd vss\nx1 in out vdd vss inv\n.ends\n"
+                         ".subckt inv A Y VDD VSS\nXM1 Y A vss vss nfet W=1 L=1\nXM2 y a Vdd vdd pfet W=1 L=1\n"
+                         ".ends\n")
+        self.assertEqual({d.name: d.nodes for d in c.devices},
+                         {"x1/XM1": ["out", "in", "vss", "vss"], "x1/XM2": ["out", "in", "vdd", "vdd"]})
 
     def test_ota_both_pdks(self):
         # xschem writes W total and the PDK's own units; Magic's w is per finger, in um

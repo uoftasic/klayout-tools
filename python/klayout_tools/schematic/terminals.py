@@ -262,6 +262,7 @@ def block_terminals(layout, inst, name, table, spec):
 
 SPEC_FINDERS = {"rings": ring_terminals, "pinlabels": pinlabel_terminals,    # these read the instance's spec
                 "block": block_terminals,
+                "stdcell": block_terminals,   # a standard cell (SCH-4): its pin labels on metal
                 "array": block_terminals}     # a matched CC_ARRAY (matching.arrays): its trunk and ring pin labels
 
 

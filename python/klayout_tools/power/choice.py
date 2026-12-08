@@ -10,8 +10,8 @@ so ``override`` sizes it here and writes them as fixed values:
     choice.override("waffle", "nfet_01v8", W=1000.0)           # nx, ny for the closest W_total
 
 ``size_waffle`` picks the (nx, ny) whose drawn W_total is closest to the target: the gate count of an nx × ny
-waffle is 2·nx·ny − nx − ny, so a quick estimate ranks the candidates and the best few are built to get their
-exact W. The body of a waffle is always its source; ``override`` refuses a waffle for a device whose bulk is
+waffle is 2·nx·ny − nx − ny, so a quick estimate ranks the candidates and the best few are drawn up to their poly
+to get their exact W; the closest is then built in full (``full=False`` skips that, for a preview). The body of a waffle is always its source; ``override`` refuses a waffle for a device whose bulk is
 another net (``body_on_source``).
 """
 
@@ -37,16 +37,33 @@ def gates(nx, ny):
     return 2 * nx * ny - nx - ny
 
 
-def _w(params):
-    w = wf.build(params)
+def _w(params, steps=wf.STEPS):
+    w = wf.build(params, steps)
     return w.report["W_total_um"], w
 
 
-def size_waffle(W, device="nfet_01v8", tol=0.05, P=4.0, max_n=60, check=3, **kw):
+# the drawn W of a waffle is fixed once its diffusion and poly are drawn (waffle step "poly", milliseconds even
+# for a 2000 um FET); the full cell (contacts, gate strap, runners, buses: about 30 s at 14 x 22) is built only to
+# make sure the chosen size draws
+_FAST = ("poly",)
+_sizes = {}
+
+
+def size_waffle(W, device="nfet_01v8", tol=0.05, P=4.0, max_n=60, check=3, full=True, **kw):
     """{"nx", "ny", "W", "error", "bbox_um"} of the waffle closest to ``W`` (µm): nx ≤ ny, near square. Raises
-    ChoiceError when the closest is further than ``tol`` (relative) from the target."""
+    ChoiceError when the closest is further than ``tol`` (relative) from the target. ``full=False``: the sizes
+    are compared on the drawn diffusion and poly only (exact W, fast enough for a dialog's preview; ``bbox_um`` is
+    then that of the diffusion and poly) and the full cell is not built; with ``full`` the closest size whose full
+    cell draws is returned. Results are kept for the session."""
+    key = (W, device, tol, P, max_n, check, full, tuple(sorted(kw.items())))
+    if key not in _sizes:
+        _sizes[key] = _size_waffle(W, device, tol, P, max_n, check, full, **kw)
+    return dict(_sizes[key])
+
+
+def _size_waffle(W, device, tol, P, max_n, check, full, **kw):
     probe_n = 4
-    w_probe, _ = _w(wf.WaffleParams(device=device, nx=probe_n, ny=probe_n, P=P, **kw))
+    w_probe, _ = _w(wf.WaffleParams(device=device, nx=probe_n, ny=probe_n, P=P, **kw), _FAST)
     per_gate = w_probe / gates(probe_n, probe_n)
     cands = []
     for nx in range(1, max_n + 1):
@@ -54,15 +71,24 @@ def size_waffle(W, device="nfet_01v8", tol=0.05, P=4.0, max_n=60, check=3, **kw)
             est = per_gate * gates(nx, ny)
             cands.append((abs(est - W) / W, nx, ny))
     cands.sort()
-    best = None
+    sized = []
     for _, nx, ny in cands[:check]:
         try:
-            got, w = _w(wf.WaffleParams(device=device, nx=nx, ny=ny, P=P, **kw))
+            got, w = _w(wf.WaffleParams(device=device, nx=nx, ny=ny, P=P, **kw), _FAST)
         except wf.WaffleError:
             continue
-        err = (got - W) / W
-        if best is None or abs(err) < abs(best["error"]):
-            best = {"nx": nx, "ny": ny, "W": got, "error": err, "bbox_um": w.report["bbox_um"]}
+        sized.append(((got - W) / W, nx, ny, got, w.report["bbox_um"]))
+    sized.sort(key=lambda c: abs(c[0]))
+    best = None
+    for err, nx, ny, got, bbox in sized:
+        if full:
+            try:
+                _, w = _w(wf.WaffleParams(device=device, nx=nx, ny=ny, P=P, **kw))
+            except wf.WaffleError:
+                continue
+            bbox = w.report["bbox_um"]
+        best = {"nx": nx, "ny": ny, "W": got, "error": err, "bbox_um": bbox}
+        break
     if best is None:
         raise ChoiceError("no waffle of %s draws near W %.4g um" % (device, W))
     if abs(best["error"]) > tol:
@@ -151,7 +177,7 @@ def preview(row, kind):
         return {"kind": kind, "W": row["W"]}
     if not row["body_on_source"]:
         raise ChoiceError("a waffle ties its body to its source; %s's bulk is another net" % row["name"])
-    size = size_waffle(row["W"], row["model"])
+    size = size_waffle(row["W"], row["model"], full=False)       # a dialog's preview: no full build
     return dict(size, kind=kind)
 
 

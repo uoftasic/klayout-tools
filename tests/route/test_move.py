@@ -103,3 +103,60 @@ class TestMove(unittest.TestCase):
         plan.insert(layout, top, T, instance)
         self.assertEqual(instance.cplx_trans.disp.y, 900)
         self.assertTrue(check.check(layout, top, sidecar, T).clean)
+
+
+@needs_klayout
+class TestMoveInsideABlock(unittest.TestCase):
+    """A device inside a block whose metal carries wiring or port labels drawn in the cell placing the block
+    (the Miller OTA's ota_miller over miller_output and miller_input): Move with routing edits only the block,
+    so such a move is refused rather than leaving the parent open; a device nothing above lands on still moves.
+    Remove stubs keeps block routing that the parent's wiring lands on."""
+
+    def setUp(self):
+        import os
+        import klayout.db as db
+        from klayout_tools.core import sidecar
+        from tests.power._util import REPO
+        self.db = db
+        gds = os.path.join(REPO, "designs", "ota_miller", "sky130A", "ota_miller.gds")
+        self.layout = db.Layout()
+        self.layout.read(gds)
+        self.sidecars = sidecar.read(sidecar.path(gds))["cells"]
+
+    def test_wiring_above_refuses_the_move(self):
+        from klayout_tools.route.move import AboveError, plan_move
+        from klayout_tools.schematic import importer
+        cell = self.layout.cell("miller_output")
+        before = importer.instances_by_name(cell)["XM6"].cplx_trans
+        with self.assertRaisesRegex(AboveError, r"in ota_miller land on XM6 \(VDD, VOUT, VX\)"):
+            plan_move(self.layout, cell, self.sidecars["miller_output"], T, "XM6", self.db.Vector(2000, 0))
+        with self.assertRaisesRegex(AboveError, r"VINN"):        # the top-level port label on XM1's gate
+            plan_move(self.layout, self.layout.cell("miller_input"), self.sidecars["miller_input"], T, "XM1",
+                      self.db.Vector(2000, 0))
+        self.assertEqual(importer.instances_by_name(cell)["XM6"].cplx_trans, before)
+
+    def test_a_device_nothing_lands_on_moves_and_the_parent_stays_clean(self):
+        from klayout_tools.route.move import plan_move
+        from klayout_tools.schematic import check, importer
+        cell = self.layout.cell("miller_input")
+        plan = plan_move(self.layout, cell, self.sidecars["miller_input"], T, "XM3", self.db.Vector(2000, 0))
+        plan.insert(self.layout, cell, T, importer.instances_by_name(cell)["XM3"])
+        self.assertTrue(check.check(self.layout, cell, self.sidecars["miller_input"], T).clean)
+        self.assertTrue(check.check(self.layout, self.layout.cell("ota_miller"), self.sidecars["ota_miller"],
+                                    T).clean)
+
+    def test_stubs_keep_routing_the_parent_lands_on(self):
+        from klayout_tools.route import hier, stubs
+        from klayout_tools.route.branches import Branch
+        db, ly = self.db, self.layout
+        cell, top = ly.cell("miller_output"), ly.cell("ota_miller")
+        # a router-owned met2 piece in the block that connects nothing there: a dead end
+        box = db.Box(-6000, 20000, -5000, 20400)
+        Branch(ly, cell, T).insert({"met2": db.Region(box)})
+        li = ly.find_layer(*T.layer("met2"))
+        self.assertEqual(len(stubs.dead_ends(ly, cell, self.sidecars["miller_output"], T)), 1)
+        # a met2 wire in ota_miller landing on it (the block sits at x 37 um there)
+        trans = next(p.child_inst().cplx_trans for p in cell.each_parent_inst())
+        top.shapes(li).insert(box.transformed(trans).enlarged(0, 100).moved(db.Vector(500, 0)))
+        self.assertTrue(hier.above(ly, cell, T))
+        self.assertEqual(stubs.dead_ends(ly, cell, self.sidecars["miller_output"], T), [])

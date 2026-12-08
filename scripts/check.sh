@@ -31,15 +31,16 @@ SUITES="docs core pdk schematic rtl route designs gui power matching gen lvs pex
 # xschem or LibreLane, or drive the GUI: full or the named suite covers them. Re-time when a module grows.
 FAST="
 tests.docs.test_docs tests.docs.test_contract_xschem
-tests.core.test_core tests.core.test_overlay_store tests.core.test_imports
+tests.core.test_core tests.core.test_overlay_store tests.gui.test_klayout_env tests.core.test_imports tests.core.test_install_script
 tests.pdk.test_tables tests.pdk.test_lyp
 tests.schematic.test_sdl tests.schematic.test_session tests.schematic.test_props tests.schematic.test_eco tests.schematic.test_overrides
-tests.schematic.test_passives tests.schematic.test_xschem tests.rtl.test_rtl tests.rtl.test_pin_editing tests.rtl.test_supply_pins tests.rtl.test_digital tests.rtl.test_history tests.schematic.test_abstract
+tests.schematic.test_passives tests.schematic.test_stdcells tests.schematic.test_xschem tests.rtl.test_rtl tests.rtl.test_pin_editing tests.rtl.test_supply_pins tests.rtl.test_digital tests.rtl.test_history tests.schematic.test_abstract
 tests.schematic.test_net_tracer tests.schematic.test_constraints
 tests.route.test_maze tests.route.test_move tests.route.test_nets
 tests.matching.test_pattern tests.matching.test_checker
 tests.power.test_unit tests.power.test_ron tests.power.test_gate tests.power.test_erc
 tests.pex.test_pex.TestNetlist tests.sim.test_config.TestAssemble tests.sim.test_power_stage.TestTemplate
+tests.lvs.test_signoff_results.TestNetgenMatched tests.lvs.test_signoff_results.TestTclWord
 tests.designs.test_density tests.designs.test_magic_logs.TestMagicFailureLines tests.designs.test_receipts tests.sim.test_pvt tests.sim.test_runner
 "
 

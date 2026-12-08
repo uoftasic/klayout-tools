@@ -132,9 +132,13 @@ PYTHONPATH=python python3 -m klayout_tools.power gate nx=4 ny=4 P=4 [--rdrive 50
 - **The outputs.** Elmore delays (one sparse solve) for every channel
   pixel, t50 and t90 from a backward-Euler transient, and
   `export_spice()` for ngspice.
-- **About C_ox.** The default of 8.4 fF/um² is ε_ox / t_ox for a ~4.1 nm
-  oxide, an *estimate* for sky130's 1.8 V devices. It scales every time
-  equally, so the comparison between straps doesn't depend on it.
+- **About C_ox.** The default is the device's (`gate.cox_of`). For sky130's
+  1.8 V devices it is 8.4 fF/um², ε_ox / t_ox for a ~4.1 nm oxide (the
+  models' toxe, 4.15 and 4.23 nm, gives 8.3 and 8.2). The 5 V gate devices,
+  `g5v0d10v5` and the `g5v0d16v0` LDMOS, take the rule table's `cox`:
+  2.94 to 2.98 fF/um², from the models' 11.6 to 11.75 nm toxe. `--cox`
+  overrides it. C_ox scales every time equally, so the comparison between
+  straps doesn't depend on it.
 
 ![Elmore delay maps, met1 mesh vs frame only](../img/hw_gate_straps.png)
 
@@ -291,8 +295,10 @@ For every P × nx × runner set, `sweep.point()` reports:
   buses), the drawn W/area, and the core W/area (the nx·ny·P² array
   alone).
 - **Ron.** r_ch/W + R_metal + the licon contacts. r_ch comes from
-  ngspice with the PDK's tt models, in the linear region at Vgs = 1.8 V
-  and Vds = 50 mV: 657 Ω·µm for nfet_01v8 at L = 0.15.
+  ngspice with the PDK's tt models, in the linear region at the device's
+  gate drive (`sweep.gate_drive`, the rule table's `vdd`: 1.8 V for the
+  1.8 V devices, 5 V for the 5 V gate devices `g5v0d10v5` and the
+  `g5v0d16v0` LDMOS) and Vds = 50 mV: 657 Ω·µm for nfet_01v8 at L = 0.15.
 - **Qg.** q_g × W, where q_g is the model's full gate charge, measured
   by charging the gate from a constant current: 2.24 fC/µm. That agrees
   with the 8.4 fF/µm² C_ox estimate used by the gate RC model, which

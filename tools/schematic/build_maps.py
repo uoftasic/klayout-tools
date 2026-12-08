@@ -1,4 +1,4 @@
-"""Write python/sdl/maps/<pdk>.json from klayout-magic-pcells' device manifests.
+"""Write python/klayout_tools/schematic/maps/<pdk>.json from klayout-magic-pcells' device manifests.
 
     python3 tools/schematic/build_maps.py [--kmp ../klayout-magic-pcells]
 
@@ -76,7 +76,7 @@ def main(argv=None):
     ap.add_argument("--kmp", default=os.environ.get("KMP_REPO") or os.path.join(os.path.dirname(REPO),
                                                                                  "klayout-magic-pcells"))
     a = ap.parse_args(argv)
-    out = os.path.join(REPO, "python", "sdl", "maps")
+    out = os.path.join(REPO, "python", "klayout_tools", "schematic", "maps")
     os.makedirs(out, exist_ok=True)
     for pdk in LIBRARY:
         data = build(pdk, a.kmp)

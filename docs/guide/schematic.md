@@ -3,7 +3,7 @@
 Import an xschem schematic (`.sch`) or its netlist as Magic-backed PCells, keep the link to the schematic,
 update the layout when the schematic changes, and report opens (with flight lines), shorts and floating terminals.
 Hierarchical schematics, rooms and blocks kept as cells are covered below. sky130A and gf180mcuD; MOS devices,
-poly resistors, MIM and MOM capacitors, diodes and BJTs ([Limits](#limits) lists them).
+poly resistors, MIM and MOM capacitors, diodes, BJTs and the PDK's standard cells ([Limits](#limits) lists them).
 
 ```python
 import klayout.db as db, klayout_magic_pcells as kmp, klayout_tools.pdk
@@ -84,7 +84,9 @@ the schematic's `m` from 8 to 10 changes the one PWR_FINGER's W from 400 to 500 
   the detected pairs. **Show in layout** selects the devices of the row you are on and zooms to them.
 * **Device types.** Each FET a power cell can draw (sky130A): standard (the map's Magic MOS, its m copies),
   finger (one PWR_FINGER) or waffle (one HW_FET). The last column shows what it draws, and warns when the drawn
-  W differs from the schematic's: a waffle draws whole squares, and KLayout's LVS compares W exactly. OK stores
+  W differs from the schematic's: a waffle draws whole squares, and KLayout's LVS compares W exactly. The waffle
+  size and its W come from its diffusion and poly alone, so the column answers at once even for a 2000 µm switch;
+  OK builds the full cell (about 30 s for 14 × 22 squares, under the "Working..." popup), stores
   the choice as an override and updates the layout; the device is replaced where it was, and a device changed
   back goes where it last was as that cell. Wires stay where they are.
 
@@ -223,7 +225,9 @@ More tools > Rooms and the layout sidebar's Rooms folder.
 | Abut selected transistors | Select two. The second moves to the first, on whichever side and mirroring moves it least. A device with an even number of fingers has its drain on both ends, so it is swapped (property `MOS_SWAP`, source on the ends) when the shared net is its source. One undo step, then the check. It refuses, and says why, when no end net is shared, when the end contacts differ in size (give them the same width), when the device would land on another instance, or when the two cells together break a spacing rule: on sky130A, one-finger devices at L 0.15 um have facing gate contacts 0.20 um apart (poly.2 wants 0.21), so use L 0.35 or more, or an even number of fingers |
 | Chain selected transistors in a row | Lines up two or more in the order that shares the most diffusion: each device is an edge between its source and drain nets, and an Euler trail through each connected group is a row with no break. The first device of the order stays where it is; each next one is abutted to the one before. Where no order can share, the next run starts 1 um to the right. The status bar gives the number of breaks and any pair that could not be abutted. One undo step |
 
-Each abutment is recorded in the sidecar (`abut: [[a, terminal, b, terminal], ...]`). Check connectivity lists,
+Each abutment is recorded on both instances (property `ABUT`, a JSON list `[[a, terminal, b, terminal], ...]`), so an
+undo of Abut or Chain takes the record back too; the sidecar's older `abut` list is read for layouts that have no such
+property yet. Check connectivity lists,
 as a warning, abutments that no longer hold: a device moved away, or an update from the schematic changed one
 width. Where the two cells' implants or wells leave a notch beside the shared strip (gf180mcuD's n+ stops 0.06 um
 short at each end, NP.2 wants 0.4), abut fills it in a small cell `ABUT_FILL_<a>_<b>` next to the devices.
@@ -231,6 +235,38 @@ The devices must be MOS of the same cell with the same width, with `guard=0` (ri
 and taps), and with gates running up and down. Tested on sky130A and gf180mcuD n- and p-channel pairs, one and two
 fingers: no DRC finding beyond what the cells show apart, and both LVS engines match
 (`tests/schematic/test_abut.py`).
+
+### Standard cells
+
+A schematic that uses the PDK's standard cells imports them like any other device (`schematic/stdcells.py`). An
+instance of a subcircuit named after a cell of one of the libraries in the rule table's `STDCELLS`
+(`pdk/<pdk>.py`, read by `pdk/stdcells.py`; sky130A `sky130_fd_sc_hd`, `_hdll`, `_hs`, `_hvl`, `_lp`, `_ls`, `_ms`; gf180mcuD
+`gf180mcu_fd_sc_mcu7t5v0`, `_mcu9t5v0`), such as `sky130_fd_sc_hd__inv_4`, is placed as that cell, copied into the
+layout from `$PDK_ROOT/<pdk>/libs.ref/<library>/gds/`, and linked like a PCell instance.
+
+- **Terminals** are the ports of the library's SPICE subcircuit, in that order (the order xschem's
+  `sky130_stdcells` symbols write). The pins are the cell's labels on metal. The well pins (sky130A's VPB and
+  VNB, gf180mcuD's VNW and VPW) are labelled on the wells, so like a tapless MOS body they are not checked.
+- A netlist that includes the library's SPICE keeps the cells as cells; they are not flattened into transistors.
+- A cell changed in the schematic (`inv_2` to `inv_1`) is replaced where the old one was on the next update.
+
+**Rooms > Place standard cells in rows…** lines up linked standard cells (the selected ones, or every one in the
+cell when none is selected) on their library's site grid, in the number of rows asked for or about square. The
+site and each cell's width come from the library's LEF. The cells keep their order (top row first, left to
+right), rows abut, and every other row is flipped so neighbouring rows share a power rail and a well. Each row
+gets the library's well-tap cell at both ends and wherever a cell would otherwise be more than the latch-up
+distance from one (the rule table's `lu_max`, 15 um on sky130A; `lu_max_mv`, 15 um, for gf180mcuD's 5 V cells),
+and gf180mcuD's rows start and end with the library's end cap. Taps and end caps carry property `STDCELL_FILL`;
+placing the same cells again replaces them. The cells must be of one library. One undo step, then the check. The
+rows are ordinary instances afterwards: move them like any others. Rows of `sky130_fd_sc_hd` and
+`gf180mcu_fd_sc_mcu7t5v0` inverters are clean in the KLayout deck and in Magic.
+
+**LVS:** the layout holds the cells' transistors, so signoff (`verify.signoff`, both engines) appends the
+definitions of the cells the schematic uses, and of the cells inside them, from the library's SPICE to a copy
+of the schematic; for the gf180mcuD KLayout deck the cells' transistors are written as `M` elements. A
+three-cell chain placed in a row and routed by the maze router is clean in both DRCs and matches in KLayout LVS
+and netgen on sky130A and gf180mcuD (`tests/schematic/test_stdcell_signoff.py`). The reference design
+[`twophase`](../../designs/README.md#two-phase-non-overlapping-clock-twophase) uses them next to transistors.
 
 ### Blocks kept as cells
 
@@ -382,6 +418,8 @@ other quick-check results; click the row to zoom to it.
   rewrites and these limits are findings 26-31 in [upstream-findings.md](../reference/upstream-findings.md). A device whose
   netlist line lacks a parameter its map needs (a diode without `perim`) is reported as unmapped with the reason.
   Not mapped: photodiodes, inductors, ESD devices.
+- Standard cells: the libraries in [Standard cells](#standard-cells); on gf180mcuD xschem has no symbols for
+  them, so the schematic is a netlist.
 - gf180mcuD transistors are imported with the guard ring's metal1 only where it has contacts (Magic's default,
   `full_metal 1`, rings the device in metal1, so no route can reach its gate contacts) and one gate contact
   (top) where that is clean in the KLayout deck; `pfet_03v3` keeps both (one alone breaks NP.12/PP.3cii), and

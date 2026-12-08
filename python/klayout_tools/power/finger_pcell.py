@@ -45,10 +45,7 @@ def lmin(device, pdk=PDK):
 def wmin(device, pdk=PDK):
     """A finger's smallest W, um: the rule table's ``fet_w_min`` (``fet_w_min_hv`` for a 5 V device where the PDK
     has one), or ``finger_w_min`` where the drawing needs more (gf180mcuD: room for a via1 row on each strip)."""
-    T = pdk_rules.get(pdk)
-    hv = T.devices.get(device, {}).get("hv") and "fet_w_min_hv" in T.rules
-    w = T.um("fet_w_min_hv" if hv else "fet_w_min")
-    return max(w, T.um("finger_w_min")) if "finger_w_min" in T.rules else w
+    return finger.w_finger_min(device, pdk)
 
 
 def check(v, pdk=PDK):
@@ -66,10 +63,23 @@ def check(v, pdk=PDK):
         return "rows %d: at least 1" % v["rows"]
     if v["W"] < v["w_finger"] * v["rows"]:
         return "W %.3f um is less than one finger of %d rows (%.3f um)" % (v["W"], v["rows"], v["w_finger"] * v["rows"])
-    if v["grid_w"] and not 0.3 <= v["grid_w"] <= finger.GRID_W_MAX:
-        return "grid stripes %.3f um: 0 (no grid) or 0.3 to %.1f" % (v["grid_w"], finger.GRID_W_MAX)
+    gmin = finger.grid_w_min(pdk_rules.get(pdk)) if v["grid_w"] else 0.0
+    if v["grid_w"] and not gmin - 1e-6 <= v["grid_w"] <= finger.GRID_W_MAX + 1e-6:
+        return "grid stripes %.3f um: 0 (no grid) or %.3f (a via3 with its enclosure) to %.1f" % (
+            v["grid_w"], gmin, finger.GRID_W_MAX)
     if v["L"] and v["L"] < lmin(v["device"], pdk):
         return "L %.3f um: %s needs at least %.3f" % (v["L"], v["device"], lmin(v["device"], pdk))
+    if v["tiles"] >= 0 and (v["tiles"] or pdk == "gf180mcuD"):   # tiles 0: draw() checks the tiles it picks
+        tiles = 1 if pdk == "gf180mcuD" else v["tiles"]
+        _, nf, wf = finger.plan(v["W"], v["w_finger"], v["rows"], tiles)
+        why = finger.check_w_finger(v["device"], wf, pdk, tiles)
+        if why:
+            return why
+        if pdk == "gf180mcuD":
+            l = v["L"] or lmin(v["device"], pdk)
+            most = finger.gf180_max_nf(wf, l, pdk_rules.get(pdk))
+            if most is not None and nf > most:
+                return finger._gf180_too_many(nf, wf, l, most)
     if v["bus_w"] < 0.5:
         return "bus width %.3f um: at least 0.5" % v["bus_w"]
     if v["tiles"] < 0:
@@ -78,6 +88,30 @@ def check(v, pdk=PDK):
         return "%d fingers per tile: at most 400 in one cell (more tiles, or 0 for automatic)" % round(
             v["W"] / v["rows"] / v["w_finger"] / v["tiles"])
     return None
+
+
+def plan_text(v, pdk):
+    """The result line from the parameters alone (fingers, tiles when set, rows, grid, W, L): what the form can
+    show before the cell is drawn. With automatic tiles (0) the count is the one before tiling."""
+    tiles = 1 if pdk == "gf180mcuD" else int(v["tiles"])
+    _, nf, wf = finger.plan(v["W"], v["w_finger"], v["rows"], tiles or 1)
+    more = " in %d tiles" % tiles if tiles > 1 else ""
+    more += " and %d rows" % v["rows"] if v["rows"] > 1 else ""
+    more += ", met3/met4 grid of %g um" % v["grid_w"] if v["grid_w"] else ""
+    text = "%d fingers of %.3f um%s, W %.2f um, L %.3f um" % (nf, wf, more, v["W"], v["L"] or lmin(v["device"], pdk))
+    if not tiles:
+        # auto_tiles needs Magic's cell; drawing may round the count up to a multiple of the tiles it picks
+        text += " (count before automatic tiling)"
+    return text
+
+
+# the full result line (area, tap distance) of the last cell drawn for each set of parameters: produce_impl
+# can't change a parameter (KLayout drops it), so it is kept here for coerce_parameters_impl to show
+_drawn = {}
+
+
+def _key(v, pdk):
+    return (pdk,) + tuple(sorted(v.items()))
 
 
 def info_text(f):
@@ -121,8 +155,7 @@ class FingerPCell(db.PCellDeclarationHelper):
         if why:
             self.info = "not drawn: " + why
             return
-        nf = max(1, int(round(v["W"] / v["w_finger"])))       # every row's fingers
-        self.info = "%d fingers of %.3f um, L %.3f um" % (nf, v["W"] / nf, v["L"] or lmin(v["device"], self._pdk))
+        self.info = _drawn.get(_key(v, self._pdk)) or plan_text(v, self._pdk)
 
     def produce_impl(self):
         v = self._values()
@@ -135,7 +168,7 @@ class FingerPCell(db.PCellDeclarationHelper):
                             v["bus_w"], tuple(v["bus_metals"].split(",")), self._pdk,
                             body_to_source=bool(v["body_to_source"]), tiles=int(v["tiles"]),
                             rows=int(v["rows"]), grid_w=float(v["grid_w"]))
-            self.info = info_text(f)
+            _drawn[_key(v, self._pdk)] = info_text(f)
         except Exception as e:
             try:
                 self.cell.clear_shapes()

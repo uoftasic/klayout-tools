@@ -44,3 +44,8 @@ def current(obj=None):
         if pdk:
             return pdk
     return None
+
+
+def root():
+    """$PDK_ROOT, the folder holding the PDKs (``/foss/pdks`` in the container when unset)."""
+    return os.environ.get("PDK_ROOT", "/foss/pdks")

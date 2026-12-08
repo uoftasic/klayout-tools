@@ -9,6 +9,9 @@ One JSON file per PDK in ``maps/``. Each entry:
         "count": "m"                                     # copies (the multiplier)
     }
 
+Standard cells (SCH-4) are not listed: a model named after a cell of one of the rule table's ``STDCELLS``
+libraries maps to that cell (``pdk.stdcells.entry``).
+
 Expressions use the netlist's parameter names (any case). Lengths (``W``, ``L``
 and the names in the file's ``lengths`` list) are converted to um first, so
 ``W=4`` with ``.option scale=1e-6`` and ``W=4u`` both read as 4; other values are
@@ -20,6 +23,8 @@ import ast
 import json
 import operator
 import os
+
+from klayout_tools.pdk import stdcells
 
 from . import netlist
 
@@ -65,7 +70,11 @@ class DeviceMap:
             return cls(json.load(f))
 
     def entry(self, model):
-        return self.entries.get(model.lower())
+        return self.entries.get(model.lower()) or self.stdcell(model)
+
+    def stdcell(self, model):
+        """The entry of a standard cell of one of the map's libraries, else None."""
+        return stdcells.entry(self.pdk, model)
 
     def values(self, dev, scale):
         """{name: number} of a netlist device, lengths in um, defaults filled in.

@@ -19,8 +19,10 @@ Voltage-aware spacing is the constraint checker's net-class ``spacing`` (MAT-2),
 ESD clamp paths are not checked yet: the schematic import maps no ESD devices.
 
 The ratings are the operating limits of SkyWater's sky130 device documentation (1.8 V devices 1.95 V; the 5 V
-gate devices 5.5 V across the gate; the extended-drain devices 10.5 V and 16 V drain to source). They are a
-table in this module, not in the PDK's rule table, and every report says which rating it used.
+gate devices 5.5 V across the gate; the extended-drain devices 10.5 V and 16 V drain to source, the 16 V ones
+2.0 V body to source). They are a table in this module, not in the PDK's rule table, and every report says which
+rating it used. gf180mcuD's documentation publishes no operating limits for its MOS devices (its electrical spec
+gives breakdown voltages only), so they have no rating: each is reported as unchecked rather than passed.
 
     from klayout_tools.power import erc
     findings = erc.layout_checks(layout, top, table) + erc.netlist_checks(circuit, constraints)
@@ -37,7 +39,8 @@ RATINGS = {
     r"^nfet_03v3_nvt$": {"gs": 3.6, "ds": 3.6, "gd": 3.6, "bs": 3.6},
     r"^nfet_05v0_nvt$": {"gs": 5.5, "ds": 5.5, "gd": 5.5, "bs": 5.5},
     r"^[np]fet_g5v0d10v5$": {"gs": 5.5, "ds": 10.5, "gd": 10.5, "bs": 5.5},
-    r"^pfet_g5v0d16v0$": {"gs": 5.5, "ds": 16.0, "gd": 16.0, "bs": 5.5},
+    # "10V/16V PMOS" and "11V/16V NMOS": Vds 16 V with the gate off (10 / 11 V on), Vgs 5.5 V, Vbs 2.0 V
+    r"^[np]fet_g5v0d16v0$": {"gs": 5.5, "ds": 16.0, "gd": 16.0, "bs": 2.0},
 }
 MOS = re.compile(r"(^|_)[np]fet", re.I)
 
@@ -128,7 +131,7 @@ def netlist_checks(circuit, constraints=None):
             continue
         r = rating(d.model)
         if r is None:
-            out.append(("SOA", "%s: no rating for %s" % (d.name, d.model), None))
+            out.append(("SOA", "%s: no rating for %s, its voltages are not checked" % (d.name, d.model), None))
             continue
         nets = dict(zip("dgsb", (n.upper() for n in d.nodes[:4])))
         for n in nets.values():

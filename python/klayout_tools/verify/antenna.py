@@ -30,7 +30,7 @@ import tempfile
 
 import klayout.db as db
 
-from .signoff import _rc, magic_failure
+from .signoff import _rc, magic_failure, tcl_word
 
 MAGIC_ANTENNA = r'''
 catch {crashbackups stop}
@@ -145,7 +145,8 @@ def job(gds, top, work, pdk="sky130A"):
     os.makedirs(work, exist_ok=True)
     tcl = os.path.join(work, "antenna.tcl")
     with open(tcl, "w") as f:
-        f.write(MAGIC_ANTENNA.replace("{gds}", os.path.abspath(gds)).replace("{top}", top).replace("{dir}", work))
+        f.write(MAGIC_ANTENNA.replace("{gds}", tcl_word(os.path.abspath(gds))).replace("{top}", tcl_word(top))
+                .replace("{dir}", tcl_word(work)))
     return {"cmd": ["magic", "-dnull", "-noconsole", "-rcfile", _rc(pdk), tcl], "cwd": work}
 
 

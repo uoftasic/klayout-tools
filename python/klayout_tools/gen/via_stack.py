@@ -23,7 +23,7 @@ class StackError(ValueError):
 
 
 def _snap_up(v, g):
-    return math.ceil(v / g - 1e-9) * g
+    return round(math.ceil(round(v / g, 6)) * g, 6)
 
 
 def _levels(R, bottom, top):
@@ -63,25 +63,27 @@ def plan(bottom, top, width=0.0, height=0.0, current_ma=0.0, ma_per_cut=0.0, pdk
                                  "ma_per_cut")
             need[name] = int(math.ceil(current_ma / per - 1e-9))
     auto = width <= 0 and height <= 0
-    w = width if width > 0 else wmin
-    h = height if height > 0 else wmin
+    # the stack is centred on the origin: its sides are on the grid only for an even number of grid steps
+    g2 = 2 * g
+    w = _snap_up(width if width > 0 else wmin, g2)
+    h = _snap_up(height if height > 0 else wmin, g2)
     if width > 0 and width < wmin - 1e-9 or height > 0 and height < wmin - 1e-9:
         raise StackError("%s to %s needs at least %.3f um" % (bottom, top, wmin), "width")
     while True:
         if w * h < amin - 1e-9:
             if auto:
-                w = h = _snap_up(math.sqrt(amin), g)
+                w = h = _snap_up(math.sqrt(amin), g2)
             else:
                 raise StackError("the stack is %.3f um2, %s needs %.3f um2" % (w * h, "a metal", amin), "width")
         arr = [(name, _fit(w, c, s, e), _fit(h, c, s, e), c, s) for name, c, s, e in cuts]
         short = [a for a in arr if a[1] * a[2] < need.get(a[0], 1)]
         if not short:
-            return _snap_up(w, g), _snap_up(h, g), arr
+            return w, h, arr
         if not auto:
             a = short[0]
             raise StackError("%d %s cuts fit, %d needed for %.3g mA: make the stack larger"
                              % (a[1] * a[2], a[0], need.get(a[0], 1), current_ma), "width")
-        w = h = _snap_up(w + max(c + s for _, c, s, _ in cuts) / 2.0, g)
+        w = h = _snap_up(w + max(c + s for _, c, s, _ in cuts) / 2.0, g2)
 
 
 def stack(bottom="met1", top="met2", width=0.0, height=0.0, current_ma=0.0, ma_per_cut=0.0, dbu=0.001,

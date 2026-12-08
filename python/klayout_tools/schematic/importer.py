@@ -19,7 +19,7 @@ import os
 from klayout_tools.core import props
 from klayout_tools.core import sidecar as sidecar_file
 
-from . import extensions, xschem
+from . import extensions, stdcells, xschem
 from . import netlist as nl
 from .devmap import DeviceMap
 
@@ -73,7 +73,7 @@ def plan(circuit, pdk, devmap=None, overrides=None, blocks=None, source=None):
             except (OSError, ValueError) as e:
                 raise ValueError(f"RTL instance {dev.name}: {e}") from e
             continue
-        if getattr(dev, "block", False):
+        if getattr(dev, "block", False) and dm.stdcell(dev.model) is None:
             b = blocks.get(dev.model.lower())
             if b is None:
                 unmapped.append(dev.name + " (" + dev.model + ": no cell)")
@@ -153,14 +153,19 @@ def base_name(name):
     return name.rsplit("#", 1)[0] if "#" in name.rsplit("/", 1)[-1] else name
 
 
-def _cell_of(inst):
-    """(library, cell) an instance was made from: the PCell or library cell's own name."""
+def _cell_of(inst, dm=None):
+    """(library, cell) an instance was made from: the PCell or library cell's own name; for a standard cell of
+    ``dm``'s libraries, that library."""
     c = inst.cell
     lib = c.library().name() if c.is_library_cell() and c.library() is not None else ""
+    if not lib and dm is not None and not c.is_pcell_variant():
+        e = dm.stdcell(c.name)
+        if e is not None and e["cell"] == c.name:
+            lib = e["library"]
     return lib, c.basic_name()
 
 
-def _replace_changed(have, want, in_arrays):
+def _replace_changed(have, want, in_arrays, dm=None):
     """Devices whose cell changed (another cell chosen for them, SCH-2) or whose copies changed (m copies drawn
     as one, or back): their old instances are deleted here and ``have`` updated. Returns {device: DBox} of where
     each was, for ``_where_replaced``."""
@@ -175,9 +180,9 @@ def _replace_changed(have, want, in_arrays):
         old = groups_have.get(base)
         if not old or any(n in in_arrays for n in old):
             continue
-        if old == names and all(_cell_of(have[n]) == (want[n]["library"], want[n]["cell"]) for n in names):
+        if old == names and all(_cell_of(have[n], dm) == (want[n]["library"], want[n]["cell"]) for n in names):
             continue
-        if any(not have[n].is_pcell() and _cell_of(have[n])[0] == "" for n in old):
+        if any(not have[n].is_pcell() and _cell_of(have[n], dm)[0] == "" for n in old):
             continue                    # a hand-made or block cell under a device's name: left to the user
         import json
         box, homes = None, {}
@@ -187,7 +192,7 @@ def _replace_changed(have, want, in_arrays):
                 homes.update(json.loads(have[n].property(props.DEVICE_HOME) or "{}"))
             except ValueError:
                 pass
-        lib, cell = _cell_of(have[sorted(old)[0]])
+        lib, cell = _cell_of(have[sorted(old)[0]], dm)
         homes["%s/%s" % (lib, cell)] = [round(box.left, 6), round(box.top, 6)]   # where it was as that cell
         for n in old:
             have.pop(n).delete()
@@ -315,6 +320,44 @@ def _initial_positions(layout, top, cells, pdk, symbols, report, mode=None, anch
     return positions
 
 
+def _has_pcell(layout, library, cell):
+    """Whether ``layout.create_cell(cell, library, params)`` can make the PCell: the library is registered (for
+    the layout's technology, else for any) and holds a PCell of that name."""
+    import klayout.db as db
+    for lib in (db.Library.library_by_name(library, layout.technology_name), db.Library.library_by_name(library)):
+        if lib is not None and lib.layout().pcell_declaration(cell) is not None:
+            return True
+    return False
+
+
+def check_before_editing(layout, have, want, devmap=None):
+    """Raise what ``apply`` would otherwise raise half way through, before anything is changed: an instance that
+    changed between RTL and analog, a device whose PCell no library has, a new block whose cell is missing.
+    ``have``: {name: placed instance}; ``want``: the plan; ``devmap`` tells standard cells (copied from the
+    library's GDS, not PCells) from other cells. Returns {instance name: array name} of the devices
+    placed as letters of a matched array (``matching.arrays``), which ``apply`` leaves alone."""
+    for name in have.keys() & want.keys():
+        if (have[name].property(props.RTL_INSTANCE) == "sdl:rtl") != ("rtl" in want[name]):
+            raise ValueError(f"{name} changed between RTL and analog. Rename the new schematic instance.")
+    arrays_mod = extensions.get("arrays")
+    in_arrays = arrays_mod.owners({n: s for n, s in want.items() if s.get("kind") == "array" and n in have}, want)
+    for name, spec in sorted(want.items()):
+        if "rtl" in spec or spec["kind"] == "array" or name in in_arrays:
+            continue
+        inst = have.get(name)
+        if spec["kind"] == "block":
+            if inst is None and layout.cell(spec["cell"]) is None:
+                raise RuntimeError("block %s: the layout has no cell %s" % (name, spec["cell"]))
+            continue
+        if inst is not None and _cell_of(inst, devmap) == (spec["library"], spec["cell"]):
+            continue                    # stays, only its parameters may change
+        if spec["kind"] == stdcells.KIND:
+            continue                    # loaded from the library's GDS by apply (stdcells.load)
+        if not _has_pcell(layout, spec["library"], spec["cell"]):
+            raise RuntimeError("library %s has no PCell %s (is it registered?)" % (spec["library"], spec["cell"]))
+    return in_arrays
+
+
 def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, source=None, planned=None, *,
           symbol_positions=None, placement=None, groups=()):
     """Create or update ``top`` from ``circuit``. Returns the report:
@@ -322,15 +365,11 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
     "schematic", "connectivity"; default: "schematic" when ``symbol_positions`` are given, else "park") places
     the new instances."""
     import klayout.db as db
+    devmap = devmap or DeviceMap.load(pdk)
     want, unmapped = planned if planned is not None else plan(circuit, pdk, devmap, overrides, blocks, source)
     have = instances_by_name(top)
-    for name in have.keys() & want.keys():
-        if (have[name].property(props.RTL_INSTANCE) == "sdl:rtl") != ("rtl" in want[name]):
-            raise ValueError(f"{name} changed between RTL and analog. Rename the new schematic instance.")
-    # devices placed as letters of a matched array (matching.arrays): the arrays the layout holds
-    arrays_mod = extensions.get("arrays")
-    in_arrays = arrays_mod.owners({n: s for n, s in want.items() if s.get("kind") == "array" and n in have}, want)
-    replaced = _replace_changed(have, want, in_arrays)
+    in_arrays = check_before_editing(layout, have, want, devmap)
+    replaced = _replace_changed(have, want, in_arrays, devmap)
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
               "unmapped": unmapped, "replaced": sorted(replaced)}
     new = []
@@ -345,6 +384,12 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
                 report["unchanged"].append(name)              # a block cell changes in its own cell
             else:
                 new.append((name, layout.cell(spec["cell"]), spec))
+            continue
+        if spec["kind"] == stdcells.KIND:
+            if inst is not None:
+                report["unchanged"].append(name)              # a standard cell has no parameters
+            else:
+                new.append((name, stdcells.load(layout, pdk, spec["library"], spec["cell"]), spec))
             continue
         if inst is not None:
             cur = inst.pcell_parameters_by_name() if inst.is_pcell() else {}
@@ -453,7 +498,8 @@ FORMAT2 = "sdl2"
 
 def read_link(path):
     """{cell name: sidecar} of a link file: one cell (format sdl1, the cell named by ``top``) or several (sdl2:
-    a top and the block cells it uses, each imported from its own schematic)."""
+    a top and the block cells it uses, each imported from its own schematic). Schematic and Verilog paths come
+    back absolute (they are stored relative to the link file's folder)."""
     data = sidecar_file.read(path)
     if data.get("format") == FORMAT:
         cells = {data["top"]: data}
@@ -463,6 +509,9 @@ def read_link(path):
         raise ValueError("%s: not an %s or %s sidecar" % (path, FORMAT, FORMAT2))
     folder = os.path.dirname(os.path.abspath(path))
     for cell in cells.values():
+        src = cell.get("source")
+        if src and src.get("path"):        # written relative to the link file's folder (``write_sidecar``)
+            src["path"] = os.path.abspath(os.path.join(folder, src["path"]))
         for spec in cell["instances"].values():
             if spec.get("rtl"):
                 spec["rtl"]["source"] = os.path.abspath(os.path.join(folder, spec["rtl"]["source"]))
@@ -517,14 +566,20 @@ def _same(a, b):
         return str(a).strip() == str(b).strip()
 
 
-def block_rule(layout, blocks, flatten=()):
+def block_rule(layout, blocks, flatten=(), devmap=None):
     """(keep function for ``netlist.flatten``, {block name (lower case): {"cell", "ports"}}) for the block cells
     ``blocks`` ({cell name: its sidecar}) that ``layout`` holds: an instance of a subcircuit with a cell of that
-    name is kept, unless its path is in ``flatten`` or its parameters differ from those the cell is drawn with."""
+    name is kept, unless its path is in ``flatten`` or its parameters differ from those the cell is drawn with.
+    A standard cell of ``devmap``'s libraries is always kept (a netlist that includes the library's SPICE defines
+    it as a subcircuit)."""
     cells = {n.lower(): (n, sc) for n, sc in (blocks or {}).items() if layout.has_cell(n)}
     found = {k: {"cell": n, "ports": list(sc.get("ports", []))} for k, (n, sc) in cells.items()}
 
     def keep(path, block, params):
+        if devmap is not None and devmap.stdcell(block) is not None:
+            return True
+        if not cells:
+            return None
         if path in flatten:
             return "flattened as asked"
         got = cells.get(block.lower())
@@ -590,8 +645,9 @@ def import_file(layout, top, netlist_path, pdk, devmap=None, subckt=None, overri
         raise ValueError("Schematic placement requires the top sheet of an xschem .sch file")
     if placement != "park" and sheet:
         symbol_positions = {}
-    keep, found = block_rule(layout, blocks, flatten)
-    circuit, spice = _read(netlist_path, pdk, subckt, work, keep if found else None, symbol_positions=symbol_positions)
+    devmap = devmap or DeviceMap.load(pdk)
+    keep, found = block_rule(layout, blocks, flatten, devmap)
+    circuit, spice = _read(netlist_path, pdk, subckt, work, keep, symbol_positions=symbol_positions)
     planned = plan(circuit, pdk, devmap, overrides, found, netlist_path)
     broken = {}
     if previous:            # the cell's instances before: its matched arrays stay (matching.arrays)
@@ -667,6 +723,14 @@ def instance_renames(old, new):
     return {paths[0]: cand for cand, paths in claimed.items() if len(paths) == 1}
 
 
+def _renamed(name, renames, old):
+    """The name the device ``name`` of the link ``old`` has after the block renames ``renames`` (as ``eco``)."""
+    for was, now in renames.items():
+        if name in old and name.startswith(was + "/"):
+            return now + name[len(was):]
+    return name
+
+
 def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, overrides=None, work=None,
         blocks=None, flatten=()):
     """Re-import a changed schematic onto a placed (and routed) layout.
@@ -680,8 +744,9 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
     """
     if overrides is None:
         overrides = old_sidecar.get("overrides")
-    keep, found = block_rule(layout, blocks, flatten)
-    circuit, spice = _read(netlist_path, pdk, subckt, work, keep if found else None)
+    devmap = devmap or DeviceMap.load(pdk)
+    keep, found = block_rule(layout, blocks, flatten, devmap)
+    circuit, spice = _read(netlist_path, pdk, subckt, work, keep)
     old = dict(old_sidecar["instances"])
     # block instances renamed in the schematic: their devices are renamed in the layout first, so they keep
     # their placement and routing
@@ -689,8 +754,11 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
     arrays = extensions.get("arrays")
     arrays_broken = arrays.carry(old, planned[0], set(instances_by_name(top)))
     renames = instance_renames(old, planned[0])
+    # what apply would raise, checked on the layout as it will be after the renames, before anything is renamed
+    # or deleted: a failed update leaves the layout as it was
+    have = instances_by_name(top)
+    check_before_editing(layout, {_renamed(n, renames, old): inst for n, inst in have.items()}, planned[0], devmap)
     if renames:
-        have = instances_by_name(top)
         for was, now in renames.items():
             for name in [n for n in old if n.startswith(was + "/")]:
                 new_name = now + name[len(was):]
@@ -719,9 +787,11 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
         sorted(old[n]["terminals"]) != sorted(spec["terminals"]))
     report["renamed_instances"] = renames
     report["arrays_broken"] = arrays_broken
+    replaced = set(report.get("replaced", ()))
     report["changed_params"] = {
         n: {k: (old[n]["params"].get(k), v) for k, v in spec["params"].items() if old[n]["params"].get(k) != v}
-        for n, spec in want.items() if n in old and old[n]["params"] != spec["params"] and spec["kind"] != "array"}
+        for n, spec in want.items() if n in old and old[n]["params"] != spec["params"] and spec["kind"] != "array"
+        and base_name(n) not in replaced}           # a replaced device is another cell, reported as replaced
     sc = sidecar(circuit, want, pdk, netlist_path, overrides, spice)
     if sc.get("hierarchy") or any("rtl" in spec for spec in want.values()):
         from . import rooms

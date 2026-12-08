@@ -29,6 +29,8 @@ _LAYER_KEYS = ("nwell", "diff", "tap", "poly", "licon", "npc", "nsdm", "psdm", "
                "hvntm", "dnwell", "li", "mcon", "met1", "via", "met2", "via2", "met3", "via3", "met4", "via4",
                "met5")
 
+_DEVICE_KEYS = ("kind", "hv", "lmin", "vt", "ld")
+
 
 def _from_table(pdk):
     t = pdk_rules.get(pdk)
@@ -39,7 +41,8 @@ def _from_table(pdk):
         "pin": dict(t.pin),
         "label": dict(t.label),
         "rules": {k: t.nm(k) for k in _RULE_KEYS},
-        "devices": {k: dict(v) for k, v in t.devices.items()},
+        # what the geometry needs (the analysis keys, vdd and cox, stay out of the cache stamps)
+        "devices": {k: {f: x for f, x in v.items() if f in _DEVICE_KEYS} for k, v in t.devices.items()},
         "allows_45_fet": t.allows_45_fet,
         "allows_45_metal": t.allows_45_metal,
         "model_prefix": t.model_prefix,

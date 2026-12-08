@@ -389,8 +389,8 @@ def check(layout, top, sidecar, table, constraints=None):
         from . import rooms
         res.placement = rooms.placement(layout, top, sidecar)
         res.missing_rooms = rooms.missing(layout, top, sidecar)
-    if sidecar.get("abut"):
-        from . import abut
+    from . import abut
+    if abut.records(top, sidecar):
         from .importer import instances_by_name
         insts = instances_by_name(top)
         for a, b, why in abut.broken(layout, top, sidecar, table):

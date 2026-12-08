@@ -356,6 +356,12 @@ def write_decks(testbench, config_path, work, corners=None, supply=None, supplie
     else:
         supplies = [None]
     conds = grid(pdk, corners, supplies, temps)
+    seen = {}
+    for c in conds:
+        other = seen.setdefault(c.tag, c)
+        if other is not c:          # the tag rounds the supply to 1 mV and the temperature to 0.1 C
+            raise BatchError("conditions %s and %s share the tag %s (supplies are tagged to 1 mV, temperatures "
+                             "to 0.1 C): use values that differ by more" % (_describe(other), _describe(c), c.tag))
     base, _ = configs.assemble(testbench, cfg, work, label="pvt", extract=extract)
     with open(base) as f:
         text = f.read()
@@ -384,6 +390,10 @@ def write_decks(testbench, config_path, work, corners=None, supply=None, supplie
     return header, decks
 
 
+def _describe(c):
+    return "%s %s%g C" % (c.corner, "" if c.vdd is None else "%g V " % c.vdd, c.temp)
+
+
 def _one_thread(text):
     """``text`` with ``set num_threads=1`` at the start of its first control block, as ``sim.runner`` runs it
     (``sim.config.simulate`` adds the line when it is missing, which would change the deck's hash)."""
@@ -392,14 +402,27 @@ def _one_thread(text):
     return re.sub(r"(?im)^\.control[ \t]*$", ".control\nset num_threads=1", text, count=1)
 
 
+def _raw_paths(deck):
+    """The raw files ``deck`` writes, as paths next to it."""
+    with open(deck) as f:
+        return [os.path.join(os.path.dirname(deck), n) for n in raw_files(f.read())]
+
+
+def remove_raw(deck):
+    """Remove the raw files ``deck`` writes, before it runs: one left from an earlier run must not be reported as
+    this run's when ngspice writes none (``run_batch`` passes this to ``sim.runner.run_many``)."""
+    for p in _raw_paths(deck):
+        if os.path.isfile(p):
+            os.remove(p)
+
+
 def condition_entry(cond, deck, outcome, folder):
     """``results.json``'s entry for one condition, from its ``sim.runner.Outcome`` and run record; paths relative
-    to ``folder``."""
+    to ``folder``. ``raw``: the deck's raw file if there is one; ``run_batch`` removes it before a condition runs,
+    so for a condition that ran it is this run's, and for a resumed one the run its record describes."""
     from . import record
     r = record.read(deck) or {}
-    with open(deck) as f:
-        raws = [os.path.join(os.path.dirname(deck), n) for n in raw_files(f.read())]
-    raw = next((p for p in raws if os.path.isfile(p)), None)
+    raw = next((p for p in _raw_paths(deck) if os.path.isfile(p)), None)
     error = outcome.error
     if error is not None and not str(error).strip():
         error = "ngspice failed"
@@ -431,7 +454,8 @@ def run_batch(testbench, config_path, work=None, corners=None, supply=None, supp
     work = os.path.abspath(work or os.path.join(os.path.abspath(testbench) + ".kt", "pvt"))
     os.makedirs(work, exist_ok=True)
     header, decks = write_decks(testbench, config_path, work, corners, supply, supplies, temps, extract)
-    outcomes = runner.run_many([d for _, d in decks], parallel=parallel, resume=resume, require_results=False)
+    outcomes = runner.run_many([d for _, d in decks], parallel=parallel, resume=resume, require_results=False,
+                               before_run=remove_raw)
     doc = dict(header)
     doc["date"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc["conditions"] = [condition_entry(c, d, o, work) for (c, d), o in zip(decks, outcomes)]

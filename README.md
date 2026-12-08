@@ -111,7 +111,8 @@ curl -fsSL https://raw.githubusercontent.com/uoftasic/klayout-tools/main/scripts
 # default ~/.local/share/klayout-tools-src); KLAYOUT_HOME is honoured
 ```
 
-It leaves an existing install that it did not make (a Salt Mine install, a folder) alone, and says so. By hand,
+It leaves an existing install that it did not make (a Salt Mine install, a folder, a link to a checkout outside
+`--dir`) alone, and says so. By hand,
 for development, check out both repositories and link them into the Salt folder:
 
 ```sh

@@ -13,7 +13,7 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 | 6 | Planned, with the constraint file | RTE-7 |
 | 7 | Dragging route segments: phase A built (RTE-10), phases B and C planned; routed moves done (RTE-3) | — |
 | 8 | Update schematic from layout planned (SCH-8); stretch handles not planned | — |
-| 9 | Planned | SCH-4 |
+| 9 | Done ([schematic.md](../guide/schematic.md#standard-cells)) | SCH-4 |
 | VIA_WALL | Planned | GEN-2 |
 | DECAP_FILL | Planned | GEN-3 |
 | Bandgap BJT array | Planned | MAT-6 |
@@ -429,41 +429,8 @@ and that an expression row is left alone. Then reimport: no parameter difference
 
 ## 9. Standard cells in schematic-driven layout
 
-### In use
-
-A schematic that uses the PDK's standard cells (`sky130_fd_sc_hd__inv_4`, `sky130_fd_sc_hd__dfxtp_1`, the
-`gf180mcu_fd_sc` cells) imports like any other: each cell is placed from the PDK's GDS, linked to its schematic
-instance, and gets flight lines to its pins. **Place in row** lines up a selection of cells on the library's
-site grid, alternate rows flipped so they share power rails and wells, with tap cells added where the library
-needs them. Typical uses: the small front stages of a gate driver (see the driver item below), the latch and
-bubble-correction gate of each flash ADC slice placed at the slice pitch ([rtl.md](rtl.md)),
-level shifters, a few gates of glue logic next to analog blocks. Anything larger is synthesized logic and belongs
-in a digital box.
-
-### How it would be built
-
-- **Device maps**: a `stdcell` kind, one entry per library (by prefix) rather than per cell: the cell name is the
-  subcircuit name, the terminals are the subcircuit's ports in netlist order, no parameters.
-- **Placing**: the cells are fixed GDS, not PCells. Load the library GDS once (from `$PDK_ROOT/<pdk>/libs.ref/
-  <lib>/gds/`) and copy the used cells into the layout, or register it as a KLayout library so instances stay
-  references. The sidecar records library and cell as for PCells.
-- **Terminals**: from the cells' pin labels; `schematic.terminals` already has a `pinlabels` finder (used for the
-  sky130A MOM capacitors). The sky130 cells' VPB/VNB pins are on the wells, not on metal, so they are checked as
-  body terminals are today (left out unless tied).
-- **Rows**: the site width and row height from the library's LEF (sky130 `hd`: 0.46 x 2.72 um). sky130's `hd`
-  cells have no taps of their own, so **Place in row** adds `tapvpwrvgnd` cells at the latch-up spacing (`lu_max`,
-  item 2's calculation) and ends rows with the library's end caps if it has them.
-- **LVS**: the schematic netlist instantiates the cells as subcircuits; both engines need the library's SPICE/CDL
-  netlist included (netgen's PDK setup already knows the standard cells; KLayout's deck gets the CDL as an
-  include). Test on a two-cell chain in both engines first.
-
-### What makes it hard
-
-The cells are DRC-clean on their own grid. Placement alongside analog devices needs grid and spacing checks.
-Use the existing [flight-line pin access](../guide/routing.md#flight-lines-to-pin-access) when testing landings on narrow
-metal1 standard-cell pins.
-
-**Realistic:** yes, about 2 weeks including rows and taps.
+Done (SCH-4): imported as the library's cells, placed in rows with taps and end caps, and signed off with the
+library's netlist in both LVS engines. See [schematic.md](../guide/schematic.md#standard-cells).
 
 ## Generators not on the roadmap
 
