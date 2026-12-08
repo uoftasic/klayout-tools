@@ -592,9 +592,11 @@ def _blank_spice_subckts(text, names):
 def netgen_matched(text):
     """True when netgen's report says the circuits match: its final result is "Circuits match uniquely." and it
     found no property errors. With W or L differing netgen still prints that final result, followed by "Property
-    errors were found."."""
+    errors were found."; when the differing device sits in a subcell, the "Property errors were found." line can be
+    missing, and only the list "The following cells had property errors:" names the subcell."""
     return (re.search(r"^Final result:\s+Circuits match uniquely\.", text, flags=re.M) is not None
-            and "Property errors were found" not in text)
+            and "Property errors were found" not in text
+            and "had property errors" not in text)
 
 
 def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, blackboxes=()):

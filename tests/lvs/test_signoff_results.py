@@ -40,6 +40,11 @@ class TestNetgenMatched(unittest.TestCase):
         self.assertFalse(signoff.netgen_matched("Netlists do not match.\n\nFinal result: Netlists do not match.\n"))
         self.assertFalse(signoff.netgen_matched("Circuits match uniquely.\n"))     # no final result
 
+    def test_property_errors_in_a_subcell_are_not_a_match(self):
+        # a resized device inside a placed cell: no "Property errors were found." line, only the cell list
+        self.assertFalse(signoff.netgen_matched("Final result: Circuits match uniquely.\n.\n\n"
+                                                "The following cells had property errors:\n my_inv\n"))
+
 
 class TestTclWord(unittest.TestCase):
     def test_one_word(self):
