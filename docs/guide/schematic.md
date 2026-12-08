@@ -247,6 +247,9 @@ layout from `$PDK_ROOT/<pdk>/libs.ref/<library>/gds/`, and linked like a PCell i
 - **Terminals** are the ports of the library's SPICE subcircuit, in that order (the order xschem's
   `sky130_stdcells` symbols write). The pins are the cell's labels on metal. The well pins (sky130A's VPB and
   VNB, gf180mcuD's VNW and VPW) are labelled on the wells, so like a tapless MOS body they are not checked.
+  Instead, Check connectivity lists a cell whose row has no well-tap cell ("standard cell in a row without a well
+  tap"; the row is the cells and taps abutting it side by side) and the cell is then not clean: its wells would
+  float and LVS fail on the well pins. Place standard cells in rows adds the taps.
 - A netlist that includes the library's SPICE keeps the cells as cells; they are not flattened into transistors.
 - A cell changed in the schematic (`inv_2` to `inv_1`) is replaced where the old one was on the next update.
 
@@ -280,12 +283,15 @@ Once a block has its own layout, the level above places that cell instead of fla
    those the cell was drawn with (the report says which and why: "cell inv is drawn with wn=1; this instance has
    wn=3") or when asked (`flatten=`); blocks whose ports have no label are reported.
 3. Each cell keeps its own link, check and update: a block's insides are its own cell's business, the parent
-   checks only its pins. An update of the parent reports instances of blocks whose ports changed.
+   checks only its pins. The parent's Check connectivity also checks each placed block's cell and lists, as
+   "block inv: …", a block whose own check is not clean (an open inside it would otherwise show only at LVS); the
+   parent is then not clean. An update of the parent reports instances of blocks whose ports changed.
 4. LVS compares block by block: the cells are named like the subcircuits (both engines).
 
 Or from a flat import: **Make block from room** turns a laid-out room into the block's cell (its own link made
 from the block's subcircuit, its ports labelled) and places it for every room of the block with the same
-parameters; rooms whose devices differ stay rooms, reported.
+parameters; rooms whose devices differ stay rooms, reported. Vias across the room's edge stay in the parent, joining
+the block's wires to the ones outside.
 
 The link file holds one entry per cell (format `sdl2`) once there is more than one; a layout with one linked cell
 keeps the `sdl1` file it always had. `tests/schematic/test_blocks.py`. `tests/schematic/test_rooms.py`: a four-channel inverter chain, one

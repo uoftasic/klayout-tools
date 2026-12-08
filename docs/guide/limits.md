@@ -29,6 +29,10 @@ it describes. Status per item is in the [roadmap](../ROADMAP.md); things waiting
 | Move with routing does not move a route 1 µm wide or wider | **Unroute** the connection (Route > Unroute connection), move the device, and route it again with the Route tool or Ctrl+click on its flight line |
 | A supply pin of an RTL block on a side edge (met5) cannot be reached by the Route tool | Draw a short met4 landing from the pin onto the strap by hand, then route to the landing. Pins on the top and bottom edges (met4) are reached directly |
 | After an RTL block is hardened again, its dashed pin-plan outlines can show the pins' old places | Cosmetic: the block is hardened with the pins where they were placed; only the outlines lag |
+| **Sign off** (Magic and netgen) reports an LVS mismatch on a layout with a matched array's dummy units: netgen keeps them | Use **Run LVS** (the KLayout deck), which leaves out dummies (source, gate and drain on one net); Magic DRC from Sign off still applies |
+| A gf180mcuD transistor at the minimum L (0.28 um) fails M1.2a in both DRC decks: Magic's gate pad is 0.21 um from the source and drain metal | Use L 0.35 um or more ([schematic.md](schematic.md#limits)) |
+| On sky130A, a route next to a MIM capacitor can break the capacitor's rules (capm.2b, capm.8, capm.11) or met3's wide-metal spacing (met3.3d): the router does not yet keep away from the plates | Keep other nets' met3 and via2 about 1.4 um from the capacitor's bottom plate; run **DRC visible area** after routing near a capacitor and reroute what it marks |
+| **Copy room** onto a room of another shape can overlap the next room or device and short nets (the status bar lists the overlap, the check marks the short) | Undo, move the rooms apart (or place them with Place again, mode park), then copy again |
 | Show in layout from xschem does nothing and xschem says KLayout is not listening | Another KLayout already holds the port: close it, or start both programs with the same `KT_LAYOUT_PORT`. `python3 -m klayout_tools doctor` says which |
 
 ## Steps done by hand

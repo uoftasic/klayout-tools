@@ -224,6 +224,27 @@ class TestPlaceInRow(unittest.TestCase):
         self.assertIn("VGND", res.opens)             # the two VGND rails are apart
         self.assertEqual(res.shorts, [])
 
+    def test_untapped(self):
+        """A standard cell whose row has no well tap is a finding of the check (its wells float: LVS fails on
+        VPB/VNB while the connectivity is complete); Place in row clears it, and a row whose taps are deleted
+        has it again."""
+        from klayout_tools import pdk as rules
+        from klayout_tools.core import props
+        from klayout_tools.schematic import check, importer, stdcells
+        for pdk, text in (("sky130A", SKY), ("gf180mcuD", GF)):
+            with self.subTest(pdk):
+                layout, top, _, sc = _import(text, pdk)
+                res = check.check(layout, top, sc, rules.get(pdk))
+                self.assertEqual([n for n, _ in res.untapped], ["x1", "x2"])
+                self.assertFalse(res.clean)
+                self.assertIn("2 standard cells in a row without a well tap", res.summary())
+                stdcells.place_in_row(layout, top, list(importer.instances_by_name(top).values()), pdk, rows=1)
+                self.assertEqual(check.check(layout, top, sc, rules.get(pdk)).untapped, [])
+                for inst in [i for i in top.each_inst() if i.property(props.STDCELL_FILL)]:
+                    inst.delete()
+                self.assertEqual([n for n, _ in check.check(layout, top, sc, rules.get(pdk)).untapped],
+                                 ["x1", "x2"])
+
     def test_refused(self):
         import klayout.db as db
         from klayout_tools.schematic import importer, stdcells

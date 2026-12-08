@@ -45,6 +45,13 @@ def _braces_balance(text):
     return depth == 0
 
 
+def deck_threads(default=None):
+    """Threads for one run of a PDK deck or kpex (``core.threads``: ``KT_DECK_THREADS``, else ``default``; None
+    leaves the deck's own default, every core for sky130A LVS)."""
+    from klayout_tools.core.threads import tool_threads
+    return tool_threads(default)
+
+
 KLAYOUT_FLAGS = {"feol": "true", "beol": "true", "offgrid": "true", "floating_met": "false",
                  "seal": "false", "thr": "1"}
 
@@ -342,7 +349,17 @@ def extract_ld(gds, top, work, model, pdk="sky130A"):
 #     only as C elements, not X: the copy translates both.
 #   gf180mcuD: xschem's lvs_format writes M elements with units (W=1u), and
 #     bipolar transistors as subcircuits (XQ1) where the deck reads only Q
-#     elements: the copy drops the X.
+#     elements: the copy drops the X. MIM capacitors come as subcircuits too
+#     (XC1 P M cap_mim_2f0fF c_width=5e-6 c_length=5e-6 m=1), which the deck
+#     drops without a word: the copy writes them as C elements with W, L and M,
+#     from which the deck's reader computes the plate area and perimeter its
+#     MIM class compares. The deck has no
+#     variant switch (only the DRC deck has): gf180mcuD's stack (5 metals, 11K
+#     top, MIM option B between metal4 and metal5) is given as metal_level,
+#     metal_top and mim_option, or it extracts MIM against metal5 of a 6LM stack.
+#     It finds a MIM only where the mim_l_mk marker (117/10) touches its plate;
+#     Magic's cell has none, so the GDS is compared through a copy with the
+#     marker drawn over each plate (_gf180_mim_marker).
 # Both: schematic_simplify=true, or the deck combines parallel devices on
 # the layout side only. gf180mcuD also needs combine=true, or a multi-finger
 # device stays one device per finger on the layout side.
@@ -350,7 +367,8 @@ KLAYOUT_LVS = {
     "sky130A": {"deck": ("libs.tech", "klayout", "lvs", "sky130.lvs"), "top": "top_cell",
                 "flags": {"convert_subckts": "true", "schematic_simplify": "true"}, "scale": "1e-6"},
     "gf180mcuD": {"deck": ("libs.tech", "klayout", "tech", "lvs", "gf180mcu.lvs"), "top": "topcell",
-                  "flags": {"variant": "D", "schematic_simplify": "true", "combine": "true"}, "scale": None},
+                  "flags": {"variant": "D", "metal_level": "5LM", "metal_top": "11K", "mim_option": "B",
+                            "schematic_simplify": "true", "combine": "true"}, "scale": None},
 }
 
 
@@ -363,7 +381,7 @@ def _with_stdcells(text, pdk):
 def _for_deck(text, pdk):
     """The schematic as the PDK's KLayout deck reads it (see KLAYOUT_LVS)."""
     if pdk == "sky130A":
-        return _diode_params(text)
+        return _sky130_element_letters(_diode_params(text))
     if pdk == "gf180mcuD":
         # xschem writes the bipolar transistors as subcircuits (XQ1 C B E S npn_...); the deck builds them only
         # from Q elements
@@ -375,8 +393,50 @@ def _for_deck(text, pdk):
         head, mark, cells = text.partition(stdcells.MARK)
         if mark:
             text = head + mark + re.sub(r"^[xX](?=\S*(?:\s+\S+){4}\s+[np]fet_\S+(?:\s|$))", "M", cells, flags=re.M)
-        return _poly_resistors(text, pdk)
+        return _gf180_mim(_poly_resistors(text, pdk))
     return text
+
+
+def _gf180_mim(text):
+    """xschem's ``XC1 P M cap_mim_2f0fF c_width=5e-6 c_length=5e-6 m=2`` as the gf180mcuD deck reads a MIM
+    capacitor: ``CC1 P M cap_mim_2f0fF W=5e-06 L=5e-06 M=2``, a C element whose plate area and perimeter the
+    deck's reader computes from W, L (metres) and M."""
+    def fix(m):
+        name, nets, model, params = m.groups()
+        p = {k.lower(): v for k, v in re.findall(r"\b(\w+)\s*=\s*(\S+)", params)}
+        try:
+            w, l = float(p["c_width"]), float(p["c_length"])
+            n = float(p.get("m", "1"))
+        except (KeyError, ValueError):
+            return m.group(0)
+        return "C%s %s %s W=%.12g L=%.12g M=%.12g" % (name, nets, model, w, l, n)
+    return re.sub(r"^[xX](\S+)\s+(\S+\s+\S+)\s+(cap_mim_\w+)\s+(.*)$", fix, text, flags=re.M | re.I)
+
+
+GF180_FUSETOP, GF180_MIM_L_MK = (75, 0), (117, 10)
+
+
+def _gf180_mim_marker(gds, work):
+    """``gds``, or a copy in ``work`` with gf180mcuD's MIM length marker (117/10) drawn over each MIM plate
+    (fusetop, 75/0) of a cell that has plates but no marker (Magic's cap_mim cells), so the LVS deck finds the
+    capacitors. The marker is a marker layer only: DRC and the GDS for tapeout are unchanged."""
+    import klayout.db as db
+    ly = db.Layout()
+    ly.read(gds)
+    plate = ly.find_layer(*GF180_FUSETOP)
+    if plate is None:
+        return gds
+    mark = ly.layer(*GF180_MIM_L_MK)
+    changed = False
+    for cell in ly.each_cell():
+        if not cell.shapes(plate).is_empty() and cell.shapes(mark).is_empty():
+            cell.shapes(mark).insert(cell.shapes(plate))
+            changed = True
+    if not changed:
+        return gds
+    out = os.path.join(work, "mim_marked_" + os.path.basename(gds))
+    ly.write(out)
+    return out
 
 
 def _poly_resistors(text, pdk):
@@ -412,6 +472,38 @@ def _diode_params(text):
         line = re.sub(r"\barea\s*=\s*(\S+)", lambda a: "A=%.12g" % (float(a.group(1)) * 1e-12), line, flags=re.I)
         return re.sub(r"\bperim\s*=\s*(\S+)", lambda a: "P=%.12g" % (float(a.group(1)) * 1e-6), line, flags=re.I)
     return re.sub(r"^[xX]\S*\s.*$", fix, text, flags=re.M)
+
+
+# The sky130A deck turns a device subcircuit line into the element its instance name starts with (``XM1`` -> M
+# element ``1``), so a transistor named ``CP1`` (``XCP1``) would be read as a capacitor. The letter each device
+# class needs, by its model; capacitors are rewritten as C elements elsewhere (_diode_params, _sky130_mim_for_deck).
+_SKY130_LETTERS = (
+    (re.compile(r"sky130_fd_pr__(?:special_|esd_)?[np]fet_", re.I), "M"),
+    (re.compile(r"sky130_fd_pr__res_", re.I), "R"),
+    (re.compile(r"sky130_fd_pr__diode_", re.I), "D"),
+    (re.compile(r"sky130_fd_pr__(?:npn|pnp)_", re.I), "Q"),
+)
+
+
+def _sky130_element_letters(text):
+    """Each sky130 device line's instance name made to start with its element letter after the ``X``
+    (``XCP1 ... sky130_fd_pr__pfet_01v8`` -> ``XMCP1``), as the deck picks the element from that letter. Names
+    are not compared, so only the letter matters."""
+    def fix(m):
+        line = m.group(0)
+        words = line.split()
+        models = [w for w in words[1:] if "=" not in w]
+        if not models:
+            return line
+        model = models[-1]
+        for pattern, letter in _SKY130_LETTERS:
+            if pattern.match(model):
+                name = words[0]
+                if name[1:2].upper() == letter or name[1:2].isdigit() and letter == "M":
+                    return line
+                return name[0] + letter + line[1:]
+        return line
+    return re.sub(r"^[xX]\S*[ \t][^\n]*$", fix, text, flags=re.M)
 
 
 def _sky130_mim_for_deck(text):
@@ -540,9 +632,13 @@ def klayout_lvs_job(gds, top, schematic, work, pdk="sky130A", substrate=None, *,
     for p in (report, extracted):
         if os.path.exists(p):
             os.remove(p)
+    if pdk == "gf180mcuD":
+        gds = _gf180_mim_marker(os.path.abspath(gds), work)
     rd = {"input": os.path.abspath(gds), cfg["top"]: top, "report": report, "schematic": sch,
           "target_netlist": extracted, "run_mode": "deep"}
     rd.update(cfg["flags"])
+    if pdk == "sky130A" and deck_threads():
+        rd["thr"] = str(deck_threads())       # the sky130A deck uses every core unless told
     if substrate:
         rd["lvs_sub"] = substrate
     deck = os.path.join(PDK_ROOT, pdk, *cfg["deck"])

@@ -51,6 +51,24 @@ Neither deck works on these schematics with its defaults. All five points are in
 5. **gf180mcuD: `combine=true`.** Without it the gf180 deck keeps one device per
    finger on the layout side, so an nf=2 device never matches its schematic line
    (found on the routed gf180mcuD 5T OTA, which then matches).
+6. **gf180mcuD: the metal stack.** The LVS deck has no `variant` switch (only the DRC
+   deck has): gf180mcuD's stack is passed as `metal_level=5LM metal_top=11K
+   mim_option=B`, or the deck takes a 6-metal stack and looks for the MIM between
+   metal5 and metal6.
+7. **gf180mcuD: MIM capacitors.** xschem writes them as subcircuits (`XC1 P M
+   cap_mim_2f0fF c_width=5e-6 c_length=5e-6 m=1`), which the deck drops without a
+   message, and the deck finds a MIM only where the `mim_l_mk` marker (117/10)
+   touches its plate, which Magic's cell does not draw. Before this, a MIM was
+   checked on neither side and a layout with a disconnected top plate matched. The
+   helper writes the lines as C elements with `W`, `L` and `M` (the deck's reader
+   computes the plate area and perimeter from them) and compares a copy of the GDS
+   with the marker drawn over each plate. `tests/lvs/test_klayout_lvs.py` checks a
+   matching size and, as negative controls, another size and an extra capacitor.
+8. **sky130A: the element letter.** The deck turns `X` device lines into the element
+   their name starts with (`XM1` is the M element `1`), so a transistor named `CP1`
+   (`XCP1`, common in charge pumps) was read as a capacitor and the run stopped. The
+   copy puts the device's letter in front of such names (`XMCP1`); names are not
+   compared.
 
 Plus, for tapless units: the deck names the substrate `sky130_gnd` (sky130A).
 When the schematic ties bulks to Magic's `VSUBS` without making it a pin, pass

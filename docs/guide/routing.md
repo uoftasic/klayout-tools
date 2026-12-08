@@ -137,7 +137,11 @@ two pieces is where the route may start and end, and every other shape on a rout
 
 * **Grid.** Nodes every 0.05 um in a window around the connection (3 um margin, widened to 9 and 24 um when
   nothing is found), one plane per routing layer: li, met1, met2, met3 on sky130A (li only to reach li-only
-  terminals such as Magic's guard rings: it costs 4 per um), metal1 to metal3 on gf180mcuD.
+  terminals such as Magic's guard rings: it costs 4 per um), metal1 to metal3 on gf180mcuD. A link with a MIM
+  capacitor adds the metals up to its top-plate terminal (met4 for sky130A's `cap_mim_m3_1`, met5 for
+  `cap_mim_m3_2`, metal4 and metal5 for gf180mcuD's `cap_mim_2p0fF`; the rule table's `MIM_TOP`), and a link with an
+  RTL block the next metal up for its supply pins. Check connectivity, the Route tool and Route all use the same
+  metals.
 * **Legal nodes.** A wire is a square of its layer's minimum width moved from node to node. A node is free when it
   is outside every obstacle grown by half the wire and then by the spacing (the wide-metal spacing next to shapes
   wider than the rule's threshold) with round corners: the distance is Euclidean, as the decks measure it, so a

@@ -27,6 +27,8 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
+from klayout_tools.core.threads import tool_threads
+
 from . import config as configs
 from . import record
 
@@ -148,7 +150,7 @@ def run_many(decks, parallel=None, smoke=True, resume=True, memory_gb=MEMORY_GB,
                         os.remove(p)
     if todo:
         cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 4)
-        workers = min(len(todo), parallel or max(1, cores // 4))
+        workers = min(len(todo), parallel or tool_threads(max(1, cores // 4)))      # KT_DECK_THREADS caps it
         with ThreadPoolExecutor(workers) as pool:
             for i, o in zip(todo, pool.map(lambda i: _run(decks[i], timeout, memory_gb, require_results, before_run),
                                                   todo)):

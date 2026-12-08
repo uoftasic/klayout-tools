@@ -95,6 +95,66 @@ class TestGf180ResistorLines(unittest.TestCase):
         self.assertEqual(signoff._for_deck(text, "sky130A"), text)
 
 
+class TestSky130ElementLetters(unittest.TestCase):
+    """The sky130A deck picks the element from the letter after the X: a transistor named CP1 must not be read as a
+    capacitor (found on a charge pump); no tools needed."""
+
+    def test_rewrite(self):
+        from klayout_tools.verify import signoff
+        text = ("XCP1 VCTRL UPB CPP VDD sky130_fd_pr__pfet_01v8 L=0.5 W=2 nf=1 m=1\n"
+                "XM1 D G S B sky130_fd_pr__nfet_01v8 L=0.15 W=1\n"
+                "XFB P M B sky130_fd_pr__res_xhigh_po_0p35 L=20 mult=1\n"
+                "XDA A K sky130_fd_pr__diode_pw2nd_05v5 area=1e12 perim=4e6\n"
+                "x1 IN OUT VDD VSS dcell\n"
+                "XINV A VSS VSS VDD VDD Y sky130_fd_sc_hd__inv_1\n")
+        out = signoff._for_deck(text, "sky130A").splitlines()
+        self.assertEqual(out[0], "XMCP1 VCTRL UPB CPP VDD sky130_fd_pr__pfet_01v8 L=0.5 W=2 nf=1 m=1")
+        self.assertEqual(out[1], "XM1 D G S B sky130_fd_pr__nfet_01v8 L=0.15 W=1")
+        self.assertTrue(out[2].startswith("XRFB P M B "), out[2])
+        self.assertTrue(out[3].startswith("XDA A K "), out[3])
+        self.assertEqual(out[4:], text.splitlines()[4:])
+
+
+class TestGf180MimLines(unittest.TestCase):
+    """xschem's gf180mcuD MIM lines are subcircuit calls the deck drops without a word, which made every MIM
+    capacitor pass unchecked; the copy writes them as C elements with W, L and M. No tools needed."""
+
+    def test_rewrite(self):
+        from klayout_tools.verify import signoff
+        text = "XC1 TOP B0 cap_mim_2f0fF c_width=5e-6 c_length=5e-6 m=2\nM1 D G S B nfet_03v3 L=0.5u W=4u nf=2\n"
+        out = signoff._for_deck(text, "gf180mcuD").splitlines()
+        self.assertEqual(out[0], "CC1 TOP B0 cap_mim_2f0fF W=5e-06 L=5e-06 M=2")
+        self.assertEqual(out[1], "M1 D G S B nfet_03v3 L=0.5u W=4u nf=2")
+
+
+@unittest.skipUnless(HAVE_GF, "needs klayout, Magic and gf180mcuD")
+class TestGf180Mim(_Work):
+    """A Magic MIM capacitor with its plates labelled: matched at its size, not at another size or count (before,
+    the deck neither read the schematic's MIM nor extracted Magic's, and both of these matched)."""
+
+    def test_mim(self):
+        import klayout.db as db
+        import klayout_magic_pcells as kmp
+        from klayout_tools.verify import signoff
+        self.assertIsNotNone(kmp.register("gf180mcuD"))
+        ly = db.Layout()
+        ly.dbu = 0.001
+        top = ly.create_cell("capt")
+        cap = ly.create_cell("cap_mim_2p0fF", "gf180mcu_magic", {"w": 5, "l": 5})
+        top.insert(db.CellInstArray(cap.cell_index(), db.Trans()))
+        top.shapes(ly.layer(46, 10)).insert(db.DText("A", db.DTrans(-3.5, 0)))     # metal4: bottom plate
+        top.shapes(ly.layer(81, 10)).insert(db.DText("B", db.DTrans(0, 0)))        # metal5: top plate
+        gds = self.path("gf_mim", "capt.gds")
+        ly.write(gds)
+        line = "XC%d A B cap_mim_2f0fF c_width=%s c_length=5e-6 m=1\n"
+        cases = {"good": (line % (1, "5e-6"), True), "wide": (line % (1, "6e-6"), False),
+                 "two": (line % (1, "5e-6") + line % (2, "5e-6"), False)}
+        for name, (body, want) in cases.items():
+            sch = self.write(os.path.join("gf_mim", name + ".spice"), ".subckt capt A B\n%s.ends\n" % body)
+            ok, info = signoff.klayout_lvs(gds, "capt", sch, self.dir("gf_mim", name), pdk="gf180mcuD")
+            self.assertEqual(ok, want, (name, info["circuits"]))
+
+
 @unittest.skipUnless(HAVE_SKY, "needs klayout, Magic and sky130A")
 class TestSky130Inverter(_Inverter):
     PDK = "sky130A"

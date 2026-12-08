@@ -42,7 +42,7 @@ the items below.
 
 ## Where things stand
 
-Package version 0.16.0. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
+Package version 0.16.1. GitHub CI runs every suite on pull requests that touch code, designs, tests or CI, in
 the pinned iic-osic-tools 2026.11 image.
 
 | Area | What exists | PDKs | Guide |

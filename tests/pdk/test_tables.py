@@ -59,7 +59,14 @@ class TestLegacyTables(unittest.TestCase):
 
     def test_gen(self):
         from klayout_tools.gen import rules
-        _close(self, _j(rules.PDKS), self.legacy["gen"], "gen")
+        # gf180mcuD's stack goes on to metal5 through via4 since the MIM top plate is routed (it is a 5-metal
+        # stack); the snapshot ends at metal4 with no cut above it
+        tables = _j(rules.PDKS)
+        stack = tables["gf180mcuD"]["stack"]
+        self.assertEqual(stack[3][3:], ["via4", 0.26, 0.26, 0.06, 0.06])
+        self.assertEqual(stack[4], ["met5", 0.44, 0.5625, None, 0, 0, 0, 0])
+        tables["gf180mcuD"]["stack"] = stack[:3] + [stack[3][:3] + [None, 0, 0, 0, 0]]
+        _close(self, tables, self.legacy["gen"], "gen")
 
     def test_centroid(self):
         from klayout_tools.core import overlays

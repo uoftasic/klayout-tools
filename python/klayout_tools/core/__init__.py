@@ -6,6 +6,7 @@
     core.actions   menu and toolbar actions by ID, for menus, the sidebar and tests
     core.sidecar   where a layout's sidecar and work folder are, and reading and writing the sidecar
     core.dirty     content fingerprints and changed areas of a cell (live DRC, cached abstracts)
+    core.threads   the cap on threads per tool run while tests run side by side (KT_DECK_THREADS)
 
 ``core`` imports nothing else from klayout-tools, so any package may import it.
 """

@@ -11,6 +11,25 @@ What klayout-tools can do now, what is still to come, and what each version adde
 
 Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the work on one item.
 
+## 0.16.1 (2026-12-08)
+
+- KLayout LVS on sky130A reads a transistor whose instance name starts with C, R, D or Q (`XCP1`, a charge-pump
+  device) as the device its model names, instead of stopping on it (VER-4).
+  ([guide](docs/guide/lvs.md#settings-the-decks-need))
+- KLayout LVS on gf180mcuD extracts MIM capacitors and compares their size, and runs on the 5-metal stack with
+  the 11K top metal and MIM option B that the layouts use; before, a missing or resized MIM cap could match
+  (VER-4, PDK-4). VIA_STACK on gf180mcuD reaches metal5 (PDK-4).
+- The router uses the metals up to the top plate of the MIM caps in the layout and the metal an RTL block's
+  pins are on, so their connections route (TPO-1). ([guide](docs/guide/routing.md#in-klayout))
+- Make block from room keeps wires with bends and the vias that cross the room's edge, so the block and its
+  parent stay connected; Check connectivity on the parent lists each placed block whose own check is not clean
+  (SCH-5). ([guide](docs/guide/schematic.md#blocks-kept-as-cells))
+- Check connectivity lists a standard cell whose row has no well tap: its wells would float and LVS fail on the
+  well pins (SCH-4). ([guide](docs/guide/schematic.md#standard-cells))
+- `scripts/check.sh` runs test modules four at a time (`-j`), caps the threads of the PDK decks, kpex, ngspice
+  and CACE while it does, names the skipped tests, stops processes a test left running and removes what the
+  tests leave in `/tmp`; the fast tier runs in about a minute and a half.
+
 ## 0.16.0 (2026-12-08)
 
 - Standard cells in schematic-driven layout: a schematic instance of a library cell (sky130A `sky130_fd_sc_*`,

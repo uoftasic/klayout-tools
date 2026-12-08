@@ -150,10 +150,11 @@ class Session:
         self._store(layout, cell.name, data, path, pdk)
         return report
 
-    def check(self, layout, cell, path=None):
+    def check(self, layout, cell, path=None, _seen=None):
         """Opens, shorts and floating terminals of ``cell`` against its schematic (sdl.check.Result), and the
         constraint file's findings when the schematic has one (``schematic.constraints``; a file that does not
-        load is a finding itself)."""
+        load is a finding itself), and the placed blocks whose own check is not clean (``Result.blocks``)."""
+        _seen = set() if _seen is None else _seen
         ln = self._need(layout, path, cell)
         cons = None
         file = constraints.for_layout(ln["sidecar"], ln.get("layout") or path)
@@ -165,7 +166,23 @@ class Session:
                 problems = [("constraint file", p, None) for p in e.problems]
         res = chk.check(layout, cell, ln["sidecar"], pdk_rules.get(ln["pdk"]), cons)
         res.constraints = problems + res.constraints
+        res.blocks = self._block_findings(layout, cell, path, ln["sidecar"], _seen)
         return res
+
+    def _block_findings(self, layout, cell, path, sc, seen):
+        """[(block cell, Result)] of the linked blocks placed in ``cell`` whose own check is not clean, each block
+        checked once (its own blocks too)."""
+        linked = self.blocks(layout, cell, path)
+        out = []
+        for name in sorted({spec.get("cell") for spec in sc["instances"].values()
+                            if (spec or {}).get("kind") == "block"}):
+            if name not in linked or name in seen:
+                continue
+            seen.add(name)
+            res = self.check(layout, layout.cell(name), path, _seen=seen)
+            if not res.clean:
+                out.append((name, res))
+        return out
 
     def update(self, layout, cell, netlist_path=None, path=None, flatten=()):
         """ECO: re-import the schematic (by default the one the link names) onto the placed layout."""

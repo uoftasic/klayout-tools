@@ -57,6 +57,7 @@ class Table:
         self.connect = list(mod.CONNECT)
         self.touch = list(mod.TOUCH)
         self.cut_out = list(getattr(mod, "CUT_OUT", []))
+        self.mim_top = dict(getattr(mod, "MIM_TOP", {}))   # MIM cell -> metal of its top-plate terminal
         self.density = getattr(mod, "DENSITY", None)     # pattern density rules (PLT-6); None where not ported
         self.pvt = getattr(mod, "PVT", None)             # simulation corners, supply, temperatures (SIM-7)
         self.stdcells = dict(getattr(mod, "STDCELLS", {}))   # standard-cell libraries by cell prefix (SCH-4)

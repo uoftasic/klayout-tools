@@ -17,6 +17,7 @@ A netlist subcircuit instance whose model starts with a library prefix of the ru
 
 import os
 
+from klayout_tools.core import props
 from klayout_tools.pdk import stdcells as lib_files
 
 KIND = "stdcell"
@@ -42,6 +43,51 @@ def load(layout, pdk, library, cell):
         raise RuntimeError("standard-cell library %s has no cell %s" % (library, cell))
     out = layout.create_cell(cell)
     out.copy_tree(src.cell(cell))
+    return out
+
+
+def untapped(layout, top, sidecar, pdk):
+    """[(instance name, DBox)] of the linked standard cells of ``top`` whose row has no well-tap cell: the cells
+    and taps that abut each other side by side form a row, and a row of a library that has a tap cell
+    (``STDCELLS``'s "tap") needs one, or its wells float and LVS fails on the well pins (VPB, VNB) while the
+    connectivity check, which does not check wells, says nothing. Rooms > Place standard cells in rows adds the
+    taps."""
+    from .importer import instances_by_name
+    linked = {n: i for n, i in instances_by_name(top).items()
+              if (sidecar["instances"].get(n) or {}).get("kind") == KIND}
+    if not linked:
+        return []
+    libs = lib_files.libraries(pdk)
+    taps = {conf["tap"] for conf in libs.values() if conf.get("tap")}
+    cells = {i.cell.name for i in linked.values()}
+    with_tap = {c for c in cells if (lib_files.library_of(pdk, c) or {}).get("tap")}
+    if not with_tap:
+        return []
+    eps = 2 * layout.dbu
+    pieces = [(i.dbbox(), i.cell.name in taps) for i in top.each_inst()
+              if i.cell.name in taps or i.cell.name in cells or i.property(props.STDCELL_FILL)]
+
+    def beside(a, b):                       # side by side in one row: touching, mostly the same height
+        if not a.enlarged(eps, -eps).overlaps(b):
+            return False
+        return min(a.top, b.top) - max(a.bottom, b.bottom) > 0.5 * min(a.height(), b.height())
+
+    out = []
+    for name, inst in sorted(linked.items()):
+        if inst.cell.name not in with_tap:
+            continue
+        row, todo, tapped = {id(inst)}, [inst.dbbox()], False
+        seen = set()
+        while todo and not tapped:
+            box = todo.pop()
+            for k, (b, is_tap) in enumerate(pieces):
+                if k in seen or not beside(box, b):
+                    continue
+                seen.add(k)
+                tapped = tapped or is_tap
+                todo.append(b)
+        if not tapped:
+            out.append((name, inst.dbbox()))
     return out
 
 

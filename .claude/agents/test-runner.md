@@ -16,7 +16,8 @@ that, with the path you tried; do not clone anything.
 ```sh
 KMP_REPO=<path> scripts/in_image.sh 'scripts/check.sh'                 # fast tier
 KMP_REPO=<path> scripts/in_image.sh 'scripts/check.sh route matching'  # named suites (folders under tests/)
-KMP_REPO=<path> scripts/in_image.sh 'scripts/check.sh full'            # everything, ~25 min
+KMP_REPO=<path> scripts/in_image.sh 'scripts/check.sh full'            # everything
+KMP_REPO=<path> scripts/in_image.sh 'scripts/check.sh -j 2 schematic'  # fewer modules at a time (default 4)
 KMP_REPO=<path> scripts/in_image.sh 'python3 -m unittest tests.route.test_move.TestMove.test_x'  # one test
 ```
 
@@ -31,12 +32,13 @@ If Docker is not running or the image is missing, report that and stop.
 Keep it under ~25 lines:
 
 1. The command run, and overall **passed** / **FAILED**.
-2. The per-step table `check.sh` prints (label, seconds, result, skip count).
+2. The per-suite table `check.sh` prints (label, seconds, result, skip count), its wall time, the skipped
+   tests it lists by name, and any "killed N process(es)" line.
 3. **Skips that matter**: if a suite related to the change skipped most of its tests, say so and why (from the
    skip reason: no Magic, no xschem, no Xvfb, no klayout-tools in salt…). A pass with those skips is not
    evidence the change works.
 4. For each failure: the test id, the assertion or exception line, and the 1–3 most relevant traceback lines
-   in this repo's code (file:line). Read the log files `check.sh` names for this. Don't paste whole logs.
+   in this repo's code (file:line). Read the per-module log files `check.sh` names for this. Don't paste whole logs.
 5. If a failure looks environmental (missing tool, PDK, timeout, Docker) rather than a code bug, say so.
 
 Don't guess at fixes beyond a one-line pointer to where the failure comes from.

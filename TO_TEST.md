@@ -46,6 +46,11 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 
 ## Generators
 
+- [ ] **Metal mesh undo** (GEN-1): draw a metal mesh over a box, edit it, then undo twice; the mesh is gone.
+  Found: `tests.gui.test_sdl_gui.TestSdlGui.test_menu_and_check` fails about one run in three with the mesh still
+  there after the second undo, and passes when run again. Lead: the live check after an edit records its own
+  undo step, so the second undo takes that step instead of the mesh.
+
 - [ ] **Generators > Via wall around selection...**: the opening and DRC work; LVS was only checked on a cell
   without devices. Found: without a top-level label the wall's VSS label is not a port (expected; worth a line
   in the guide).

@@ -42,10 +42,16 @@ class Result:
     well_groups: list = field(default_factory=list)    # [(name, reason, DBox)]: stale shared wells and taps
     abutments: list = field(default_factory=list)      # [(a, b, reason, DBox)]: recorded abutments that no longer
     #                                                    hold (schematic.abut, PLC-3), a warning
+    untapped: list = field(default_factory=list)        # [(instance, DBox)]: standard cells in a row with no well tap
+    #                                                    (schematic.stdcells.untapped): their wells float
+    blocks: list = field(default_factory=list)          # [(block cell, its Result)]: placed blocks whose own check
+    #                                                    is not clean (Session.check), which the top's check can't
+    #                                                    see: it takes a block by its port labels
 
     @property
     def clean(self):
-        return not (self.opens or self.shorts or self.floating or self.rings or self.well_groups)
+        return not (self.opens or self.shorts or self.floating or self.rings or self.well_groups or self.untapped
+                    or self.blocks)
 
     def summary(self):
         text = "%d terminals on %d nets: %d open (%d flight lines), %d short, %d floating" % (
@@ -57,6 +63,11 @@ class Result:
             text += ", %d floating guard ring%s" % (len(self.rings), "s" if len(self.rings) > 1 else "")
         if self.well_groups:
             text += ", %d stale shared well or tap findings" % len(self.well_groups)
+        if self.untapped:
+            text += ", %d standard cell%s in a row without a well tap" % (len(self.untapped),
+                                                                          "s" if len(self.untapped) > 1 else "")
+        for name, res in self.blocks:
+            text += "; block %s: %s" % (name, res.summary())
         if self.placement:
             text += "; %d devices outside their room or in another" % len(self.placement)
         if self.abutments:
@@ -268,14 +279,26 @@ def ring_net(layout, top, sidecar, inst):
 
 
 def routing_layers(sidecar, table):
-    """The metals the router and the flight lines use: the PDK's ``ROUTING_LAYERS``, and the next metal up when
-    the link holds an RTL block, whose supply pins and power straps are on it (met4 on sky130A, RTL-6)."""
+    """The metals the router and the flight lines use: the PDK's ``ROUTING_LAYERS``, then up the stack to the
+    highest metal a linked device's terminal needs: the next metal up when the link holds an RTL block, whose
+    supply pins and power straps are on it (met4 on sky130A, RTL-6), and a MIM capacitor's top-plate metal
+    (the table's ``mim_top``: met4 for sky130A's cap_mim_m3_1)."""
     layers = list(ROUTING_LAYERS.get(table.name, ()))
-    if layers and any("rtl" in (spec or {}) for spec in (sidecar.get("instances") or {}).values()):
-        metals = [entry[0] for entry in table.stack]
-        if layers[-1] in metals and metals.index(layers[-1]) + 1 < len(metals):
-            layers.append(metals[metals.index(layers[-1]) + 1])
-    return layers
+    if not layers:
+        return layers
+    metals = [entry[0] for entry in table.stack]
+    if layers[-1] not in metals:
+        return layers
+    top = metals.index(layers[-1])
+    for spec in (sidecar.get("instances") or {}).values():
+        spec = spec or {}
+        if "rtl" in spec:
+            top = max(top, min(metals.index(layers[-1]) + 1, len(metals) - 1))
+        metal = table.mim_top.get(spec.get("cell"))
+        if metal in metals:
+            top = max(top, metals.index(metal))
+    return layers + metals[metals.index(layers[-1]) + 1:top + 1]
+
 
 def check(layout, top, sidecar, table, constraints=None):
     """Opens, shorts, floating terminals and the rest of ``Result`` of ``top`` against its schematic link; with
@@ -381,6 +404,8 @@ def check(layout, top, sidecar, table, constraints=None):
                 clusters.add(net.cluster_id)
         if not clusters & tied:
             res.rings.append((inst.cell.basic_name(), inst.dbbox(), ring_net(layout, top, sidecar, inst)))
+    from . import stdcells
+    res.untapped = stdcells.untapped(layout, top, sidecar, table.name)
     from .debug import parameter_differences
     from . import well_groups
     _, res.well_groups = well_groups.state(top, sidecar)
@@ -446,6 +471,12 @@ def to_rdb(res, top_name, dbu=0.001, r=None):
         cat = r.create_category("constraint %s: %s" % (group, msg))
         item = r.create_item(cell.rdb_id(), cat.rdb_id())
         item.add_value(box if box is not None else msg)
+    for name, box in res.untapped:
+        cat = r.create_category("standard cell %s: no well tap in its row (Place standard cells in rows)" % name)
+        r.create_item(cell.rdb_id(), cat.rdb_id()).add_value(box)
+    for name, sub in res.blocks:
+        cat = r.create_category("block %s: %s" % (name, sub.summary()))
+        r.create_item(cell.rdb_id(), cat.rdb_id()).add_value("check the block's own cell")
     for path in res.missing_rooms:
         cat = r.create_category("missing room %s" % path)
         r.create_item(cell.rdb_id(), cat.rdb_id()).add_value("room %s is in the sidecar but not in the layout" % path)

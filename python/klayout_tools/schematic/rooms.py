@@ -278,7 +278,7 @@ def wires(layout, top, sidecar, table, path):
     """[(layer name, Shape)] of the top cell's metal and cuts that belong to room ``path``: shapes touching its
     rectangle on a net of its devices (found by extraction)."""
     from .check import extract
-    from .terminals import terminals as find_terminals
+    from .terminals import inside_point, terminals as find_terminals
     room = read(layout, top)[path]
     l2n, regions = extract(layout, top, table)
     ours = set()
@@ -301,7 +301,8 @@ def wires(layout, top, sidecar, table, path):
             pts = (db.Region(poly) & db.Region(rect))
             if pts.is_empty():
                 continue
-            inside = next(iter(pts.each())).bbox().center()
+            # a point on the metal: the centre of an L-shaped wire's box is off it (the wire was left behind)
+            inside = inside_point(next(iter(pts.each())), layout.dbu)
             net = l2n.probe_net(regions[name], inside)
             if net is not None and net.cluster_id in ours:
                 out.append((name, sh))
@@ -477,6 +478,8 @@ def make_block(layout, top, sidecar, table, path, block_sidecar):
         for name, sh in here:
             if sh.is_valid():
                 rest = db.Region(sh.polygon) - prect
+                if not rest.is_empty() and name in cuts:
+                    continue                    # a cut across the room's edge stays in the top, joining both sides
                 if not rest.is_empty() and name not in cuts:
                     _insert(top.shapes(layout.layer(*table.layer(name))), rest, _tags(sh))
                 sh.delete()

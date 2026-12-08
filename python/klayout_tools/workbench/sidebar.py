@@ -319,6 +319,7 @@ class LayoutSidebar:
         self._refresh_tools(cv, link, self._rtl_room(view, cv, link))
 
         connectivity = self.sdl.last if self.sdl.last_context == key and link else None
+        whole_cell = cv.cell.dbbox() if cv is not None and cv.cell is not None else pya.DBox()
         opens, connectivity_issues = [], []
         if connectivity:
             for net, lines in connectivity.opens.items():
@@ -332,6 +333,10 @@ class LayoutSidebar:
                                        for name, box, net in getattr(connectivity, "rings", ()))
             connectivity_issues.extend((f"Shared well or tap  ·  {name}: {reason}", box)
                                        for name, reason, box in connectivity.well_groups)
+            connectivity_issues.extend(("No well tap  ·  %s" % name, box)
+                                       for name, box in getattr(connectivity, "untapped", ()))
+            connectivity_issues.extend(("Block  ·  %s: %s" % (name, sub.summary()), whole_cell)
+                                       for name, sub in getattr(connectivity, "blocks", ()))
             connectivity_issues.extend(("No access  ·  %s %s" % (t.instance or "", t.name),
                                         pya.DBox(t.at, t.at).enlarged(0.5, 0.5))
                                        for t in connectivity.unavailable)

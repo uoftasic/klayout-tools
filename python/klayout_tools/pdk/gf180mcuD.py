@@ -21,7 +21,8 @@ PIN = {"metal1": (34, 10), "metal2": (36, 10), "metal3": (42, 10), "metal4": (46
 LABEL = dict(PIN)
 
 STACK = [("metal1", "via1", "via1_enc", "via1_enc"), ("metal2", "via2", "via2_enc", "via2_enc"),
-         ("metal3", "via3", "via3_enc", "via3_enc"), ("metal4", None, None, None)]
+         ("metal3", "via3", "via3_enc", "via3_enc"), ("metal4", "via4", "via4_enc", "via4_enc"),
+         ("metal5", None, None, None)]
 
 # Connectivity for net extraction (see sky130A.py).
 CONDUCTORS = ("comp", "poly2", "metal1", "metal2", "metal3", "metal4", "metal5")
@@ -32,6 +33,11 @@ TOUCH = []
 # device bodies that are not wires: poly2 under RES_MK (a poly resistor), and via4 on FuseTop (the MIM top
 # plate) rather than on metal4; extraction subtracts them
 CUT_OUT = [("poly2", "res_mk"), ("via4", "fusetop")]
+
+# The metal a MIM capacitor's top-plate terminal is on (``schematic.terminals.cap_terminals``: above the cut that lands
+# on the plate), by Magic cell: the router and the flight lines reach up to it when the link has one
+# (``schematic.check.routing_layers``). Magic's cap_mim_2p0fF is MIM option B, between metal4 and metal5.
+MIM_TOP = {"cap_mim_2p0fF": "metal5"}
 
 RULES = {
     "comp_w": R(0.22, "DF.1a", "drm", kind="width", on="comp"),

@@ -381,6 +381,8 @@ def simulate(deck, timeout=3600, threads=None, record=True, memory_gb=None, requ
     Writes ``<deck>.run.json`` (``sim.record``) unless ``record`` is False, whether the run succeeds or not.
     Raises RuntimeError when ngspice fails, or measures nothing and ``require_results``."""
     import time
+    from klayout_tools.core.threads import tool_threads
+    threads = threads or tool_threads()            # KT_DECK_THREADS, while tests run side by side
     if threads:
         with open(deck) as f:
             text = f.read()

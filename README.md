@@ -136,14 +136,18 @@ Inside an IIC-OSIC-TOOLS container, with klayout-magic-pcells checked out next t
 pointing at it):
 
 ```sh
-scripts/check.sh              # fast tier: about 35 s, no Magic, netgen, xschem or GUI runs
+scripts/check.sh              # fast tier: about 90 s, no Magic, netgen, ngspice, xschem or GUI runs
 scripts/check.sh schematic route    # named suites
-scripts/check.sh full         # every suite and tests/verify: about 25 minutes
+scripts/check.sh full         # every suite and tests/verify
+scripts/check.sh -j 2 full    # two test modules at a time instead of four (-j 1: one at a time)
 ```
 
 `scripts/check.sh` sets `PDK=sky130A KMP_PDKS=sky130A KMP_PDK=sky130A` (the container's default PDK is
-IHP SG13G2, which the tests don't use) and prints each step's time and skip count; `scripts/check.sh times`
-times every module on its own, to revise the fast tier. By hand, one suite is
+IHP SG13G2, which the tests don't use) and runs the test modules four at a time (`-j`, or `KT_JOBS`). The
+modules that start an X server take turns, and each PDK deck, kpex, ngspice or CACE run gets two threads or
+jobs (`KT_DECK_THREADS`), so a run uses about eight cores. It prints each suite's time and skip count, then the skipped tests by name,
+kills any process a module left running, and removes the temporary files of the modules that passed;
+`scripts/check.sh times` times every module on its own, to revise the fast tier. By hand, one suite is
 `python3 -m unittest discover -s tests/<suite> -t .` with those variables set.
 
 `tests/gui` runs KLayout under Xvfb and skips without klayout-tools in `~/.klayout/salt` (`scripts/check.sh` links both

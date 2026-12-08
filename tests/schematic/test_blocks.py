@@ -202,6 +202,55 @@ class TestBlocks(unittest.TestCase):
         self.assertTrue(self.s.check(self.ly, top, self.gds).clean)
         self.verify(spice)
 
+    def test_make_block_bent_wires(self):
+        """A bent wire of a room (one L-shaped polygon, as the router and boolean edits leave them) goes into the
+        block: the net was probed at the centre of each shape's box, which for an L is off the metal, so the wire
+        was left behind and the block had an open the top's check could not see. An open inside a block is now a
+        finding of the top's check."""
+        from klayout_tools import route
+        from klayout_tools.schematic import check, rooms
+        db = self.db
+        top = self.ly.create_cell("top")
+        spice = self.write("chain.spice", CHAIN.replace(" WN=3", ""))
+        self.s.import_netlist(self.ly, top, spice, path=self.gds, pdk="sky130A")
+        sc = self.s.link(self.ly, self.gds, top)["sidecar"]
+        rt = route.Router(self.ly, top, self.T)
+        for net, pairs in check.check(self.ly, top, sc, self.T).pairs.items():
+            for a, b in pairs:
+                if a.instance.startswith("x1/") and b.instance.startswith("x1/"):
+                    rt.route(a, b, net, insert=True)
+        box = rooms.read(self.ly, top)["x1"]["box"]
+        # an L of met1 from the corner of one of the room's met1 wires, inward: one polygon whose box centre is off
+        # the metal
+        name, wire = next((n, sh) for n, sh in rooms.wires(self.ly, top, sc, self.T, "x1") if n == "met1")
+        b = wire.dbbox()
+        w = 0.14
+        sx = 1 if b.left - box.left < box.right - b.right else -1
+        sy = 1 if b.bottom - box.bottom < box.top - b.top else -1
+        x0, y0 = (b.left if sx > 0 else b.right), (b.bottom if sy > 0 else b.top)
+        pts = [(x0, y0), (x0 + sx * 1.0, y0), (x0 + sx * 1.0, y0 + sy * w), (x0 + sx * w, y0 + sy * w),
+               (x0 + sx * w, y0 + sy * 1.0), (x0, y0 + sy * 1.0)]
+        ell = db.DPolygon([db.DPoint(x, y) for x, y in pts])
+        self.assertFalse(ell.inside(ell.bbox().center()))
+        li = self.ly.find_layer(*self.T.layer("met1"))
+        shape = top.shapes(li).insert(ell)
+        self.assertTrue(box.contains(ell.bbox().p1) and box.contains(ell.bbox().p2))
+        self.assertIn(shape, [sh for n, sh in rooms.wires(self.ly, top, sc, self.T, "x1")])
+        self.s.make_block(self.ly, top, "x1", self.gds)
+        inv = self.ly.cell("inv")
+        self.assertTrue(self.s.check(self.ly, inv, self.gds).clean, self.s.check(self.ly, inv, self.gds).summary())
+        self.assertEqual(self.s.check(self.ly, top, self.gds).blocks, [])
+        # an open inside the block: reported by the top's check, which is then not clean
+        for name in ("li", "mcon", "met1", "via", "met2"):
+            li = self.ly.find_layer(*self.T.layer(name))
+            for sh in list(inv.shapes(li).each()) if li is not None else ():
+                if not sh.is_text():
+                    sh.delete()
+        res = self.s.check(self.ly, top, self.gds)
+        self.assertEqual([name for name, _ in res.blocks], ["inv"])
+        self.assertFalse(res.clean)
+        self.assertIn("block inv:", res.summary())
+
     def tagged(self, cell):
         from klayout_tools.route.branches import ownership
         return [(li, sh) for li in self.ly.layer_indexes() for sh in cell.shapes(li).each()

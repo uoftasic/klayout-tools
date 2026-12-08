@@ -44,6 +44,11 @@ def netlist_path(work, cell, mode):
     return os.path.join(work, "%s_%s.spice" % (cell, mode))
 
 
+def _deck_threads():
+    from klayout_tools.verify.signoff import deck_threads
+    return deck_threads(min(8, os.cpu_count() or 1))
+
+
 def job(gds, cell, work, pdk="sky130A", schematic=None, mode="RC", threads=None, reduce=None, extra=()):
     """{"cmd": [argv], "cwd", "env", "result", "netlist"} for a kpex 2.5D run of ``cell`` in ``gds``.
 
@@ -62,7 +67,7 @@ def job(gds, cell, work, pdk="sky130A", schematic=None, mode="RC", threads=None,
             os.remove(stale)
     cmd = ["kpex", "extract", "--pdk", pdk, "--gds", os.path.abspath(gds), "--cell", cell, "--2.5D",
            "--mode", mode, "--out-dir", os.path.join(work, "run"), "--out-result", result,
-           "--out-netlist", out, "--threads", str(threads or min(8, os.cpu_count() or 1))]
+           "--out-netlist", out, "--threads", str(threads or _deck_threads())]
     if schematic:
         cmd += ["--schematic", os.path.abspath(schematic)]
     if reduce:

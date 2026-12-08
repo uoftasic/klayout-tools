@@ -19,12 +19,19 @@ PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
 @unittest.skipUnless(shutil.which("cace") and shutil.which("ngspice") and shutil.which("xschem")
                      and os.path.isdir(os.path.join(PDK_ROOT, "sky130A")), "needs cace, ngspice, xschem and sky130A")
 class TestCace(unittest.TestCase):
+    @staticmethod
+    def jobs():
+        """CACE's -j (its default is every core) from KT_DECK_THREADS, when tests run side by side."""
+        from klayout_tools.core.threads import tool_threads
+        n = tool_threads()
+        return ["-j", str(n)] if n else []
+
     def run_sheet(self, design, sheet, parameter):
         folder = os.path.join(REPO, "designs", design, "sky130A")
         with tempfile.TemporaryDirectory(prefix="cace_") as runs:
             env = dict(os.environ, PDK="sky130A", PDK_ROOT=PDK_ROOT)
             p = subprocess.run(["cace", "cace/%s.yaml" % sheet, "--source", "schematic", "-p", parameter, "--no-plot",
-                                "--no-progress-bar", "--run-path", runs],
+                                "--no-progress-bar", "--run-path", runs] + self.jobs(),
                                cwd=folder, env=env, capture_output=True, text=True, timeout=1800)
         out = p.stdout + p.stderr
         self.assertEqual(p.returncode, 0, out[-3000:])

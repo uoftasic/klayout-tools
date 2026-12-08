@@ -163,14 +163,14 @@ an opening when a route would cross a wall.
 
 - **Rules.** They are in the shared table `python/klayout_tools/pdk/gf180mcuD.py`: COMP 0.22/0.28,
   Contact 0.22 at 0.25 with 0.07 COMP enclosure, Nplus/Pplus 0.16 around
-  COMP, n-well 0.12 around an n-tap and at least 0.86 wide, Metal1-4 and
-  Via1-3.
+  COMP, n-well 0.12 around an n-tap and at least 0.86 wide, Metal1-5 and
+  Via1-4.
 - **No li.** The ring's contacts land on Metal1 directly, so the ring
   always has Metal1.
-- **Via stacks.** They span met1 to met4.
+- **Via stacks.** They span met1 to met5 (gf180mcuD has five metals).
 
 `tests/gen/test_gf180.py` runs every case through the PDK's
 `gf180mcu.drc` (decks=all,-density, variant D) and Magic's gf180mcuD
-DRC: p-tap, n-tap and L-shaped rings, and met1-met2, met1-met4 and a
+DRC: p-tap, n-tap and L-shaped rings, and met1-met2, met1-met4, met1-met5 and a
 3 x 1.2 um met1-met3 stack are clean in both. A negative control (a
 0.1 um Metal1 wire) fails M1.1 in both, which shows the deck runs.

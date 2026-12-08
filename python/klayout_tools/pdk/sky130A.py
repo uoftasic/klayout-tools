@@ -53,6 +53,11 @@ CUT_OUT = [("poly", "poly_res"), ("diff", "diff_res"), ("li", "li_res"), ("met1"
            ("met2", "met2_res"), ("met3", "met3_res"), ("met4", "met4_res"), ("met5", "met5_res"),
            ("via3", "capm"), ("via4", "cap2m")]
 
+# The metal a MIM capacitor's top-plate terminal is on (``schematic.terminals.cap_terminals``: above the cut that lands
+# on the plate), by Magic cell: the router and the flight lines reach up to it when the link has one
+# (``schematic.check.routing_layers``).
+MIM_TOP = {"sky130_fd_pr__cap_mim_m3_1": "met4", "sky130_fd_pr__cap_mim_m3_2": "met5"}
+
 RULES = {
     # ---- diffusion and tap
     "diff_w": R(0.15, "difftap.1", kind="width", on="diff"),
