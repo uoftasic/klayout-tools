@@ -309,8 +309,16 @@ class SdlUI:
         except OSError as e:
             text = "xschem-tools link: port %s is taken (%s); Show in layout and Push to layout from xschem " \
                    "will not reach this KLayout" % (port or listener.port(), e.strerror or e)
-            print("klayout-tools: " + text)
+            # flushed: KLayout's stdout is often a pipe or a file, and a buffered line is lost when KLayout is
+            # ended; the status line after startup, which would otherwise write over it
+            print("klayout-tools: " + text, flush=True)
             self.mw.message(text, 10000)
+            again = pya.QTimer(self.mw)
+            again.singleShot = True
+            again.interval = 2000
+            again.timeout = lambda: self.mw.message(text, 10000)
+            again.start()
+            self._port_taken = again
             return None
         self.listener.on_drop = self._unwatch
         self._watch(self.listener.fileno())
