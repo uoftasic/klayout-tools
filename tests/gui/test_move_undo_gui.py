@@ -36,6 +36,7 @@ class TestMoveUndoGui(unittest.TestCase):
                 notes = json.load(f)
             self.assertNotIn("error", notes, notes.get("error"))
             self.assertEqual(notes["moved"], [True, True])
+            self.assertEqual(notes["dither"], {"move": [1], "drag": 1})
             self.assertTrue(notes["tapeout"])
             self.assertEqual(notes["blocked"]["unchanged"], True)
             self.assertEqual(notes["blocked"]["still_picked"], True)

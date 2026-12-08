@@ -71,7 +71,7 @@ class DragPlugin(pya.Plugin):
         return set(layout.layer_indexes()) - hidden
 
     # -- drawing ----------------------------------------------------------------------------------------
-    def _marker(self, shape, color, dither=0, style=0, width=1):
+    def _marker(self, shape, color, dither=1, style=0, width=1):     # dither 1: hollow (0 is solid)
         m = pya.Marker(self.view)
         m.set(shape)
         m.color = m.frame_color = color

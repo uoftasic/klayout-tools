@@ -62,6 +62,10 @@ def run():
         # picked (the script-drawn wiring becomes the router's), then Esc: nothing stays behind
         assert tool.pick(instances_by_name(cv.cell)["XM1"].dbbox().center())
         adopted = tagged()
+        # the preview's pick box is an outline (dither 1), not a solid fill (0) that hides the green or red
+        from klayout_tools.route import drag_ui
+        notes["dither"] = {"move": sorted({m.dither_pattern for m in tool.markers}),
+                           "drag": drag_ui.DragPlugin(v)._marker(pya.DBox(0, 0, 1, 1), 0xffd000).dither_pattern}
         tool.key_event(move_ui.ESCAPE, 0)
         events()
         notes["cancel"] = {"adopted": adopted > tags0, "tags_back": tagged() == tags0,

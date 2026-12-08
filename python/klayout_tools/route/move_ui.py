@@ -122,7 +122,7 @@ class MovePlugin(pya.Plugin):
         marker = pya.Marker(self.view)
         marker.set(self.box.moved(self.delta.to_dtype(self.layout.dbu)))
         marker.frame_color = color
-        marker.dither_pattern = 0
+        marker.dither_pattern = 1          # hollow: KLayout's pattern 0 is a solid fill that hides the preview
         self.markers.append(marker)
         if plan:
             for shape in plan.removed:
@@ -130,7 +130,7 @@ class MovePlugin(pya.Plugin):
                 marker.set(shape.polygon.to_dtype(self.layout.dbu))
                 marker.frame_color = 0xa0a0a0
                 marker.line_style = 2
-                marker.dither_pattern = 0
+                marker.dither_pattern = 1
                 self.markers.append(marker)
             for route in plan.routes:
                 for region in route.shapes.values():
