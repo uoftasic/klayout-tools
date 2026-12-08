@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO
+from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
@@ -28,7 +29,7 @@ class TestArraysGui(unittest.TestCase):
             for f in ("ota5t_cc.sch", "ota5t_cc.constraints.yaml"):
                 shutil.copy(os.path.join(SOURCE, f), work)
             out = os.path.join(work, "notes.json")
-            env = dict(os.environ, ARR_OUT=out, ARR_WORK=work, PDK="sky130A")
+            env = klayout_env(work, ARR_OUT=out, ARR_WORK=work, PDK="sky130A")
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "arrays_gui.py")],
                                env=env, capture_output=True, text=True, timeout=600)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])

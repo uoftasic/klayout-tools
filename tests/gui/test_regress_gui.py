@@ -15,6 +15,7 @@ import time
 import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO
+from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
@@ -45,8 +46,8 @@ class TestRegressGui(unittest.TestCase):
             xschem = subprocess.Popen(["xvfb-run", "-a", "xschem", "--rcfile", RC, "--tcl",
                                        "set xschem_listen_port %d" % port, "ota5t.sch"], cwd=work,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            env = dict(os.environ, REG_OUT=out, REG_GDS=os.path.join(work, "ota5t.gds"), PDK="sky130A",
-                       KT_XSCHEM_PORT=str(port))
+            env = klayout_env(work, REG_OUT=out, REG_GDS=os.path.join(work, "ota5t.gds"), PDK="sky130A",
+                              KT_XSCHEM_PORT=str(port))
             time.sleep(5)                                     # xschem listening before KLayout asks it
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "regress_gui.py")],
                                env=env, capture_output=True, text=True, timeout=600)

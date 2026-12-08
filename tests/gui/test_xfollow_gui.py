@@ -15,6 +15,7 @@ import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO
 from tests.schematic.test_xprobe import RC, _free_port
+from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
@@ -45,8 +46,8 @@ class TestXfollowGui(unittest.TestCase):
                 self.assertLess(time.monotonic(), deadline, "xschem did not start listening")
                 time.sleep(0.5)
             out = os.path.join(work, "notes.json")
-            env = dict(os.environ, OUT=out, GDS=os.path.join(work, "ota5t.gds"), PDK="sky130A",
-                       KT_XSCHEM_PORT=str(port))
+            env = klayout_env(work, OUT=out, GDS=os.path.join(work, "ota5t.gds"), PDK="sky130A",
+                              KT_XSCHEM_PORT=str(port))
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "xfollow_gui.py")],
                                env=env, capture_output=True, text=True, timeout=300)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])

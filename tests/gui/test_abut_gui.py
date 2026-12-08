@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 from tests.power._util import HAVE_MAGIC
+from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
@@ -52,7 +53,7 @@ class TestAbutGui(unittest.TestCase):
         try:
             gds = self.fixture(work)
             out = os.path.join(work, "notes.json")
-            env = dict(os.environ, ABUT_OUT=out, ABUT_GDS=gds, PDK="sky130A")
+            env = klayout_env(work, ABUT_OUT=out, ABUT_GDS=gds, PDK="sky130A")
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "abut_gui.py")],
                                env=env, capture_output=True, text=True, timeout=300)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])

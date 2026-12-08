@@ -15,6 +15,7 @@ import tempfile
 import unittest
 
 from tests.power._util import HAVE_MAGIC, REPO
+from tests.gui import klayout_env
 
 from klayout_tools.core import sidecar  # noqa: E402
 
@@ -34,8 +35,8 @@ class TestSdlGui(unittest.TestCase):
             shutil.copy(os.path.join(src, "ota5t.gds.kt.json"), sidecar.path(gds))
             shutil.copy(os.path.join(src, "ota5t.spice"), os.path.join(work, "ota5t.spice"))
             out = os.path.join(work, "out.json")
-            env = dict(os.environ, SDL_GUI_OUT=out, SDL_GUI_GDS=gds, PDK="sky130A",
-                       SDL_GUI_REPO=os.path.join(REPO, "tests"))
+            env = klayout_env(work, SDL_GUI_OUT=out, SDL_GUI_GDS=gds, PDK="sky130A",
+                              SDL_GUI_REPO=os.path.join(REPO, "tests"))
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "sdl_gui.py")],
                                env=env, capture_output=True, text=True, timeout=300)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])

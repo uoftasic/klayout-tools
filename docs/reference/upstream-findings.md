@@ -234,3 +234,32 @@ ext2spice -p cace_extfiles -o bandgap_rcx.spice
 quit -noprompt
 ```
 
+
+## Found by the GUI tests on IIC-OSIC-TOOLS 2026.11 (`tests/gui`)
+
+### 39. JKU LayerShortcuts: a modal Shortcut Conflict question when a sky130A layout is shown
+
+Kind: usability. Status: not filed. Repository: iic-jku/klayout-layer-shortcuts 0.22 (`pymacros/layer_shortcuts_plugin.py`,
+`check_for_ambiguous_shortcuts`; unchanged at 9c4ce9b), bundled in IIC-OSIC-TOOLS 2026.08 and 2026.11 (KLayout 0.30.11 and
+0.30.14). When a view with a sky130A layout is created or becomes current, the plug-in compares its keys with KLayout's
+bindings. KLayout binds `0` (Box Only) and `1` (Top Level Only) by default, and `pdks/sky130.json` also uses `0` and `1`,
+so it asks "Shortcut Conflict" with `QMessageBox.question`, a modal box, from a zero-delay timer. Answering No leaves
+the bindings as they were, so the question comes back. A script that drives KLayout from a timer and opens a sky130A
+layout stops there until someone answers: `tests/gui/actions_gui.py` hung for its 900 s timeout in both images.
+Plain KLayout with only the image's packages shows the box too (`mw.create_layout("sky130A", 1)` under Xvfb). Suggested
+fix: ask once and remember the answer, or leave keys that are already bound to KLayout alone and say so in the status
+bar. The GUI tests run with a KLayout home that holds only klayout-tools and klayout-magic-pcells
+(`tests/gui/__init__.py`).
+
+### 40. EM export panel: AttributeError on a cellview without a cell
+
+Kind: bug. Status: not filed. Repository: VolkerMuehlhaus/klayout_em_export 0.4.0, bundled in IIC-OSIC-TOOLS 2026.11;
+the same code at v0.6.1 (ae8b3f5). `EMPanel._view` (`panel.py`) accepts a cellview with a layout and no cell, and
+`refresh` then calls `gui.region_source`, whose `cell_note` reads `cv.cell.name`: "AttributeError: 'NoneType' object
+has no attribute 'name'" (`gui.py:572`), printed by KLayout as a warning. The panel is open by default, and
+the error comes from its `on_current_view_changed` and `on_active_cellview_changed` handlers, so any cellview that is
+active before it has a cell triggers it: `mw.create_layout(...)` before a top cell is set, a GDS file with no cells,
+and the overlay layout klayout-tools adds to each view (`view.create_layout` makes it active for a moment, before its
+top cell is set). In these runs the warning was the only effect: the panel refreshed without error once the active
+cellview had a cell. Suggested fix:
+treat `cv.cell is None` in `_view` like no layout.

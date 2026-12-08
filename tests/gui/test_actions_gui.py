@@ -29,8 +29,7 @@ class TestEveryAction(unittest.TestCase):
         work = tempfile.mkdtemp(prefix="actions_gui_")
         self.addCleanup(shutil.rmtree, work, True)
         out = os.path.join(work, "out.json")
-        # the user's other salt packages stay out: one of them asks about shortcut conflicts on every new view
-        env = dict(klayout_env(work), ACTIONS_GUI_OUT=out, ACTIONS_GUI_WORK=work, PDK="sky130A")
+        env = klayout_env(work, ACTIONS_GUI_OUT=out, ACTIONS_GUI_WORK=work, PDK="sky130A")
         p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "actions_gui.py")],
                            env=env, capture_output=True, text=True, timeout=900, stdin=subprocess.DEVNULL)
         self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])
