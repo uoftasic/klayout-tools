@@ -58,8 +58,11 @@ class DragPlan:
     violations: list = field(default_factory=list)   # [(rule text, DBox or DEdgePair)]
 
 
-def _simplify(nodes):
-    """``nodes`` without repeated points on a layer and without the middle of straight runs."""
+def _simplify(nodes, fold=0):
+    """``nodes`` without repeated points on a layer and without the middle of straight runs. ``fold`` (dbu): a
+    backtrack no longer than this (a wire that turns back on itself by a grid step, as a hand-routed leg can at
+    a corner, where its end was snapped to a pin's centre and the next leg starts on the track) is folded away:
+    its metal lies inside the wire's width."""
     out = []
     for n in nodes:
         if out and out[-1] == n:
@@ -68,8 +71,9 @@ def _simplify(nodes):
     k = 1
     while k < len(out) - 1:
         (la, a), (lb, b), (lc, c) = out[k - 1], out[k], out[k + 1]
-        if la == lb == lc and ((a.x == b.x == c.x) or (a.y == b.y == c.y)) and \
-                (b.x - a.x) * (c.x - b.x) >= 0 and (b.y - a.y) * (c.y - b.y) >= 0:
+        line = la == lb == lc and ((a.x == b.x == c.x) or (a.y == b.y == c.y))
+        ahead = (b.x - a.x) * (c.x - b.x) >= 0 and (b.y - a.y) * (c.y - b.y) >= 0
+        if line and (ahead or min(a.distance(b), b.distance(c)) <= fold):
             del out[k]
             k = max(k - 1, 1)
         else:
@@ -123,14 +127,15 @@ def _covered(layout, table, nodes, shapes):
 def chains(layout, cell, table, key):
     """The Chains of branch ``key``: its recorded legs, joined where one ends where the next starts."""
     out = []
+    fold = int(round(PITCH / layout.dbu))
     for _, _, nodes, shapes in _legs(layout, cell, table, key):
         if not _covered(layout, table, nodes, shapes):
             continue
         if out and out[-1].nodes[-1] == nodes[0]:
-            out[-1].nodes = _simplify(out[-1].nodes + nodes)
+            out[-1].nodes = _simplify(out[-1].nodes + nodes, fold)
             out[-1].shapes += shapes
         else:
-            out.append(Chain(key, _simplify(nodes), list(shapes)))
+            out.append(Chain(key, _simplify(nodes, fold), list(shapes)))
     for chain in out:
         chain.width = max((w for _, s in chain.shapes if (w := width_of(s))), default=None)
     return out
@@ -211,11 +216,11 @@ def moved(chain, run, offset):
                         "between two bends")
     a, b = nodes[run][1], nodes[run + 1][1]
     horizontal = a.y == b.y
-    for k, j in ((lo - 1, lo), (hi + 1, hi)):
+    for k, j, via in ((lo - 1, lo, lo != run), (hi + 1, hi, hi != run + 1)):
         p, q = nodes[k][1], nodes[j][1]
         if (p.x == q.x) != horizontal:
-            raise DragError("the wire goes on straight through the via at this run's end: drag a run "
-                            "between two bends")
+            raise DragError("the wire goes on straight %s at this run's end: drag a run between two bends"
+                            % ("through the via" if via else "(it turns back on itself there)"))
     out = list(nodes)
     for k in range(lo, hi + 1):
         out[k] = (nodes[k][0], nodes[k][1] + offset)
