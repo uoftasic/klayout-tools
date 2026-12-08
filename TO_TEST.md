@@ -6,97 +6,91 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 
 ## Routing and editing
 
-- [ ] **Move Routed with a wide (2 µm) branch:** dragging stays smooth and the preview appears once the cursor
-  rests. Note how long the drop takes (about 1.6 s on the Miller OTA headless). DRC and LVS clean afterwards
-  (RTE-11). Found: routes 1 um wide would not move (thinner ones do); left for later.
-- [ ] **Drag Segment** (RTE-10): route a connection with the Route tool round something, so it has a run
-  between two bends; hover it (outlined), drag it sideways: the preview turns green or red once the cursor
-  rests, the drop is one undo step, a red drop stays picked. Check the feel on the Miller OTA (each plan copies
-  the layout and extracts it twice), and that DRC and LVS stay clean after a few drags.
-- [ ] **Move Routed on the buck:** plans about 4× faster than before (router extraction on cell abstracts, RTE-13).
-- [ ] **Route tool hover** over a spot with no valid path, without Ctrl: no lag (RTE-13).
-- [ ] **Route to an RTL block's power** in `buck_ctrl` (RTL-6): start or end a route on the block's VPWR/VGND
-  pins or its met4 PDN straps; key `4` switches the wire to met4; Ctrl+click on the supply's flight line routes it;
-  Unroute takes a met4 leg back. (Fixed by adding met4 to the router's metals when the link holds an RTL block;
-  side-edge pins on met5 still need a hand-drawn met4 landing.)
+- [ ] **A 2 µm route of the Miller OTA's VOUT** (Unroute branch on the cap's VOUT wire, Route width 2, Ctrl+click
+  the flight line): KLayout DRC has no `via2.2` between the route's via arrays (fixed in the router), and the
+  Ctrl-hover preview, which stops at the hover search limit, says so in the status bar (RTE-11).
+- [ ] **Move with routing inside a block** (XM6 in `miller_output`, edited inside `ota_miller`): refused with a
+  message naming `ota_miller` and the nets its wiring lands on; a device nothing above lands on (XM3 in
+  `miller_input`) still moves and the top cell stays clean (RTE-3).
+- [ ] **Move Routed of the Miller OTA's cap up 1 to 3 µm** is refused ("would open an existing connection on VX"):
+  the 0.33 µm met4 run into the top plate is not extended. Down, left and right plan. Lead: `route/move.py`, the
+  extension of an owned branch on met4.
+- [ ] **Drag Segment and Move Routed previews** (RTE-10): the pick box is an outline now; the green or red of the
+  new wire shows at normal zoom. A run whose corner has a 50 nm backtrack (a hand-routed leg ending on a pin
+  centre) drags.
+- [ ] **Move Routed on the buck:** plans measured at a median 1.8 s (12 plans, load 6 on 6 cores), a drop 2.9 s:
+  about 3× faster than the 5.0 s before RTE-13, not the 4× recorded. Re-time on an idle machine.
+- [ ] **Route to an RTL block's power** in `buck_ctrl` (RTL-6): works (Ctrl-hover, Ctrl+click, key `4`, Unroute,
+  hand route; signoff clean). Found: the committed DVDD met4 extension has no branch tag, so Unroute ignores it
+  and Make wiring editable does not adopt it. Leads: `route/branches.py` `adopt` (its metal list),
+  `tools/route/adopt_designs.py`. The Route status hint "1-3: layer (0: li)" does not mention `4`.
 
 ## Placement (PLC-1, PLC-2, PLC-3)
 
-- [ ] **Rooms > Place again…** on the Miller OTA (hierarchical inverter: works). A schematic whose instance
-  name holds a pasted symbol file (as happens after fixing a symbol that did not show) is now refused with the
-  instance and the name to restore.
-- [ ] **"Working..." popups** on import, update, check, Place again, Route all, copy room, Device setup, ERC and
-  metal mesh: the popup and the wait cursor appear at once and go when the step ends (also when it fails).
-- [ ] **Rooms > Fit room to devices** after Place again overflowed a room, and on every room (nothing
-  selected): each room fits its devices plus the margin; one undo restores them.
-- [ ] **Rooms > Abut selected transistors** and **Chain selected transistors in a row** on a current mirror
-  and a series stack (guard off): the moved device lands on the shared strip, the flight line on that net goes,
-  one undo restores it. Then move one device away: Check connectivity lists the abutment as broken (PLC-3).
+- [ ] **Rooms > Place again…** with "Use schematic positions" on a schematic whose instance name holds a pasted
+  symbol file: refused with the instance and the name to restore (the refusal now also covers the symbol
+  positions Place again reads). Place again and its undo work on the Miller OTA.
+- [ ] **"Working..." popups:** seen within 0.1 s, and gone at the end, for import, update, check, Place again,
+  Route all and copy room. Still to check: Device setup's OK (not seen when XMLN2 became a finger), ERC, metal
+  mesh, a step that fails, and the wait cursor.
+- [ ] **Abut and Chain, then undo** (PLC-3): after one undo, Check connectivity lists no broken abutment (the
+  record is now on the instances and goes with the undo); moving an abutted device away still lists it.
 
 ## Generators
 
-- [ ] **METAL_MESH** from the library browser, then resize its outline: the result line follows; Convert To
-  PCell from a drawn polygon.
-- [ ] **Generators > Via wall around selection...**: an opening (Q) where a route crosses; DRC clean, LVS sees
-  the wall as the net. (Drawing it works.)
-- [ ] **PWR_FINGER rows and grid** (PWR-14): place `sky130_tools` > `PWR_FINGER` with W 400, finger width 20,
-  rows 4, grid stripe width 2: the form's result line names the rows and the grid; the cell shows the met3
-  stripes across the fingers and the met4 stripes along them; changing rows redraws it; a grid width of 4 shows
-  the error text. DRC and LVS clean from the Verify menu.
+- [ ] **Generators > Via wall around selection...**: the opening and DRC work; LVS was only checked on a cell
+  without devices. Found: without a top-level label the wall's VSS label is not a port (expected; worth a line
+  in the guide).
+- [ ] **PWR_FINGER rows and grid** (PWR-14): drawing, redraw and the grid error are right. The form's result
+  line now names the rows and the grid ("20 fingers of 20.000 um and 4 rows, met3/met4 grid of 2 um, …"); check
+  it in the form.
 - [ ] **PWR_FINGER on gf180mcuD** (PWR-7): in a gf180mcuD layout, place `gf180mcu_tools` > `PWR_FINGER` from the
   library browser; the Instance browser offers the 3.3 V devices (the 5 V ones appear with their L minimum), buses
   `metal2` or `metal2,metal3`, and refuses an L under the device's minimum with a message. Change W or the body
   option and look at the result line; one undo restores it. Routed examples: `designs/ldo/gf180mcuD/ldo.gds`
   (pass device) and `designs/buck/gf180mcuD/buck.gds` (both switches).
 
-- [ ] **CC_ARRAY** with Routing on, Guard ring auto and Trunks "left of the array, guard ring round the units
-  only": the ring hugs the units, the trunks are outside it; route to a trunk from the left.
-- [ ] **CC_ARRAY with a MIM unit**, Routing "common bottom plate + met5 top-plate trunks": the buses carry A, B
-  and BOT is the met3 sheet; route to them; change the devices to 1:2:4:8 and see the columns widen.
-- [ ] **CC_ARRAY > Diffusion between units: shared**: the units abut on their source stripes; the refusal
-  messages for separate sources and for nf=3 read clearly.
-- [ ] **CC_ARRAY with poly resistor units** (MAT-3): unit `res_xhigh_po_0p35` with `l=5 guard=0` on sky130A
-  (or `ppolyf_u_1k` with `w=1 l=5 guard=1` on gf180mcuD), Devices `A:4,B:4`, Routing "in series per device",
-  then "in parallel per device": the met4 trunks on the left carry `A_P`, `A_N`, `B_P`, `B_N` and `B`; the
-  refusal messages (array guard ring set, one column of narrow sky130A units) read clearly; route to a trunk.
-- [ ] **Metal mesh on a selected metal polygon** (GEN-1): a wide met1 rectangle with a via and a label on it;
-  the default `met1 plane` slots it only as the width rule needs, keeps metal round the via and label, one undo
-  restores the rectangle. Select the mesh and run the command again to edit it.
-- [ ] **CC_ARRAY near common centroid**: Devices `1:1:2:4:8:16:32`, style block: the array draws and the Report
-  line ends with the warning (A and B half a pitch off the centre); the warning is readable in the form. Common
-  centroid "exact only" turns it into the CC_ERROR marker. Same with an override such as `AABB`.
+- [ ] **CC_ARRAY Report with a dummy ring:** trunks beside the ring work, but the Report says "8 units + 0
+  dummies" with 24 units drawn (dummies=ring). Lead: `matching/pcell.py` (the summary is computed on the pattern
+  before the ring is added).
+- [ ] **CC_ARRAY with a MIM unit**, Routing "common bottom plate + met5 top-plate trunks": builds and widens for
+  1:2:4:8 (checked by script). Still to do: route to the buses, and look at the form. Open question: the A/B trunk
+  labels are on met4, not met5.
+- [ ] **CC_ARRAY with poly resistor units** (MAT-3): series and parallel build and the refusals read clearly
+  (checked by script). Still to do: route to a trunk (needs a linked schematic). The one-column refusal gives the
+  remedy but not the cause.
+- [ ] **CC_ARRAY near common centroid**: the warning and the CC_ERROR cases are right (checked by script); look at
+  how the long warning wraps in the form.
 
 ## Schematic and RTL
 
-- [ ] **Schematic > Device setup…** on the OTA: Detect, edit a group, OK; the constraint file is written and
-  **Place again** keeps each group in a row. **Show in layout** selects a row's devices. On the buck: a switch
-  to finger and to waffle and back; the width warning for the 2000 µm high side as a waffle.
-- [ ] **Schematic > Show connectivity** off with Live connectivity on: edits stay free of flight lines, the
-  status bar still reports; on again shows them.
-- [ ] **Schematic > Show device names**: each device's name on it, readable at any zoom you would work at;
-  follows a moved device; off removes it.
+- [ ] **Schematic > Device setup…** on the buck: waffle for the 2000 µm high side now shows its width warning at
+  once (it froze KLayout for about 3.5 min); OK builds it under the "Working..." popup. Then finger → waffle → back
+  to standard for XMLN2. Found: Show in layout zooms to the devices under the modal dialog.
+- [ ] **Schematic > Show device names**: names shown and follow a move; check turning it off and readability across
+  zooms.
 - [ ] **Follow xschem selection** (SCH-1): select a device or net in xschem, see it in KLayout.
 - [ ] **xschem-tools' Layout menu** (SCH-9, SCH-10): import an xschem `.sch`, or its netlist with the `.sch`
   next to it, and start xschem with the add-on on that `.sch`. **Check KLayout connection** answers; **Show selection in layout**
   (Ctrl+Shift+L) on two devices selects and zooms to them, and names any not in the layout; change a W in
   xschem, **Push to layout**: the update report appears in KLayout and one undo takes it back. With a second
-  KLayout already running, the second one says the port is taken.
-- [ ] **RTL supply pins** (RTL-6) and pin rotate, spread and groups (RTL-2) in the GUI.
-- [ ] **Check RTL pins after changing the cell library** (`rtl/ui.py` `_pin_preflight`): pick the edge entry
-  ("Move the left edge's pins onto its tracks"); the proposal puts each pin on the new library's track grid in
-  order, and Apply moves them in one undo step. (Fixes the earlier finding that placing displaced pins one at a
-  time only worked from the bottom of the list up.)
-- [ ] **Pin-plan overlay after a re-harden:** move a hardened block's pins, harden again; the dashed grey "RTL
-  pin plans" outlines (255/21) follow the new pins. Found (bug): they still show the old positions (RTL-2).
-  Leads: the pin-plan shift in `rtl/blocks.py` `accept_run` (instance origin vs room origin), and
-  `core/overlay_store.py` `sync_instances` not replacing a stale placement.
+  KLayout already running, the second one says the port is taken (its log line is now flushed). The KLayout side
+  answers ping, select and the error cases as the contract says.
+- [ ] **RTL supply pins lost once** (RTL-6): after Redo of the supply pins, Unroute clicks, Make wiring editable,
+  a deleted met4 extension, a Ctrl+click route and File > Save, the saved sidecar had no VPWR/VGND; not
+  reproduced. Leads: `core/overlay_store.py` (overlay re-sync), `rtl/blocks.py` (supply pins in the sidecar).
+- [ ] **RTL block settings mark the layout modified:** changing the cell library left no [+] in the title and the
+  sidecar on disk unchanged, so closing KLayout loses it. Lead: `rtl/ui.py` `settings_dialog` / `configure`.
+  Also: Harden RTL block… opens the settings with a Save button that starts the harden.
+- [ ] **Pin-plan overlay after a re-harden:** follows the new pins in `buck_ctrl`, where the room origin is the
+  instance origin; the earlier finding (old positions) needs a room whose block lands elsewhere. Leads:
+  `rtl/blocks.py` `accept_run` (instance origin vs room origin), `core/overlay_store.py` `sync_instances`.
 - [ ] **Compare library fit** on a gf180mcuD layout (RTL-9): one row per installed library.
 
 ## Tapeout (PLT-6)
 
-- [ ] **Verify > Tapeout checks (density, antenna):** Density and Antenna appear in the marker browser.
-- [ ] **Draw fill keepout**, then **Save tapeout GDS with fill…**: no fill inside the keepout; the saved GDS has
-  a `<top>_FILL` cell and no keepout layer.
 - [ ] **Fill on a chip-sized layout:**
-  `python3 -m klayout_tools.verify.fill chip.gds --fill chip_fill.gds --merge chip_filled.gds`
-  (add `--pdk gf180mcuD` there); open the merged GDS and look at the fill.
+  `python3 -m klayout_tools.verify.fill chip.gds --fill chip_fill.gds --merge chip_filled.gds` (the command
+  crashed at once before; fixed) and the same with `--pdk gf180mcuD`; open the merged GDS and look at the fill.
+  From Python, a 1000 × 900 µm chip of 48 bucks filled in 305 s within every density limit.
+- [ ] **File > Save lists the hidden overlay layout** next to the design. Lead: `core/overlay_store.py`.
