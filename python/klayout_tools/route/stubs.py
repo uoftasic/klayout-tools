@@ -10,7 +10,8 @@ keeping it out only when every schematic terminal and port still sits in the sam
     removed = stubs.remove(layout, cell, sidecar, table, window=box)  # shapes touching a DBox only
 
 Guard rings and other cells that are not schematic devices count as terminals of the net they are tied to
-(``anchors``), so their tie wires stay. Only shapes the router owns (``branches.ownership``) are candidates; device metal, block and hand-drawn
+(``anchors``), so their tie wires stay, and so does routing that wiring drawn in a cell placing this one lands on
+(``hier``). Only shapes the router owns (``branches.ownership``) are candidates; device metal, block and hand-drawn
 geometry stay. Cuts are tried before metal, and a metal shape under a cut that stays is kept (the cut needs its
 enclosure); one whose removal would add a width or spacing error nearby (a notch between two pieces of the net
 that stay) is kept too. Afterwards, pieces left under their layer's minimum area are grown as Grow small metal
@@ -23,6 +24,7 @@ from klayout_tools.core import props
 from klayout_tools.schematic import abstract
 from klayout_tools.schematic.check import cell_anchors, port_terminals
 
+from . import hier
 from .branches import ownership
 from .maze import Router, fix_min_area, net_terminals
 
@@ -84,12 +86,16 @@ def dead_ends(layout, cell, sidecar, table, window=None):
     base = _grouping(work, top, table, probes)
     names, cuts = _layers(work, table)
     box = window.to_itype(work.dbu) if window is not None else None
+    # wiring drawn in the cells that place this one may land on its routing: that routing is not a dead end
+    held = hier.holds(hier.above(work, top, table, box), work, table)
 
     def candidates():
         found = []
         for li, (_, is_cut) in names.items():
             for shape in top.shapes(li).each():
                 if ownership(shape) is None or (box is not None and not shape.bbox().touches(box)):
+                    continue
+                if li in held and not held[li].interacting(db.Region(shape.polygon)).is_empty():
                     continue
                 found.append((0 if is_cut else 1, shape.bbox().area(), li, shape))
         found.sort(key=lambda c: (c[0], c[1]))

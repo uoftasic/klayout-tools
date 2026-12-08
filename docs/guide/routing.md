@@ -317,6 +317,11 @@ hanging off it a later branch, as the router would have drawn them (`route.branc
 More tools > Route > Make wiring editable** does the same on demand. The reference designs are stored with
 their wiring adopted (`tools/route/adopt_designs.py`, rerun after regenerating a design).
 
+In a block placed in another cell, a move edits the block only. When wiring or a port label drawn in a cell that
+places the block lands on the device, or on block routing the move would replace, the move is refused and the
+message names that cell and the nets: unroute or move that wiring there first (`route.hier`). Remove stubs keeps
+block routing that such wiring lands on.
+
 A move also keeps every contact and via in the window on both of its metals; a body contact that would be left
 half off the li of a moved sky130A device makes the move refuse (rather than break `ct.4`). Click to drop.
 Use the arrow keys to nudge the preview by one manufacturing-grid step, Shift+arrow for ten, and Enter
