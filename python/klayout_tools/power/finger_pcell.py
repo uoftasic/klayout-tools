@@ -90,6 +90,26 @@ def check(v, pdk=PDK):
     return None
 
 
+def plan_text(v, pdk):
+    """The result line from the parameters alone (fingers, tiles when set, rows, grid, W, L): what the form can
+    show before the cell is drawn."""
+    tiles = 1 if pdk == "gf180mcuD" else int(v["tiles"])
+    _, nf, wf = finger.plan(v["W"], v["w_finger"], v["rows"], tiles or 1)
+    more = " in %d tiles" % tiles if tiles > 1 else ""
+    more += " and %d rows" % v["rows"] if v["rows"] > 1 else ""
+    more += ", met3/met4 grid of %g um" % v["grid_w"] if v["grid_w"] else ""
+    return "%d fingers of %.3f um%s, W %.2f um, L %.3f um" % (nf, wf, more, v["W"], v["L"] or lmin(v["device"], pdk))
+
+
+# the full result line (area, tap distance) of the last cell drawn for each set of parameters: produce_impl
+# can't change a parameter (KLayout drops it), so it is kept here for coerce_parameters_impl to show
+_drawn = {}
+
+
+def _key(v, pdk):
+    return (pdk,) + tuple(sorted(v.items()))
+
+
 def info_text(f):
     tiles = " in %d tiles" % f.tiles if f.tiles > 1 else ""
     tiles += " and %d rows" % f.rows if f.rows > 1 else ""
@@ -131,8 +151,7 @@ class FingerPCell(db.PCellDeclarationHelper):
         if why:
             self.info = "not drawn: " + why
             return
-        _, nf, wf = finger.plan(v["W"], v["w_finger"], v["rows"], v["tiles"])   # every row's fingers
-        self.info = "%d fingers of %.3f um, L %.3f um" % (nf, wf, v["L"] or lmin(v["device"], self._pdk))
+        self.info = _drawn.get(_key(v, self._pdk)) or plan_text(v, self._pdk)
 
     def produce_impl(self):
         v = self._values()
@@ -145,7 +164,7 @@ class FingerPCell(db.PCellDeclarationHelper):
                             v["bus_w"], tuple(v["bus_metals"].split(",")), self._pdk,
                             body_to_source=bool(v["body_to_source"]), tiles=int(v["tiles"]),
                             rows=int(v["rows"]), grid_w=float(v["grid_w"]))
-            self.info = info_text(f)
+            _drawn[_key(v, self._pdk)] = info_text(f)
         except Exception as e:
             try:
                 self.cell.clear_shapes()

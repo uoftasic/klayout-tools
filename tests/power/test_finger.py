@@ -224,6 +224,27 @@ class TestFinger(unittest.TestCase):
         bad = ly.create_cell("PWR_FINGER", "sky130_tools", {"device": "nfet_g5v0d16v0", "W": 40.0})
         self.assertTrue(texts(bad) and "HW_FET" in texts(bad)[0], texts(bad))
 
+    def test_result_line(self):
+        """PWR-14: the form's result line (set in coerce_parameters_impl; KLayout drops parameters set while
+        drawing) names the rows and the grid, and once the cell is drawn also its area and tap distance."""
+        import klayout.db as db
+        from klayout_tools.power import pcell
+        lib = pcell.register()
+        decl = lib.layout().pcell_declaration("PWR_FINGER")
+        names = [p.name for p in decl.get_parameters()]
+        given = {"device": "nfet_01v8", "W": 400.0, "w_finger": 20.0, "rows": 4, "grid_w": 2.0}
+        values = [given.get(p.name, p.default) for p in decl.get_parameters()]
+        ly = db.Layout()
+        ly.dbu = 0.001
+
+        def info():
+            return decl.coerce_parameters(ly, values)[names.index("info")]
+        self.assertTrue(info().startswith("20 fingers of 20.000 um and 4 rows, met3/met4 grid of 2 um, W 400.00 um, "
+                                          "L 0.150 um"), info())
+        ly.create_cell("PWR_FINGER", "sky130_tools", given)
+        self.assertIn("um2 (W/area", info())
+        self.assertIn("of a tap", info())
+
     def test_gate_rc(self):
         """PWR-2: the gate model meshes the finger's poly, contacts and gate bar from its pad. C_gate is W L C_ox
         (less the channel the 0.05 um mesh misses) and R_eq lands within 30 % of Magic's extresist, below it,
