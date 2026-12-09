@@ -114,6 +114,13 @@ def logical_lines(text):
     return out
 
 
+def _include_path(path):
+    return f'"{path}"' if any(c.isspace() for c in path) else path
+
+
+_INCLUDE_LINE = re.compile(r"""^(\s*\.(?:include|inc|lib)\s+)(?:"([^"]+)"|'([^']+)'|(\S+))(.*)$""", re.I)
+
+
 def _words(line):
     return line.split()
 
@@ -137,7 +144,7 @@ def _retarget(line, name):
     return " ".join(words)
 
 
-def read_subckts(path, seen=None):
+def read_subckts(path, seen=None, *, headers=None):
     """{name: (ports, [body lines], file)} of every subcircuit in ``path`` and the files it ``.include``s."""
     seen = set() if seen is None else seen
     path = os.path.abspath(path)
@@ -151,14 +158,17 @@ def read_subckts(path, seen=None):
     for line in lines:
         words = _words(line)
         head = words[0].lower() if words else ""
-        if head == ".include" and current is None and len(words) > 1:
-            inc = words[1].strip("'\"")
+        if head in (".include", ".inc") and current is None and (match := _INCLUDE_LINE.match(line)):
+            inc = match[2] or match[3] or match[4]
             inc = inc if os.path.isabs(inc) else os.path.join(os.path.dirname(path), inc)
             if os.path.isfile(inc):
-                for k, v in read_subckts(inc, seen).items():
+                for k, v in read_subckts(inc, seen, headers=headers).items():
                     out.setdefault(k, v)
         elif head == ".subckt" and len(words) > 1:
-            current = (words[1], [w for w in words[2:] if "=" not in w], [])
+            if headers is not None:
+                headers.setdefault(words[1], line.split(None, 2)[2] if len(words) > 2 else "")
+            pins = re.split(r"(?i)(?:^|\s)(?:params:|[^\s=]+\s*=)", " ".join(words[2:]), maxsplit=1)[0]
+            current = (words[1], pins.split(), [])
         elif head.startswith(".ends") and current is not None:
             out.setdefault(current[0], (current[1], current[2], path))
             current = None
@@ -170,13 +180,11 @@ def read_subckts(path, seen=None):
 def _absolute_includes(lines, folder):
     out = []
     for line in lines:
-        words = _words(line)
-        head = words[0].lower() if words else ""
-        if head in (".include", ".lib", ".inc") and len(words) > 1:
-            target = words[1].strip("'\"")
+        match = _INCLUDE_LINE.match(line)
+        if match:
+            target = match[2] or match[3] or match[4]
             if not os.path.isabs(target):
-                words[1] = os.path.join(folder, target)
-                line = " ".join(words)
+                line = match[1] + _include_path(os.path.join(folder, target)) + match[5]
         out.append(line)
     return out
 
@@ -200,7 +208,7 @@ def extracted_path(cfg, cell, view, folder):
     return pex.netlist_path(os.path.join(sidecar.work_dir(layout), "pex"), cell, MODE[view]), layout
 
 
-def _schematic_file(cell, subckts, work):
+def _schematic_file(cell, subckts, work, headers=None):
     """A SPICE file with ``cell``'s schematic subcircuit and every subcircuit it uses, for kpex's checks."""
     keep, todo = [], [cell]
     while todo:
@@ -213,11 +221,12 @@ def _schematic_file(cell, subckts, work):
     with open(path, "w") as f:
         for name in reversed(keep):
             ports, body, _ = subckts[name]
-            f.write(".subckt %s %s\n%s\n.ends %s\n" % (name, " ".join(ports), "\n".join(body), name))
+            header = headers[name] if headers is not None else " ".join(ports)
+            f.write(".subckt %s %s\n%s\n.ends %s\n" % (name, header, "\n".join(body), name))
     return path
 
 
-def ensure_view(cfg, cell, view, folder, subckts, work, extract=False, notes=None):
+def ensure_view(cfg, cell, view, folder, subckts, work, extract=False, notes=None, headers=None):
     """The path of ``cell``'s extracted ``view``: extracted now when it is missing or stale and ``extract``."""
     notes = notes if notes is not None else []
     path, layout = extracted_path(cfg, cell, view, folder)
@@ -227,7 +236,7 @@ def ensure_view(cfg, cell, view, folder, subckts, work, extract=False, notes=Non
     stale = layout is not None and os.path.isfile(path) and os.path.getmtime(path) < os.path.getmtime(layout)
     if layout is not None and (not os.path.isfile(path) or stale) and extract:
         os.makedirs(work, exist_ok=True)
-        pex.run(layout, cell, os.path.dirname(path), schematic=_schematic_file(cell, subckts, work),
+        pex.run(layout, cell, os.path.dirname(path), schematic=_schematic_file(cell, subckts, work, headers),
                 mode=MODE[view])
         notes.append("%s: extracted %s from %s" % (cell, view, layout))
     elif not os.path.isfile(path):
@@ -243,12 +252,13 @@ def wrapper(cell, view, schematic_ports, extracted, substrate=None, notes=None):
     the schematic's ports around it, ports matched by name."""
     notes = notes if notes is not None else []
     inner, outer = "%s__%s_x" % (cell, view), "%s__%s" % (cell, view)
-    have = set(schematic_ports)
-    subs = [p for p in extracted.ports if SUBSTRATE_PORT.match(p) and p not in have]
-    extra = [p for p in extracted.ports if p not in have and p not in subs]
+    have = {p.lower(): p for p in schematic_ports}
+    layout_ports = {p.lower() for p in extracted.ports}
+    subs = [p for p in extracted.ports if SUBSTRATE_PORT.match(p.lower()) and p.lower() not in have]
+    extra = [p for p in extracted.ports if p.lower() not in have and p not in subs]
     if extra:
         raise ConfigError("%s %s: layout ports not in the schematic: %s" % (cell, view, ", ".join(extra)))
-    missing = [p for p in schematic_ports if p not in extracted.ports]
+    missing = [p for p in schematic_ports if p.lower() not in layout_ports]
     if substrate is None:
         if len(missing) == 1 and subs:
             substrate = missing[0]
@@ -257,11 +267,11 @@ def wrapper(cell, view, schematic_ports, extracted, substrate=None, notes=None):
             missing = []
         else:
             substrate = "0"
-    elif substrate in missing:
-        missing.remove(substrate)
+    else:
+        missing = [p for p in missing if p.lower() != substrate.lower()]
     if missing:
         notes.append("%s %s: schematic ports not in the layout, left open: %s" % (cell, view, ", ".join(missing)))
-    conn = [substrate if p in subs else p for p in extracted.ports]
+    conn = [substrate if p in subs else have[p.lower()] for p in extracted.ports]
     with open(extracted.path) as f:
         text = f.read()
     if view == "devices":
@@ -288,10 +298,12 @@ def assemble(testbench, cfg=None, work=None, label=None, extract=False):
     label = label or cfg.default
     work = os.path.abspath(work or os.path.join(folder, os.path.basename(testbench) + ".kt"))
     os.makedirs(work, exist_ok=True)
-    subckts = read_subckts(testbench)
+    headers = {}
+    subckts = read_subckts(testbench, headers=headers)
     with open(testbench) as f:
         top_lines = logical_lines(f.read())
     notes, defs, made, used = [], [], {}, set()
+    used_cells = set()
     seen_views = {}                         # instance path -> view, for the run record (sim.record)
 
     def bind(lines, prefix):
@@ -308,6 +320,7 @@ def assemble(testbench, cfg=None, work=None, label=None, extract=False):
             path = prefix + name
             view, explicit = cfg.view(cell, path)
             used.add(path)
+            used_cells.add(cell)
             seen_views[path] = view
             if view != "schematic":
                 try:
@@ -324,7 +337,7 @@ def assemble(testbench, cfg=None, work=None, label=None, extract=False):
         return out
 
     def schematic_cell(cell, prefix):
-        ports, body, _ = subckts[cell]
+        _, body, _ = subckts[cell]
         new = bind(body, prefix)
         if new == body:
             return cell
@@ -332,12 +345,12 @@ def assemble(testbench, cfg=None, work=None, label=None, extract=False):
         if (cell, key) not in made:
             name = "%s__cfg%d" % (cell, sum(1 for c, _ in made if c == cell) + 1)
             made[(cell, key)] = name
-            defs.append(".subckt %s %s\n%s\n.ends %s" % (name, " ".join(ports), "\n".join(new), name))
+            defs.append(".subckt %s %s\n%s\n.ends %s" % (name, headers[cell], "\n".join(new), name))
         return made[(cell, key)]
 
     def extracted_cell(cell, view):
         if (cell, view) not in made:
-            path = ensure_view(cfg, cell, view, folder, subckts, work, extract, notes)
+            path = ensure_view(cfg, cell, view, folder, subckts, work, extract, notes, headers)
             defs.append(wrapper(cell, view, subckts[cell][0], _Extracted(path), cfg.substrate.get(cell), notes))
             made[(cell, view)] = "%s__%s" % (cell, view)
         return made[(cell, view)]
@@ -351,6 +364,9 @@ def assemble(testbench, cfg=None, work=None, label=None, extract=False):
         body.append(line if inside else bind([line], "")[0])
         if head.startswith(".ends"):
             inside = False
+    unmatched = sorted(set(cfg.cells) - used_cells)
+    if unmatched:
+        raise ConfigError("cell bindings not used in the testbench: %s" % ", ".join(unmatched))
     unknown = sorted(set(cfg.instances) - used)
     if unknown:
         raise ConfigError("instance paths not in the testbench: %s" % ", ".join(unknown))
@@ -361,7 +377,7 @@ def assemble(testbench, cfg=None, work=None, label=None, extract=False):
     deck = os.path.join(work, "%s.%s.spice" % (stem, label))
     from .record import VIEWS_PREFIX
     lines = [top[0] if top else "* " + stem] + ["* config %s: %s" % (label, json.dumps(
-        {"default": cfg.default, "cells": cfg.cells, "instances": cfg.instances})), ".include " + cells_file,
+        {"default": cfg.default, "cells": cfg.cells, "instances": cfg.instances})), ".include " + _include_path(cells_file),
         VIEWS_PREFIX + json.dumps(dict(sorted(seen_views.items())))]
     lines += _absolute_includes(body, folder)
     with open(deck, "w") as f:
@@ -406,8 +422,11 @@ def simulate(deck, timeout=3600, threads=None, record=True, memory_gb=None, requ
         m = _MEAS.match(line)
         if m and not line.lstrip().startswith(("Warning", "Note", "Error")):
             found[m.group(1).lower()] = float(m.group(2))
-    failed = p.returncode != 0 or (require_results and not found)
+    measure_error = re.search(r"(?im)^\s*(?:error:\s*measure(?:ment)?\b.*|\.?meas(?:ure)?\s+.*\bfailed!)$", out)
+    failed = p.returncode != 0 or bool(measure_error) or (require_results and not found)
     tail = ("\n".join(l for l in out.splitlines() if "rror" in l)[-800:] or out[-800:]) if failed else None
+    if measure_error:
+        tail = measure_error.group().strip()
     if record:
         _record(deck, found, p.returncode, time.monotonic() - t0, tail)
     if failed:

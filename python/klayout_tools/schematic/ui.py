@@ -27,6 +27,7 @@ the view and the marker browser.
 """
 
 import contextlib
+import errno
 import os
 
 import pya
@@ -308,8 +309,9 @@ class SdlUI:
         try:
             self.listener = listener.Server(self, port)
         except OSError as e:
-            text = "xschem-tools link: port %s is taken (%s); Show in layout and Push to layout from xschem " \
-                   "will not reach this KLayout" % (port or listener.port(), e.strerror or e)
+            reason = "is taken" if e.errno == errno.EADDRINUSE else "is unavailable"
+            text = "xschem-tools link: port %s %s (%s); Show in layout and Push to layout from xschem " \
+                   "will not reach this KLayout" % (port or listener.port(), reason, e.strerror or e)
             # flushed: KLayout's stdout is often a pipe or a file, and a buffered line is lost when KLayout is
             # ended; the status line after startup, which would otherwise write over it
             print("klayout-tools: " + text, flush=True)

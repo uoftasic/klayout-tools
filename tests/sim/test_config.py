@@ -68,6 +68,20 @@ class TestAssemble(unittest.TestCase):
         with open(cells) as f:
             return text, f.read(), notes
 
+    def test_unused_cell_binding_is_reported(self):
+        with self.assertRaisesRegex(self.config.ConfigError, "AMP"):
+            self.assemble(cells={"AMP": "rc"})
+
+    def test_nested_view_preserves_parent_parameters_and_pin_case(self):
+        with open(os.path.join(self.dir, "cells.spice"), "w") as f:
+            f.write(CELLS.replace(".subckt pair A1 A2 O1 O2 VDD VSS",
+                                  ".subckt pair A1 A2 O1 O2 VDD VSS params: trim=900"))
+        with open(os.path.join(self.dir, "amp_rc.spice"), "w") as f:
+            f.write(EXTRACTED.replace("amp IN OUT VDD", "amp in out vdd"))
+        _, cells, _ = self.assemble(instances={"X1.XA": "rc"})
+        self.assertIn(".subckt pair__cfg1 A1 A2 O1 O2 VDD VSS params: trim=900", cells)
+        self.assertIn("Xpex IN OUT VDD", cells)
+
     def test_schematic_is_unchanged(self):
         text, cells, notes = self.assemble()
         self.assertIn("X1 a b o1 o2 vdd 0 pair", text)

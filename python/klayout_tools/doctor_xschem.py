@@ -4,6 +4,7 @@ comes after the PDK rc, the vendored contract's version, the KLayout listener's 
 Tcl server. Everything here is a warning or information; nothing is edited.
 """
 
+import errno
 import os
 import re
 import socket
@@ -83,15 +84,14 @@ def _listener_state(port):
     inst = getattr(ui, "_instance", None)
     if inst is not None and getattr(inst, "listener", None) is not None and inst.listener.port == port:
         return "mine"
-    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
-        probe.bind(("127.0.0.1", port))
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(("127.0.0.1", port))
         return "free"
-    except OSError:
-        pass
-    finally:
-        probe.close()
+    except OSError as e:
+        if e.errno != errno.EADDRINUSE:
+            return str(e)
     try:
         from .schematic import listener
         with socket.create_connection(("127.0.0.1", port), timeout=1) as s:
@@ -186,9 +186,11 @@ def checks(add, project=None, designs=DESIGNS):
             add("ok", "a KLayout with klayout-tools listens for xschem on port %d" % port)
         elif state == "free":
             add("info", "port %d free for KLayout's xschem listener" % port, "KLayout takes it when it starts")
-        else:
+        elif state == "taken":
             add("warn", "port %d is taken by another program" % port,
                 "KLayout cannot listen for xschem; set KT_LAYOUT_PORT for both xschem and KLayout")
+        else:
+            add("warn", "cannot check listener port %d" % port, state)
     from .schematic import xprobe
     try:
         answer = xprobe.send("expr 1", timeout=0.5).strip()

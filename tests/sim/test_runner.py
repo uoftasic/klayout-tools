@@ -31,6 +31,8 @@ short = ".smoke" in deck
 if "FAIL" in text.replace("SMOKEFAIL", "") or (short and "SMOKEFAIL" in text):
     print("Error: no such model"); sys.exit(1)
 if not short:
+    if "* MISSED EDGE" in text:
+        print("Error: measure lock trig(TARG) : out of interval")
     for name, value in re.findall(r"^\* MEAS (\w+) (\S+)", text, re.M):
         print("%s = %s" % (name, value))
 """
@@ -136,6 +138,15 @@ class TestRecords(_Fake):
         self.assertEqual((r["status"], r["exit_code"]), ("failed", 1))
         self.assertIn("no such model", r["error"])
         self.assertIsNone(record.current(bad))
+
+    def test_failed_measure_with_valid_results(self):
+        from klayout_tools.sim import config, record
+        deck = self.deck("partial.spice", deck_text(extra="* MISSED EDGE"))
+        with self.assertRaisesRegex(RuntimeError, "measure lock"):
+            config.simulate(deck, require_results=False)
+        receipt = record.read(deck)
+        self.assertEqual((receipt["status"], receipt["exit_code"]), ("failed", 0))
+        self.assertIsNone(record.current(deck))
 
     def test_current_follows_the_deck_and_its_inputs(self):
         from klayout_tools.sim import config, record

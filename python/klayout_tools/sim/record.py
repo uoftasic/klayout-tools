@@ -96,6 +96,7 @@ def build(deck, results, exit_code, seconds, error=None, root=rc.REPO):
         "schema": SCHEMA,
         "status": "ok" if error is None else "failed",
         "exit_code": exit_code,
+        "checked_measure_errors": True,
         "seconds": round(seconds, 3),
         "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "error": error,
@@ -125,7 +126,7 @@ def current(deck):
     """The record of ``deck``'s last run when that run succeeded on the deck and inputs as they are now, else
     None: what ``sim.runner`` resumes from."""
     r = read(deck)
-    if r is None or r.get("status") != "ok" or not os.path.isfile(deck):
+    if r is None or not r.get("checked_measure_errors") or r.get("status") != "ok" or not os.path.isfile(deck):
         return None
     if rc.sha256(deck) != r["deck"]["sha256"]:
         return None
