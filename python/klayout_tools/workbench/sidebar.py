@@ -91,17 +91,20 @@ class LayoutSidebar:
     # room picked in the Rooms tab
     NEEDS_CELL = {"schematic.import", "verify.drc_visible", "verify.drc_live", "verify.drc_clear",
                   "verify.save_tapeout", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled",
-                  "verify.pex", "gen.place_cell", "gen.metal_mesh", "gen.via_wall"}
+                  "verify.pex", "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
+                  "workbench.flatten_instances", "verify.lvs_reference"}
     WHY_DISABLED = {"cell": "Open a layout cell first", "link": "Needs a schematic link: Import schematic first",
                     "rtl": "Pick an RTL room in the Rooms tab first"}
 
     def build_tools(self):
-        """Fill the tree from ``workbench.menu.FOLDERS`` with the actions registered so far."""
+        """Fill the tree with the registered actions for the current workbench mode."""
         from klayout_tools.workbench import menu
         self.tools.clear()
         self.tool_items.clear()
         self.folders.clear()
-        for name, title, ids in menu.FOLDERS:
+        manual = menu.manual_mode()
+        folders = [("manual", "Manual layout", menu.MANUAL_TOOLS)] if manual else menu.FOLDERS
+        for name, title, ids in folders:
             folder = pya.QTreeWidgetItem(self.tools)
             folder.setText(0, title)
             folder.setFlags(pya.Qt.ItemIsEnabled)
@@ -116,8 +119,18 @@ class LayoutSidebar:
                 if action.shortcut:
                     item.setToolTip(0, action.shortcut)
                 self.tool_items[action_id] = item
-        for name in ("schematic", "route", "verify"):
+        for name in (("manual",) if manual else ("schematic", "route", "verify")):
             self.folders[name].setExpanded(True)
+        self.toggles[0][0].setVisible(not manual)
+        self.tabs.setTabVisible(0, not manual)
+        self.tabs.setTabVisible(1, not manual)
+        previous_filter = self.issue_filter.currentText
+        self.issue_filter.blockSignals(True)
+        self.issue_filter.clear()
+        self.issue_filter.addItems(["All", "DRC", "LVS"] if manual else
+                                   ["All", "Connectivity", "Constraints", "DRC", "LVS"])
+        self.issue_filter.setCurrentIndex(max(0, self.issue_filter.findText(previous_filter)))
+        self.issue_filter.blockSignals(False)
         self.tools.setMinimumHeight(220)
         self.refresh()
 
@@ -271,6 +284,8 @@ class LayoutSidebar:
 
     def refresh(self):
         from klayout_tools.verify import ui as drc_ui
+        from klayout_tools.workbench.menu import manual_mode
+        manual = manual_mode()
         view, cv = self._active()
         key = self._key(view, cv)
         if key != self.context:
@@ -288,7 +303,8 @@ class LayoutSidebar:
                 stale = self.sdl.session.stale(cv.layout(), path, cv.cell)
                 schematic += "  ·  " + {True: "Schematic changed", False: "Up to date",
                                         None: "Source unavailable"}[stale]
-            self.header.setText("%s  ·  %s\n%s" % (cv.cell.name, technology, schematic))
+            self.header.setText("%s  ·  %s\n%s" % (cv.cell.name, technology,
+                                                    "Manual layout" if manual else schematic))
         else:
             self.header.setText("No active cell")
 
@@ -318,7 +334,7 @@ class LayoutSidebar:
         self._replace("rooms", self.room_list, room_rows)
         self._refresh_tools(cv, link, self._rtl_room(view, cv, link))
 
-        connectivity = self.sdl.last if self.sdl.last_context == key and link else None
+        connectivity = self.sdl.last if not manual and self.sdl.last_context == key and link else None
         whole_cell = cv.cell.dbbox() if cv is not None and cv.cell is not None else pya.DBox()
         opens, connectivity_issues = [], []
         if connectivity:
@@ -355,11 +371,11 @@ class LayoutSidebar:
             source_name = "Quick DRC" if tier == 0 else "PDK deck"
             drc_issues.extend(("%s  ·  %s" % (source_name, rule), shape.bbox()) for rule, shape in markers)
         from klayout_tools.workbench import lvs as lvs_run
-        lvs = lvs_run.result(view, cv) if cv else None
+        lvs = lvs_run.result(view, cv, manual=manual) if cv else None
         lvs_issues = [("LVS  ·  " + m.text(), m.box)
                       for m in (lvs or {}).get("mismatches", []) if m.kind != "circuit"]
         from klayout_tools.workbench import signoff as signoff_run
-        signed = signoff_run.result(view, cv) if cv else None
+        signed = signoff_run.result(view, cv) if cv and not manual else None
         signoff_issues = [(text, whole) for text in (signed or {}).get("issues", [])]     # no boxes: the cell
         drc_issues += [i for i in signoff_issues if i[0].startswith("Magic DRC")]
         lvs_issues += [i for i in signoff_issues if not i[0].startswith("Magic DRC")]
@@ -389,7 +405,7 @@ class LayoutSidebar:
             self.status.setText("No issues in the latest checks" + (" (LVS: match)" if lvs else ""))
         else:
             self.status.setText("Run a check to see results")
-        if self.sdl.live and key is not None and self.sdl.paused_context == key:
+        if not manual and self.sdl.live and key is not None and self.sdl.paused_context == key:
             self.status.setText("Live connectivity paused for this large cell. Use Check connectivity.\n" +
                                 self.status.text)
 

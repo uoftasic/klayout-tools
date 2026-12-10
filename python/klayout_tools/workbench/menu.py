@@ -4,6 +4,7 @@ Each package makes and registers its actions (``klayout_tools.core.actions``); t
 packages' GUI pieces and lays their actions out by ID, so where a tool appears is decided here only.
 
     klayout-tools                   (ESSENTIALS: the everyday steps)
+      Manual mode                   switches the primary tools and sidebar
       Import schematic...
       Update from schematic (ECO)...
       Check connectivity            Ctrl+Alt+K
@@ -19,9 +20,9 @@ packages' GUI pieces and lays their actions out by ID, so where a tool appears i
       Layout sidebar
       Check installation...
 
-The Layout sidebar shows FOLDERS as a tree; every tool is in a menu too, so any of them can get a shortcut. The
-toolbar has only the Route tool: the other tool modes (Unroute, Move with routing, RTL Pins, Resize RTL Room) are
-started from these entries.
+The Layout sidebar shows FOLDERS as a tree, or MANUAL_TOOLS when Manual mode is checked. Menu entries can
+have shortcuts. The toolbar shows Route. The menu starts Unroute, Move with routing, RTL Pins and
+Resize RTL Room.
 """
 
 import pya
@@ -34,6 +35,11 @@ MORE = "more"
 
 ESSENTIALS = ["schematic.import", "schematic.eco", "schematic.check", "route.all", "route.label_ports",
               "schematic.live", "schematic.show", "verify.drc_live", "verify.lvs", "verify.save_tapeout"]
+MANUAL_TOOLS = ["gen.place_cell", "gen.metal_mesh", "gen.via_wall", "workbench.flatten_instances",
+                "verify.drc_live", "verify.drc_visible", "verify.pex", "verify.lvs_reference", "verify.save_tapeout"]
+MANUAL_ONLY = ("workbench.flatten_instances", "verify.lvs_reference")
+MANUAL_MODE = "workbench.manual_mode"
+MANUAL_CONFIG = "klayout-tools-manual-mode"
 
 # (folder name, title, [action IDs]): the "More tools" submenus and the sidebar's tree
 FOLDERS = [
@@ -66,12 +72,65 @@ HIDDEN_MODES = ("klayout_tools_unroute", "klayout_tools_move_routed", "klayout_t
 _state = {"sdl": None}
 
 
-def _insert(menu, parent, action_id, made):
+def _path(parent, action_id):
+    return parent + "." + action_id.replace(".", "_")
+
+
+def _insert(menu, parent, action_id, made, before=None):
     action = actions.get(action_id)
-    item = action_id.replace(".", "_")
-    if action is not None and not menu.is_valid(parent + "." + item):
-        menu.insert_item(parent + ".end", item, action)
-        made.append(parent + "." + item)
+    path = _path(parent, action_id)
+    if action is not None and not menu.is_valid(path):
+        menu.insert_item(before or parent + ".end", action_id.replace(".", "_"), action)
+        made.append(path)
+
+
+def manual_mode():
+    action = actions.get(MANUAL_MODE)
+    return action is not None and action.is_checked()
+
+
+def _toggle_manual_mode():
+    from klayout_tools.workbench import sidebar
+
+    app = pya.Application.instance()
+    manual = manual_mode()
+    app.set_config(MANUAL_CONFIG, "true" if manual else "false")
+    menu = app.main_window().menu()
+    old_tools = ESSENTIALS if manual else MANUAL_TOOLS
+    for action_id in old_tools:
+        path = _path(ROOT, action_id)
+        if action_id not in MANUAL_ONLY and menu.is_valid(path):
+            menu.delete_item(path)
+    build()
+    sidebar.install(_state["sdl"]).build_tools()
+
+
+def _flatten_instances(mw):
+    if not manual_mode():
+        return
+    menu = mw.menu()
+    native_path = "edit_menu.selection_menu.flatten_insts"
+    view = mw.current_view()
+    if not menu.is_valid(native_path):
+        mw.message("Use Edit > Selection > Flatten Instances", 5000)
+    elif view is None or not any(obj.is_cell_inst() for obj in view.each_object_selected()):
+        mw.message("Select an instance to flatten", 5000)
+    else:
+        menu.action(native_path).trigger()
+
+
+def _install_manual_actions(mw):
+    toggle = pya.Action()
+    toggle.title = "Manual mode"
+    toggle.checkable = True
+    toggle.checked = pya.Application.instance().get_config(MANUAL_CONFIG) == "true"
+    toggle.on_triggered = _toggle_manual_mode
+    actions.register(MANUAL_MODE, toggle)
+
+    flatten = pya.Action()
+    flatten.title = "Flatten selected instances..."
+    flatten.on_triggered = lambda: _flatten_instances(mw)
+    actions.register("workbench.flatten_instances", flatten)
 
 
 def build(mw=None):
@@ -82,10 +141,23 @@ def build(mw=None):
         before = "help_menu" if menu.is_valid("help_menu") else "end"
         menu.insert_menu(before, ROOT, TITLE)
     made = []
-    for action_id in ESSENTIALS:
-        _insert(menu, ROOT, action_id, made)
-    if not menu.is_valid(ROOT + ".sep_more"):
+    _insert(menu, ROOT, MANUAL_MODE, made)
+    separator = ROOT + ".sep_more"
+    if not menu.is_valid(separator):
         menu.insert_separator(ROOT + ".end", "sep_more")
+    manual = manual_mode()
+    # KLayout destroys an action when its last menu entry is removed.
+    for action_id in MANUAL_ONLY:
+        _insert(menu, ROOT, action_id, made, before=separator)
+        action = actions.get(action_id)
+        if action is not None:
+            action.visible = manual
+    before = separator
+    for action_id in reversed(MANUAL_TOOLS if manual else ESSENTIALS):
+        _insert(menu, ROOT, action_id, made, before=before)
+        path = _path(ROOT, action_id)
+        if menu.is_valid(path):
+            before = path
     more = ROOT + "." + MORE
     if not menu.is_valid(more):
         menu.insert_menu(ROOT + ".end", MORE, "More tools")
@@ -134,6 +206,7 @@ def install():
         tapeout_checks.install()
         generators.install()
         doctor.install()
+        _install_manual_actions(mw)
         sidebar.install(sdl).build_tools()     # every action is registered now
         _state["sdl"] = sdl
     build(mw)

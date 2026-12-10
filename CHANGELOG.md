@@ -11,6 +11,12 @@ What klayout-tools can do now, what is still to come, and what each version adde
 
 Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the work on one item.
 
+## Unreleased
+
+- **Manual mode** puts generator placement, native instance flattening, DRC, extraction, and LVS
+  against a SPICE or CDL reference in the dropdown and Layout sidebar. Open a layout and start drawing
+  without a schematic import. [Manual layout guide](README.md#manual-layout)
+
 ## 0.16.1 (2026-12-08)
 
 - KLayout LVS on sky130A reads a transistor whose instance name starts with C, R, D or Q (`XCP1`, a charge-pump

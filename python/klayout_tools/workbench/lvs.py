@@ -1,9 +1,8 @@
 """On-demand LVS from the Layout sidebar (roadmap VER-4).
 
-Runs the PDK's KLayout LVS deck (``klayout_power_pcells.verify.klayout_lvs_job``) in a background process on a
-copy of the active cell, against the schematic it is linked to; the result goes into KLayout's netlist browser
-(full cross-highlighting) and, as a list of mismatched nets, devices and pins with their layout boxes
-(``live_verify.lvs.mismatches``), into the sidebar's Verify tab.
+Runs the PDK's KLayout LVS deck in a background process on a copy of the active cell. The reference is the
+linked schematic or a netlist picked in Manual mode. The KLayout netlist browser and the sidebar's Issues
+tab show the comparison results.
 
     klayout-tools > Verify > Run LVS (KLayout deck)      action verify.lvs
 """
@@ -15,19 +14,27 @@ import tempfile
 import pya
 
 from klayout_tools.core import actions
+from klayout_tools.core import pdk as core_pdk
 from klayout_tools.core import sidecar as sidecar_file
 
 _state = {"runs": {}, "proc": None, "job": None, "action": None}
+_SUBCKT = re.compile(r"^([ \t]*\.subckt[ \t]+)(\S+)", re.I | re.M)
+_ENDS = re.compile(r"^([ \t]*\.ends[ \t]+)(\S+)", re.I | re.M)
 
 
 def key_of(view, cv):
     return (id(view), cv.index(), cv.cell.cell_index())
 
 
-def result(view, cv):
+def _run_key(view, cv, manual):
+    key = key_of(view, cv)
+    return (*key, "reference") if manual else key
+
+
+def result(view, cv, *, manual=False):
     """{"status": "running" | "done" | "error", "matched", "mismatches", "report", "message"} of the cell's last
     run, or None."""
-    return _state["runs"].get(key_of(view, cv)) if cv is not None and cv.cell is not None else None
+    return _state["runs"].get(_run_key(view, cv, manual)) if cv is not None and cv.cell is not None else None
 
 
 def _schematic_netlist(sdl, layout, path, cell, pdk, work):
@@ -50,7 +57,60 @@ def _schematic_netlist(sdl, layout, path, cell, pdk, work):
     return out, rtl, ln["pdk"]
 
 
-def run(view=None):
+def _reference_for_cell(text, top, cell_name):
+    if top == cell_name:
+        return text
+    if any(match[2].casefold() == cell_name.casefold() and match[2].casefold() != top.casefold()
+           for match in _SUBCKT.finditer(text)):
+        raise ValueError("Reference already has a different subcircuit named %s" % cell_name)
+
+    def rename(match):
+        return match[1] + (cell_name if match[2].casefold() == top.casefold() else match[2])
+
+    return _ENDS.sub(rename, _SUBCKT.sub(rename, text))
+
+
+def ask_reference():
+    """Pick a SPICE/CDL reference for the active cell without creating a schematic link."""
+    from klayout_tools.schematic.netlist import _with_includes
+    from klayout_tools.workbench.menu import manual_mode
+
+    if not manual_mode():
+        return
+    mw = pya.Application.instance().main_window()
+    view = mw.current_view()
+    cv = view.active_cellview() if view else None
+    if cv is None or cv.cell is None:
+        mw.message("LVS: no layout open", 5000)
+        return
+    if _state["proc"] is not None:
+        mw.message("LVS: a run is in progress", 5000)
+        return
+    if core_pdk.current(cv) is None:
+        mw.message("LVS: choose sky130 or gf180mcu as the layout technology", 10000)
+        return
+    path = pya.FileDialog.ask_open_file_name("LVS reference netlist", cv.filename() or "",
+                                            "SPICE and CDL (*.spice *.spc *.sp *.cir *.net *.cdl);;All files (*)")
+    if not path:
+        return
+    try:
+        text = _with_includes(path)
+        names = list(dict.fromkeys(match[2] for match in _SUBCKT.finditer(text)))
+        if not names:
+            raise ValueError("The reference netlist has no .SUBCKT definition")
+        default = next((i for i, name in enumerate(names) if name.casefold() == cv.cell.name.casefold()), 0)
+        top = names[0] if len(names) == 1 else pya.InputDialog.ask_item(
+            "LVS reference netlist", "Top subcircuit for %s" % cv.cell.name, names, default)
+        if not top:
+            return
+        reference = _reference_for_cell(text, top, cv.cell.name)
+    except (OSError, ValueError) as e:
+        mw.message("LVS: %s" % e, 10000)
+        return
+    run(view, reference=reference)
+
+
+def run(view=None, *, reference=None):
     """Start LVS on the active cell. Returns the started job, or None (with a message) when it can't start."""
     from klayout_tools.verify import signoff as verify
     from klayout_tools.schematic import ui as sdl_ui
@@ -66,14 +126,25 @@ def run(view=None):
     sdl = sdl_ui._instance
     layout, cell = cv.layout(), cv.cell
     path = cv.filename() or None
-    key = key_of(view, cv)
+    manual = reference is not None
+    key = _run_key(view, cv, manual)
     try:
         base = sidecar_file.work_dir(path)
-        work = os.path.join(base, "lvs") if base else tempfile.mkdtemp(prefix="kt_lvs_")
+        folder = "lvs_reference" if manual else "lvs"
+        work = os.path.join(base, folder) if base else tempfile.mkdtemp(prefix="kt_" + folder + "_")
         os.makedirs(work, exist_ok=True)
-        link = sdl.session.link(layout, path, cell) if sdl else None
-        pdk = (link or {}).get("pdk") or "sky130A"
-        spice, rtl, pdk = _schematic_netlist(sdl, layout, path, cell, pdk, work)
+        if manual:
+            pdk = core_pdk.current(cv)
+            if pdk is None:
+                raise ValueError("choose sky130 or gf180mcu as the layout technology")
+            rtl = ()
+            spice = os.path.join(work, "reference.spice")
+            with open(spice, "w") as f:
+                f.write(reference + "\n")
+        else:
+            link = sdl.session.link(layout, path, cell) if sdl else None
+            pdk = (link or {}).get("pdk") or "sky130A"
+            spice, rtl, pdk = _schematic_netlist(sdl, layout, path, cell, pdk, work)
         gds = os.path.join(work, cell.name + ".gds")
         opts = pya.SaveLayoutOptions()
         opts.select_cell(cell.cell_index())
@@ -136,3 +207,8 @@ def install():
     a.on_triggered = lambda: run()
     actions.register("verify.lvs", a)
     _state["action"] = a
+
+    reference = pya.Action()
+    reference.title = "Run LVS against netlist..."
+    reference.on_triggered = ask_reference
+    actions.register("verify.lvs_reference", reference)

@@ -120,6 +120,18 @@ the Issues tab lists each Magic DRC rule with its count (under **DRC**) and a ne
 log (under **LVS**). Magic gives counts, not places: use Live DRC or the Magic menu to find a rule's markers. The
 files are in `<layout>.kt/signoff/`.
 
+### LVS in Manual mode
+
+1. Open a layout with its sky130A or gf180mcuD technology and select the cell to compare.
+2. Check **klayout-tools > Manual mode** and choose **Run LVS against netlist…** from the dropdown or
+   Layout sidebar.
+3. Pick a SPICE or CDL file with a `.subckt` definition. If the file defines several subcircuits,
+   select the reference top. Its name can differ from the layout cell's name.
+
+The deck runs in the background on a copy of the cell. The sidebar's **Issues** tab and KLayout's
+netlist browser show the results. For a saved layout, the run files go in `<layout>.kt/lvs_reference/`.
+You can run this check on a layout you drew by hand without creating a schematic link.
+
 ## Consequences
 
 - The KLayout decks are usable as a **second LVS engine** next to Magic + netgen, and

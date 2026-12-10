@@ -27,6 +27,7 @@ SETTLE_S = 0.2
 def main():
     from unittest.mock import patch
     from klayout_tools.core import actions
+    from klayout_tools.workbench import menu
     mw = pya.Application.instance().main_window()
     seen = []
 
@@ -106,12 +107,16 @@ def main():
         results = {}
         for aid in ids:
             setup()
+            if aid in menu.MANUAL_ONLY:
+                actions.trigger(menu.MANUAL_MODE)
             a = actions.get(aid)
             seen.clear()
             print("KT_BEGIN %s %s" % (state, aid), file=sys.stderr, flush=True)
             a.trigger()
             settle()
             print("KT_END %s %s" % (state, aid), file=sys.stderr, flush=True)
+            if menu.manual_mode():
+                actions.trigger(menu.MANUAL_MODE)
             view = mw.current_view()
             mode = view.mode_name() if view is not None else None
             results[aid] = {"seen": list(seen), "mode": mode}

@@ -5,10 +5,14 @@ and `gf180mcu_tools` (autorun macro `pymacros/klayout_tools.lym`). Its generator
 need nothing but KLayout. METAL_MESH and VIA_WALL are GEN-1 and GEN-2; the decoupling-capacitor filler
 (DECAP_FILL) is GEN-3 in the [roadmap](../ROADMAP.md).
 
-To place one, use **More tools > Generators > Place cell…**: it lists the layout's PDK library's cells (both
-libraries when the layout's PDK is not known), and the one picked arms KLayout's Instance tool at its default
-parameters, so the next click places it. Select it and press **Q** to edit it. KLayout's library browser (the
-Instance tool's Library field) does the same by hand.
+To place one, use **klayout-tools > Place cell…** with **Manual mode** checked, or open **More tools >
+Generators > Place cell…**. The picker lists the layout's PDK library, or both libraries if the PDK is
+unknown. Choose a cell to arm KLayout's Instance tool, then click in the layout to place it. Select the
+instance and press **Q** to edit its parameters. You can also pick cells from the Instance tool's Library field.
+
+To edit the generated shapes directly, select the instance and use **Flatten selected instances…** in
+Manual mode. KLayout asks how many levels to flatten. The flattened geometry is editable in the parent
+cell. Keep a PCell instance to continue editing its generator parameters.
 
 ## GUARD_RING
 

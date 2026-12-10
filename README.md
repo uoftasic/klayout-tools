@@ -15,10 +15,11 @@ PDK, the known problems with a way round them, and the steps still done by hand.
 
 For headless use, the [scripting guide](docs/guide/scripting.md) covers plain Python, gdsfactory and gLayout.
 
-The **Route** tool is the one toolbar button. The top-level **klayout-tools** menu lists the everyday steps (Import
+The **Route** tool is the one toolbar button. The top-level **klayout-tools** menu lists the schematic-driven steps (Import
 schematic, Update from schematic, Check connectivity, Route all flight lines, Label ports, Live connectivity, Live
-DRC, Run LVS, Save tapeout GDS); **More tools** has every tool in folders: Schematic, Matched arrays, Rooms, RTL
-block, Route, Verify, Generators, Extract and save. The cells are in two libraries, `sky130_tools` and `gf180mcu_tools`.
+DRC, Run LVS, Save tapeout GDS). Check **Manual mode** for the [manual layout workflow](#manual-layout).
+**More tools** contains the Schematic, Matched arrays, Rooms, RTL block, Route, Verify, Generators, and Extract and
+save folders. The cells are in two libraries, `sky130_tools` and `gf180mcu_tools`.
 
 **klayout-tools > Layout sidebar** opens a dock with the same folders of tools as a tree, the live-check switches,
 and **Rooms**, **Opens** and **Issues** tabs: select rooms, placed blocks and devices, jump to open connections,
@@ -55,6 +56,22 @@ without the overlay layers.
 | `sky130_tools`, `gf180mcu_tools` | **CC_ARRAY**, common-centroid arrays of the PDK's `*_magic` unit cells, with a balanced router ([centroid.md](docs/guide/centroid.md)); **GUARD_RING** along any Manhattan outline, **VIA_STACK** sized by area or current ([generators.md](docs/guide/generators.md)); **PWR_FINGER**, the metallised multi-finger power FET (buses on metal 2/3, gate pad; on sky130A also body tie and tiles sharing tap runners for latch-up) ([pwr-finger.md](docs/guide/pwr-finger.md)) |
 | `sky130_tools` only | **HW_FET**, a hybrid-waffle power MOSFET (1.8 V, 5 V, 16 V LDMOS) ([hw-fet.md](docs/guide/hw-fet.md), [power-library.md](docs/guide/power-library.md)) |
 | `sky130_magic`, `gf180mcu_magic`, ... | Every device of the PDK, drawn by Magic (from klayout-magic-pcells, with its Magic menu: DRC, extraction, netgen LVS) |
+
+## Manual layout
+
+Create or open a layout with its PDK technology in KLayout, then check **klayout-tools > Manual mode**.
+The dropdown and Layout sidebar bring generator placement, selection tools, DRC, extraction and export
+to the front. Place a generator with **Place cell…**, edit its parameters with **Q**, and draw wires and
+labels using KLayout's editing tools.
+
+**Flatten selected instances…** opens KLayout's flatten dialog for the selected instances. To flatten
+all instances inside a cell, use **Edit > Cell > Flatten Cell**. Keep a PCell instance if you want to
+continue editing its generator parameters.
+
+**Run LVS against netlist…** compares the active cell with a SPICE or CDL reference containing a
+`.subckt` definition. Choose the reference file when you run the check. Manual mode is off by default,
+and KLayout remembers the setting across sessions. You can start drawing without importing a
+schematic or opening Device setup. [Manual LVS guide](docs/guide/lvs.md#lvs-in-manual-mode)
 
 ## From schematic to layout
 

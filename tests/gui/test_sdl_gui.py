@@ -71,7 +71,7 @@ class TestSdlGui(unittest.TestCase):
                                       "Save tapeout GDS with fill..."]],
             ]
             self.assertEqual(notes["menu"], [
-                "Import schematic...", "Update from schematic (ECO)...", "Check connectivity",
+                "Manual mode", "Import schematic...", "Update from schematic (ECO)...", "Check connectivity",
                 "Route all flight lines", "Label ports", "Live connectivity", "Show connectivity", "Live DRC", "Run LVS (KLayout deck)",
                 "Save tapeout GDS...", "", ["More tools", folders], "Layout sidebar", "Check installation...",
             ])
@@ -95,6 +95,7 @@ class TestSdlGui(unittest.TestCase):
                 "verify.drc_visible", "verify.drc_live", "verify.drc_clear", "verify.save_tapeout", "verify.lvs",
                 "verify.pex", "verify.erc", "verify.signoff", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
                 "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
+                "workbench.manual_mode", "workbench.flatten_instances", "verify.lvs_reference",
             ]))
             self.assertTrue(notes["clean"]["clean"], notes["clean"])
             self.assertEqual(notes["lvs"], {"status": "done", "matched": True, "message": "LVS: match", "browser": True})

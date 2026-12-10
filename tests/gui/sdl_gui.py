@@ -34,7 +34,7 @@ def run():
         # PLT-2: one top-level klayout-tools menu, built from the action IDs (workbench.menu)
         def items(path):
             return [[menu.action(i).title, items(i)] if menu.is_menu(i) else menu.action(i).title
-                    for i in menu.items(path)]
+                    for i in menu.items(path) if menu.action(i).visible]
 
         notes["menu"] = items("klayout_tools") if menu.is_valid("klayout_tools") else []
         notes["old_menus"] = [p for p in ("tools_menu.sdl", "tools_menu.live_verify", "tools_menu.layout_sidebar",
@@ -54,6 +54,24 @@ def run():
         panel = sidebar._instance
         notes["installed"] = u is not None
         notes["actions"] = actions.ids()
+        from klayout_tools.workbench import menu as workbench_menu
+        before = menu.items(workbench_menu.ROOT)
+        manual = actions.get(workbench_menu.MANUAL_MODE)
+        assert not manual.is_checked()
+        manual.trigger()
+        assert manual.is_checked()
+        assert app.get_config(workbench_menu.MANUAL_CONFIG) == "true"
+        assert list(panel.tool_items) == workbench_menu.MANUAL_TOOLS
+        assert not menu.is_valid("klayout_tools.schematic_import")
+        assert items(workbench_menu.ROOT)[1:1 + len(workbench_menu.MANUAL_TOOLS)] == [
+            actions.get(action_id).title for action_id in workbench_menu.MANUAL_TOOLS]
+        manual.trigger()
+        assert not manual.is_checked()
+        assert app.get_config(workbench_menu.MANUAL_CONFIG) == "false"
+        assert menu.items(workbench_menu.ROOT) == before
+        assert "schematic" in panel.folders and "manual" not in panel.folders
+        for action_id in workbench_menu.MANUAL_ONLY:
+            assert not actions.get(action_id).visible
         mw.load_layout(GDS, 0)
         v = mw.current_view()
         cv = v.active_cellview()
