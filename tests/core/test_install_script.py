@@ -1,8 +1,11 @@
 """scripts/install.sh against two small local repositories in a temporary HOME (no network, no real Salt folder)."""
 
+import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -62,6 +65,7 @@ class TestInstallScript(unittest.TestCase):
             link = os.path.join(self.salt, name)
             self.assertTrue(os.path.isabs(os.readlink(link)), os.readlink(link))
             self.assertTrue(os.path.isfile(os.path.join(link, "grain.xml")), name)
+        self.assertFalse(Path(self.home, ".klayout", "klayout-tools", "rust-tools.json").exists())
         # run again: the links it made are replaced
         self.assertEqual(self.run_script("--dir", "src").returncode, 0)
 
@@ -101,6 +105,82 @@ class TestInstallScript(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("--ref", p.stdout)
         self.assertIn("KLAYOUT_HOME", p.stdout)
+
+    def test_register_existing_rust_build_without_touching_salt(self):
+        checkout = Path(self.tmp, "RustEDA build")
+        names = {"drc": ("RustDRC", "rustdrc"), "lvs": ("RustLVS", "rustlvs")}
+        paths = {}
+        for check, (crate, filename) in names.items():
+            path = checkout / ".work" / "target" / crate / "release" / filename
+            path.parent.mkdir(parents=True)
+            path.write_text("#!/bin/sh\nexit 0\n")
+            path.chmod(0o755)
+            paths[check] = str(path)
+        home = Path(self.tmp, "custom KLayout home")
+        self.env["KLAYOUT_HOME"] = str(home)
+        outcome = self.run_script("--rust-from", str(checkout))
+        self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+        config = home / "klayout-tools" / "rust-tools.json"
+        self.assertEqual(json.loads(config.read_text()), paths)
+        self.assertFalse((home / "salt").exists())
+        self.assertFalse(Path(self.salt).exists())
+
+        proc = subprocess.run(
+            [sys.executable, "-c",
+             "from klayout_tools.verify.rust import executable; print(executable('drc')); print(executable('lvs'))"],
+            env={**self.env, "PYTHONPATH": str(Path(REPO, "python"))}, check=True, capture_output=True, text=True,
+        )
+        self.assertEqual(proc.stdout.splitlines(), list(paths.values()))
+
+        Path(paths["lvs"]).chmod(0o644)
+        failed = self.run_script("--rust-from", str(checkout))
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(json.loads(config.read_text()), paths)
+
+    def test_with_rust_builds_pinned_modules_and_registers_both_tools(self):
+        self.env["GIT_ALLOW_PROTOCOL"] = "file"
+        build_script = """#!/bin/bash
+set -e
+[ "$*" = "build RustDRC RustLVS --release --timeout 900" ]
+for module in RustDRC RustLVS RustRCX RustLayout RustEDA-Common; do
+  [ -f "modules/$module/README" ]
+done
+for module in RustDRC RustLVS; do
+  out=".work/target/$module/release"
+  mkdir -p "$out"
+  printf '#!/bin/sh\\nexit 0\\n' > "$out/${module,,}"
+  chmod +x "$out/${module,,}"
+done
+"""
+        rusteda = self._repo("RustEDA", {"dev": build_script})
+        Path(rusteda, "dev").chmod(0o755)
+        dependency = self._repo("module", {"README": "Dependency\n"})
+        for name in ("RustDRC", "RustLVS", "RustRCX", "RustLayout", "RustEDA-Common"):
+            self._git("submodule", "add", "--quiet", dependency, f"modules/{name}", cwd=rusteda)
+        self._git("add", "dev", cwd=rusteda)
+        self._git("commit", "-qm", "build and submodules", cwd=rusteda)
+        revision = subprocess.check_output(["git", "-C", rusteda, "rev-parse", "HEAD"], text=True).strip()
+        self._git("tag", "test-pin", revision, cwd=rusteda)
+        Path(rusteda, "dev").write_text("#!/bin/sh\nexit 47\n")
+        self._git("commit", "-qam", "newer upstream revision", cwd=rusteda)
+        installer = Path(self.script)
+        text = installer.read_text().replace("RUSTEDA_URL=https://github.com/lab-emi/RustEDA.git",
+                                             "RUSTEDA_URL=" + rusteda)
+        text = text.replace("RUSTEDA_REF=a8486dd6094b1da79d9f58bc1180390ed9304109", "RUSTEDA_REF=" + revision)
+        installer.write_text(text)
+        bin_dir = Path(self.tmp, "bin")
+        bin_dir.mkdir()
+        cargo = bin_dir / "cargo"
+        cargo.write_text("#!/bin/sh\nexit 0\n")
+        cargo.chmod(0o755)
+        self.env["PATH"] = f"{bin_dir}:{self.env['PATH']}"
+        outcome = self.run_script("--dir", "src", "--with-rust")
+        self.assertEqual(outcome.returncode, 0, outcome.stdout + outcome.stderr)
+        config = Path(self.home, ".klayout", "klayout-tools", "rust-tools.json")
+        drc, lvs = json.loads(config.read_text()).values()
+        self.assertTrue(os.access(drc, os.X_OK))
+        self.assertTrue(os.access(lvs, os.X_OK))
+        self.assertTrue(Path(self.salt, "klayout-tools").is_symlink())
 
 
 if __name__ == "__main__":

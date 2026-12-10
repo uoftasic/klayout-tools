@@ -5,8 +5,12 @@ set -euo pipefail
 
 KT_URL=https://github.com/uoftasic/klayout-tools.git
 KMP_URL=https://github.com/uoftasic/klayout-magic-pcells.git
+RUSTEDA_URL=https://github.com/lab-emi/RustEDA.git
+RUSTEDA_REF=a8486dd6094b1da79d9f58bc1180390ed9304109
 DIR="${XDG_DATA_HOME:-$HOME/.local/share}/klayout-tools-src"
 REF=main
+WITH_RUST=false
+RUST_FROM=
 
 # The help text is here rather than read back from this file, so --help also works under curl | bash.
 usage() {
@@ -20,6 +24,8 @@ Run it again to update.
   scripts/install.sh                       # klayout-tools main, into ~/.local/share/klayout-tools-src
   scripts/install.sh --ref v0.12.0         # a tagged release instead of main
   scripts/install.sh --dir ~/src           # where the clones go
+  scripts/install.sh --with-rust           # also build and register the optional Rust checkers
+  scripts/install.sh --rust-from ~/RustEDA # only register checkers from an existing RustEDA build
   curl -fsSL https://raw.githubusercontent.com/uoftasic/klayout-tools/main/scripts/install.sh | bash
   curl -fsSL https://raw.githubusercontent.com/uoftasic/klayout-tools/main/scripts/install.sh | bash -s -- --help
 
@@ -32,6 +38,9 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dir) DIR="$2"; shift 2 ;;
     --ref) REF="$2"; shift 2 ;;
+    --with-rust) WITH_RUST=true; shift ;;
+    --rust-from) [ -n "${2:-}" ] || { echo "--rust-from needs a RustEDA directory" >&2; exit 2; }
+                 RUST_FROM="$2"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
@@ -49,8 +58,51 @@ case "$DIR" in */.) DIR="${DIR%/.}" ;; esac
 say() { printf '\n== %s\n' "$*"; }
 die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 
+register_rust() {
+  local build="$1/.work/target"
+  local drc="$build/RustDRC/release/rustdrc" lvs="$build/RustLVS/release/rustlvs"
+  [ -x "$drc" ] && [ -x "$lvs" ] || die "build RustDRC and RustLVS under $1 first"
+  "$drc" check --help >/dev/null || die "$drc could not run"
+  "$lvs" compare --help >/dev/null || die "$lvs could not run"
+  command -v python3 >/dev/null || die "python3 is needed to register the Rust checkers"
+  python3 - "$drc" "$lvs" "${KLAYOUT_HOME:-$HOME/.klayout}" <<'PY'
+import json
+from pathlib import Path
+import sys
+from tempfile import NamedTemporaryFile
+
+drc, lvs, home = map(Path, sys.argv[1:])
+config = home / "klayout-tools" / "rust-tools.json"
+config.parent.mkdir(parents=True, exist_ok=True)
+paths = {"drc": str(drc.resolve()), "lvs": str(lvs.resolve())}
+with NamedTemporaryFile(mode="w", dir=config.parent, delete=False) as stream:
+    temporary = Path(stream.name)
+    try:
+        json.dump(paths, stream, indent=2)
+        stream.write("\n")
+        stream.close()
+        temporary.replace(config)
+    finally:
+        temporary.unlink(missing_ok=True)
+print(f"Registered RustDRC and RustLVS in {config}")
+PY
+}
+
+if [ -n "$RUST_FROM" ]; then
+  if "$WITH_RUST"; then
+    die "use either --with-rust or --rust-from"
+  fi
+  RUST_FROM=$(cd "$RUST_FROM" && pwd -P) || die "RustEDA checkout does not exist"
+  register_rust "$RUST_FROM"
+  exit 0
+fi
+
 command -v git >/dev/null || die "git is needed"
 command -v klayout >/dev/null || echo "note: klayout is not on PATH; KLayout 0.30.5 or newer is needed"
+if "$WITH_RUST"; then
+  command -v cargo >/dev/null || die "Cargo and Rust 1.100 or newer are needed for --with-rust"
+  command -v python3 >/dev/null || die "python3 is needed for --with-rust"
+fi
 
 SALT="${KLAYOUT_HOME:-$HOME/.klayout}/salt"
 # same_dir: whether folders $1 and $2 are the same folder (both exist), however they are written
@@ -125,6 +177,16 @@ if command -v python3 >/dev/null && PYTHONPATH="$DIR/klayout-tools/python${PYTHO
 else
   echo "Some checks failed (above). The packages are installed; fix what the check names, or run"
   echo "klayout-tools > Check installation... inside KLayout, which uses KLayout's own Python."
+fi
+
+if "$WITH_RUST"; then
+  say "building optional Rust checkers"
+  rusteda="$DIR/RustEDA-rust-verify"
+  fetch "$RUSTEDA_URL" "$rusteda" "$RUSTEDA_REF"
+  git -C "$rusteda" submodule update --init --recursive -- \
+    modules/RustDRC modules/RustLVS modules/RustRCX modules/RustLayout modules/RustEDA-Common
+  (cd "$rusteda" && ./dev build RustDRC RustLVS --release --timeout 900)
+  register_rust "$rusteda"
 fi
 
 say "done"

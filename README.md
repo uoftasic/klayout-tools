@@ -143,6 +143,13 @@ ln -sfn /foss/designs/klayout-tools ~/.klayout/salt/klayout-tools
 
 Restart KLayout and run **klayout-tools > Check installation…** (or `python3 -m klayout_tools doctor`).
 
+For experimental Rust verification, run `scripts/install.sh --with-rust` to install the plugin and build
+RustDRC and RustLVS from the pinned RustEDA revision. This needs Rust 1.100 or newer, Cargo, and Python 3.11
+or newer. If you already built both checkers, run `scripts/install.sh --rust-from /path/to/RustEDA` to register
+them with your existing KLayout installation. Both options register the binaries in `KLAYOUT_HOME` so KLayout
+can find them when launched from the desktop. The usual Live DRC, Run LVS, and Sign off commands retain
+their existing engines. [Rust verification guide](docs/guide/live-drc.md#experimental-rust-checks)
+
 Optional: `scripts/third_party.sh` adds two adopted plugins (instance browser, instance freeze). Importing a
 `.sch` needs xschem and the PDK's xschemrc (both in IIC-OSIC-TOOLS). Parasitic extraction needs kpex
 (`klayout-pex`, also in IIC-OSIC-TOOLS; tested with 0.11.1). Constraint files need PyYAML (in IIC-OSIC-TOOLS).

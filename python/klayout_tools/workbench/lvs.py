@@ -70,7 +70,7 @@ def _reference_for_cell(text, top, cell_name):
     return _ENDS.sub(rename, _SUBCKT.sub(rename, text))
 
 
-def ask_reference():
+def ask_reference(run_check=None):
     """Pick a SPICE/CDL reference for the active cell without creating a schematic link."""
     from klayout_tools.schematic.netlist import _with_includes
     from klayout_tools.workbench.menu import manual_mode
@@ -107,7 +107,7 @@ def ask_reference():
     except (OSError, ValueError) as e:
         mw.message("LVS: %s" % e, 10000)
         return
-    run(view, reference=reference)
+    (run_check or run)(view, reference=reference)
 
 
 def run(view=None, *, reference=None):

@@ -138,3 +138,40 @@ on working layouts is deferred.
   tier-0 widths and spacings to the shared rule table, and configure the KLayout deck and clip halo. Exercise the
   Magic worker experiment on each PDK too. Verify a seeded metal spacing error appears and clears after repair,
   compare clipped results to a whole-cell run of the same engine, and record latency for each PDK.
+
+## Experimental Rust checks
+
+Install the optional checkers with `scripts/install.sh --with-rust`, or register a built RustEDA checkout
+with `scripts/install.sh --rust-from /path/to/RustEDA`. The installer records both executable paths in
+`${KLAYOUT_HOME:-~/.klayout}/klayout-tools/rust-tools.json`. Without this file the actions look for the
+executables on `PATH`.
+
+Use **klayout-tools → More tools → Verify → Try RustDRC** or **Try RustLVS**. Each action runs once in the
+background on a copy of the active cell. Live DRC, Run LVS and Sign off continue to use their regular engines.
+
+RustDRC runs its native main rule suite and opens violations in KLayout's Marker Browser. RustLVS compares
+against the linked schematic, or prompts for a SPICE/CDL reference in Manual mode. It uses its own PDK setup
+for device extraction and comparison. The status bar reports the outcome, elapsed time, and run directory.
+That directory holds the JSON report, stderr log and, for DRC, the marker database.
+
+Run the SKY130 OTA examples from the repository root. The temporary LVS reference adapts this fixture's
+dimensions to RustLVS by using explicit micrometre suffixes and per-finger widths with `nf=2`.
+
+```sh
+PYTHONPATH=python python3 -m klayout_tools.verify.rust drc designs/ota5t/sky130A/ota5t.gds \
+  --top ota5t --pdk sky130A
+ref=$(mktemp --suffix=.spice)
+sed -E 's/L=([0-9.]+) /L=\1u /; s/W=4 nf=2/W=2u nf=2/; s/W=2 nf=2/W=1u nf=2/' \
+  designs/ota5t/sky130A/ota5t.spice > "$ref"
+PYTHONPATH=python python3 -m klayout_tools.verify.rust lvs designs/ota5t/sky130A/ota5t.gds \
+  --top ota5t --pdk sky130A --schematic "$ref"
+```
+
+Use `--work DIR` to place the run directory under a specific parent. The command returns 0 for clean or matched,
+1 for violations or a mismatch, and 2 for an unverified run or tool error. [RustDRC CLI](https://lab-emi.github.io/RustEDA/modules/rustdrc/cli/) · [RustLVS CLI](https://lab-emi.github.io/RustEDA/modules/rustlvs/cli/)
+
+In seven sequential rounds on this SKY130 OTA, RustDRC took a median of 0.125 s (range 0.083–0.271 s)
+and RustLVS took 0.183 s (range 0.097–0.281 s). Magic DRC took 1.095 s and Magic extraction plus Netgen
+took 0.619 s. The runs used the same GDS and included process startup and report handling. RustDRC's rule
+coverage differs from the sign-off decks. The GF180 OTA still mismatched in RustLVS, with 11 extracted nets
+and 8 schematic nets.
