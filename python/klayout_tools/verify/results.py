@@ -2,6 +2,8 @@
 
 import klayout.db as db
 
+RUST_TIER = 2
+
 
 def _bbox(shape):
     return shape.bbox()
@@ -40,7 +42,7 @@ def to_rdb(rdb, cell_name, results, title="Live DRC"):
     cats = {}
     for tier, markers in sorted(results.items()):
         for rule, shape in markers:
-            name = "T%d %s" % (tier, rule)
+            name = f"RustDRC {rule}" if tier == RUST_TIER else "T%d %s" % (tier, rule)
             if name not in cats:
                 cats[name] = rdb.create_category(name)
             item = rdb.create_item(cell.rdb_id(), cats[name].rdb_id())

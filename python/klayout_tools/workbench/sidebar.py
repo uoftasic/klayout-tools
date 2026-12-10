@@ -89,9 +89,9 @@ class LayoutSidebar:
     # -- the tool tree ---------------------------------------------------------------------------------
     # which tools need what: "cell" an open cell, "link" a cell linked to a schematic (the default), "rtl" an RTL
     # room picked in the Rooms tab
-    NEEDS_CELL = {"schematic.import", "verify.drc_visible", "verify.drc_live", "verify.drc_clear",
+    NEEDS_CELL = {"schematic.import", "verify.drc_visible", "verify.drc_live", "verify.drc_live_rust", "verify.drc_clear",
                   "verify.save_tapeout", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled",
-                  "verify.pex", "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
+                  "verify.pex", "verify.rust_drc", "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
                   "workbench.flatten_instances", "verify.lvs_reference"}
     WHY_DISABLED = {"cell": "Open a layout cell first", "link": "Needs a schematic link: Import schematic first",
                     "rtl": "Pick an RTL room in the Rooms tab first"}
@@ -109,16 +109,12 @@ class LayoutSidebar:
             folder.setText(0, title)
             folder.setFlags(pya.Qt.ItemIsEnabled)
             self.folders[name] = folder
-            for action_id in ids:
-                action = actions.get(action_id)
-                if action is None:
-                    continue
-                item = pya.QTreeWidgetItem(folder)
-                item.setText(0, action.title.replace("...", "…"))
-                item.setData(0, ROLE, action_id)
-                if action.shortcut:
-                    item.setToolTip(0, action.shortcut)
-                self.tool_items[action_id] = item
+            self._add_tools(folder, ids)
+        _, title, ids = menu.RUST_FOLDER
+        rust_folder = pya.QTreeWidgetItem(self.folders["manual" if manual else "verify"])
+        rust_folder.setText(0, title)
+        rust_folder.setFlags(pya.Qt.ItemIsEnabled)
+        self._add_tools(rust_folder, ids)
         for name in (("manual",) if manual else ("schematic", "route", "verify")):
             self.folders[name].setExpanded(True)
         self.toggles[0][0].setVisible(not manual)
@@ -133,6 +129,18 @@ class LayoutSidebar:
         self.issue_filter.blockSignals(False)
         self.tools.setMinimumHeight(220)
         self.refresh()
+
+    def _add_tools(self, folder, ids):
+        for action_id in ids:
+            action = actions.get(action_id)
+            if action is None:
+                continue
+            item = pya.QTreeWidgetItem(folder)
+            item.setText(0, action.title.replace("...", "…"))
+            item.setData(0, ROLE, action_id)
+            if action.shortcut:
+                item.setToolTip(0, action.shortcut)
+            self.tool_items[action_id] = item
 
     def run(self, action_id):
         """What a click on the tool does (also for tests): trigger its action, an RTL one on the picked room."""
@@ -158,12 +166,12 @@ class LayoutSidebar:
         if action_id and not item.isDisabled():
             self.run(str(action_id))
 
-    def _refresh_tools(self, cv, link, rtl_room):
+    def _refresh_tools(self, cv, link, rtl_room, manual):
         for action_id, item in self.tool_items.items():
             action = actions.get(action_id)
             if action_id.startswith("rtl."):
                 need, usable = "rtl", rtl_room is not None
-            elif action_id in self.NEEDS_CELL:
+            elif action_id in self.NEEDS_CELL or (manual and action_id == "verify.rust_lvs"):
                 need, usable = "cell", cv is not None
             else:
                 need, usable = "link", link is not None
@@ -283,6 +291,7 @@ class LayoutSidebar:
             view.zoom_box(box.enlarged(margin, margin))
 
     def refresh(self):
+        from klayout_tools.verify import results as drc_results_mod
         from klayout_tools.verify import ui as drc_ui
         from klayout_tools.workbench.menu import manual_mode
         manual = manual_mode()
@@ -332,7 +341,7 @@ class LayoutSidebar:
                         items[path] = "matched array of %s" % ", ".join(spec["devices"].values())
             room_rows = [("%s (%s)" % (path, name), path) for path, name in sorted(items.items())]
         self._replace("rooms", self.room_list, room_rows)
-        self._refresh_tools(cv, link, self._rtl_room(view, cv, link))
+        self._refresh_tools(cv, link, self._rtl_room(view, cv, link), manual)
 
         connectivity = self.sdl.last if not manual and self.sdl.last_context == key and link else None
         whole_cell = cv.cell.dbbox() if cv is not None and cv.cell is not None else pya.DBox()
@@ -368,7 +377,7 @@ class LayoutSidebar:
         drc_results = drc.known.get(key, {}) if drc else {}
         drc_issues = []
         for tier, markers in sorted(drc_results.items()):
-            source_name = "Quick DRC" if tier == 0 else "PDK deck"
+            source_name = "Quick DRC" if tier == 0 else "RustDRC" if tier == drc_results_mod.RUST_TIER else "PDK deck"
             drc_issues.extend(("%s  ·  %s" % (source_name, rule), shape.bbox()) for rule, shape in markers)
         from klayout_tools.workbench import lvs as lvs_run
         lvs = lvs_run.result(view, cv, manual=manual) if cv else None
@@ -391,8 +400,11 @@ class LayoutSidebar:
         elif signed and signed["status"] in ("running", "error"):
             self.status.setText(signed["message"])
         elif running:
-            self.status.setText("PDK deck running in a fresh process" if drc.job.get("fresh_process")
-                                else "PDK deck running")
+            if drc.job.get("rust"):
+                self.status.setText("RustDRC running")
+            else:
+                self.status.setText("PDK deck running in a fresh process" if drc.job.get("fresh_process")
+                                    else "PDK deck running")
         elif pending:
             self.status.setText("PDK deck queued")
         elif notice:

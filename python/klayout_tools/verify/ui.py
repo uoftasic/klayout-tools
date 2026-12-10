@@ -6,15 +6,17 @@
 * "Live DRC" (Ctrl+Alt+L, checkable): poll for edits, check tier 0 on the
   first changed tick and start the deck after one quiet tick. Views
   larger than MAX_VIEW_UM on a side are skipped.
+* "Live RustDRC": run RustDRC on a snapshot of the
+  active cell after edits settle.
 * "Clear live DRC markers".
 """
 
 import shutil
 
 import pya
-from klayout_tools.core import actions
+from klayout_tools.core import actions, threads
 
-from . import dirty, engine, pdk, results
+from . import deck, dirty, engine, pdk, results, rust, tapeout
 from .worker import DeckWorker
 
 RDB_NAME = "Live DRC"
@@ -37,6 +39,8 @@ class LiveDRC:
         self.label_view = None
         self.label_results = {}
         self.live = False
+        self.rust_live = False
+        self.rust_waiting = False
         self.prev = None
         self.prev_key = None
         self.prev_box = None
@@ -49,6 +53,9 @@ class LiveDRC:
         self.timer.timeout = self._tick
         self._finish_timer = pya.QTimer(self.mw)
         self._finish_timer.singleShot = True
+        self._rust_timeout = pya.QTimer(self.mw)
+        self._rust_timeout.singleShot = True
+        self._rust_timeout.timeout = self._stop_rust
         self.last_result = None
         self.runs = 0
         self.known = {}               # (view id, cell index) -> {tier: markers} of earlier checks
@@ -65,15 +72,20 @@ class LiveDRC:
         self.a_live.shortcut = "Ctrl+Alt+L"
         self.a_live.checkable = True
         self.a_live.on_triggered = self.toggle_live
+        self.a_rust = pya.Action()
+        self.a_rust.title = "Live RustDRC"
+        self.a_rust.checkable = True
+        self.a_rust.on_triggered = self.toggle_rust
         c = pya.Action()
         c.title = "Clear live DRC markers"
         c.on_triggered = self.clear
         t = pya.Action()
         t.title = "Save tapeout GDS..."
         t.on_triggered = self.save_tapeout
-        self._actions = [a, self.a_live, c, t]
+        self._actions = [a, self.a_live, self.a_rust, c, t]
         actions.register("verify.drc_visible", a)
         actions.register("verify.drc_live", self.a_live)
+        actions.register("verify.drc_live_rust", self.a_rust)
         actions.register("verify.drc_clear", c)
         actions.register("verify.save_tapeout", t)
 
@@ -145,6 +157,63 @@ class LiveDRC:
         self.proc.errorOccurred = self._process_error
         self.proc.start(self.job["cmd"][0], self.job["cmd"][1:])
 
+    def _run_rust(self, view, cv, key, fingerprint):
+        technology = pdk.current(cv.technology)
+        work = None
+        try:
+            work = rust.work_dir()
+            gds = work / "layout.gds"
+            cmd = rust.command("drc", gds, cv.cell.name, technology, work)
+            tapeout.write(cv.layout(), cv.cell, str(gds), technology)
+        except (OSError, ValueError, RuntimeError) as exc:
+            if work is not None:
+                shutil.rmtree(work, ignore_errors=True)
+            self._rust_failed(key, exc)
+            return
+        self.job = {"view": view, "key": key, "work": work, "rust": True, "fingerprint": fingerprint}
+        self.proc = pya.QProcess(self.mw)
+        self.proc.workingDirectory = str(work)
+        self.proc.finished = self._finish_once
+        self.proc.errorOccurred = self._process_error
+        self._rust_timeout.start(120000)
+        self.proc.start(cmd[0], cmd[1:] + ["--threads", str(threads.tool_threads(2))])
+
+    def _stop_rust(self, *, timed_out=True):
+        if self.job and self.job.get("rust"):
+            self.job["timed_out" if timed_out else "stale"] = True
+            self.proc.kill()
+
+    def _rust_failed(self, key, error):
+        message = f"RustDRC live check failed. {error}"
+        self.deck_notice[key] = message
+        self.mw.message(message, 8000)
+
+    def _finish_rust(self, job, proc, code, status):
+        self._rust_timeout.stop()
+        view, key = job["view"], job["key"]
+        if job.get("stale") or not self.rust_live or view != self.mw.current_view() or not self._current_cell(view, key):
+            return
+        cv = view.active_cellview()
+        if view.is_transacting() or job["fingerprint"] != dirty.fingerprint(cv.layout(), cv.cell):
+            self.rust_waiting = True
+            return
+        try:
+            if job.get("timed_out"):
+                raise ValueError("Timed out")
+            if status == pya.QProcess.CrashExit:
+                raise ValueError("Process crashed")
+            if code is None:
+                raise ValueError(proc.errorString())
+            stdout = bytes(proc.readAllStandardOutput()).decode(errors="replace")
+            stderr = bytes(proc.readAllStandardError()).decode(errors="replace")
+            rust.finish("drc", job["work"], code, stdout, stderr)
+            markers = deck.read_report(str(job["work"] / "drc.lyrdb"))
+        except (OSError, ValueError, RuntimeError) as exc:
+            self._rust_failed(key, exc)
+            return
+        self.deck_notice.pop(key, None)
+        self._publish(view, cv, cv.cell.dbbox(), {results.RUST_TIER: markers}, final=True)
+
     def _process_error(self, error):
         # FailedToStart does not emit finished. Crashes are handled there.
         if error == pya.QProcess.FailedToStart:
@@ -173,12 +242,14 @@ class LiveDRC:
 
     def _finished(self, code, status):
         job, self.job = self.job, None
-        self.proc = None
+        proc, self.proc = self.proc, None
         try:
             view = job["view"]
-            if not job.get("stale") and self._current_cell(view, job["key"]):
+            if job.get("rust"):
+                self._finish_rust(job, proc, code, status)
+            elif not job.get("stale") and self._current_cell(view, job["key"]):
                 if self._deck_geometry_changed(job):
-                    if self.live and self.prev_key == job["key"]:
+                    if self.live and not self.rust_live and self.prev_key == job["key"]:
                         self._queue_dirty(job["window"], job["scope"])
                 else:
                     res, notice = self._deck_result(job, code, status)
@@ -189,6 +260,8 @@ class LiveDRC:
                     self._publish(view, job["cv"], job["window"], res,
                                   final=True, show_browser=job["browser"], scope=job["scope"])
         finally:
+            if job.get("rust"):
+                proc.deleteLater()
             if "work" in job:
                 shutil.rmtree(job["work"], ignore_errors=True)
         while self.pending:
@@ -223,6 +296,9 @@ class LiveDRC:
         out = self.known.setdefault(key, {})
         dbu = cv.layout().dbu
         for tier, markers in res.items():
+            if tier == results.RUST_TIER:
+                out[tier] = markers        # RustDRC checked the entire cell
+                continue
             keep = [(r, s) for r, s in out.get(tier, [])
                     if not (s.bbox().touches(win) and results.in_scope(s, scope, dbu))]
             out[tier] = keep + [(r, s) for r, s in markers if results.in_scope(s, scope, dbu)]
@@ -243,7 +319,8 @@ class LiveDRC:
             view.show_rdb(idx, cv.index())
         if view == self.mw.current_view():
             self._draw(view, res)
-        summary = ", ".join("T%d %d" % (tier, len(markers)) for tier, markers in sorted(res.items())) or "clean"
+        summary = ", ".join(f"{'RustDRC' if tier == results.RUST_TIER else f'T{tier}'} {len(markers)}"
+                            for tier, markers in sorted(res.items())) or "clean"
         if final:
             self.runs += 1
             summary = self.deck_notice.get(self._key(view, cv), summary)
@@ -330,9 +407,11 @@ class LiveDRC:
         self.last_result = {}
         self.dirty = None
         self.dirty_scope = None
+        self.rust_waiting = False
         self.pending.clear()
         if self.job:
             self.job["stale"] = True
+            self._stop_rust(timed_out=False)
         for index in range(self.mw.views()):
             view = self.mw.view(index)
             for i in range(view.num_rdbs() - 1, -1, -1):
@@ -342,7 +421,25 @@ class LiveDRC:
 
     # -- live mode ---------------------------------------------------------------
     def toggle_live(self):
-        self.live = bool(self.a_live.is_checked())
+        self._set_live(bool(self.a_live.is_checked()))
+
+    def toggle_rust(self):
+        enabled = bool(self.a_rust.is_checked())
+        if enabled:
+            try:
+                rust.executable("drc")
+            except ValueError as exc:
+                self.a_rust.checked = False
+                self.mw.message(f"Live DRC (RustDRC): {exc}", 8000)
+                return
+        self._set_live(enabled, use_rust=enabled)
+
+    def _set_live(self, enabled, *, use_rust=False):
+        if self.rust_live != use_rust:
+            self.clear()
+        self.live, self.rust_live = enabled, use_rust
+        self.a_live.checked = enabled and not use_rust
+        self.a_rust.checked = enabled and use_rust
         self.prev = self.prev_key = self.prev_box = self.prev_fp = self.view_box = None
         self.dirty = self.dirty_scope = None
         if self.live:
@@ -350,7 +447,8 @@ class LiveDRC:
             self.timer.start()
         else:
             self.timer.stop()
-        self.mw.message("Live DRC %s" % ("on" if self.live else "off"), 3000)
+        title = "Live DRC (RustDRC)" if use_rust else "Live DRC"
+        self.mw.message(f"{title} {'on' if enabled else 'off'}", 3000)
 
     @staticmethod
     def _combine_scopes(first, second):
@@ -362,6 +460,21 @@ class LiveDRC:
             scope = self._combine_scopes(self.dirty_scope, scope)
         self.dirty, self.dirty_scope = window, scope
 
+    def _tick_rust(self, view, cv):
+        key = self._key(view, cv)
+        fingerprint = dirty.fingerprint(cv.layout(), cv.cell)
+        if (key, fingerprint) != (self.prev_key, self.prev_fp):
+            if key != self.prev_key:
+                if self.job and self.job["key"] != key:
+                    self._stop_rust(timed_out=False)
+                self._draw(view, self.known.get(key, {}))
+            self.prev_key, self.prev_fp = key, fingerprint
+            self.rust_waiting = True
+            return
+        if self.rust_waiting and self.proc is None:
+            self.rust_waiting = False
+            self._run_rust(view, cv, key, fingerprint)
+
     def _tick(self):
         from klayout_tools.core import busy
         if busy.active():                    # a step is running (its popup is painting): next turn
@@ -372,6 +485,9 @@ class LiveDRC:
         if v.is_transacting():
             return
         cv = v.active_cellview()
+        if self.rust_live:
+            self._tick_rust(v, cv)
+            return
         box = v.box()
         if box.width() > MAX_VIEW_UM or box.height() > MAX_VIEW_UM:
             return

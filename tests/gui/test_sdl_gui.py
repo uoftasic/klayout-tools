@@ -26,6 +26,20 @@ SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
 @unittest.skipUnless(HAVE_MAGIC and shutil.which("xvfb-run") and os.path.isdir(SALT),
                      "needs klayout, Magic, sky130A, xvfb-run and klayout-tools in ~/.klayout/salt")
 class TestSdlGui(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("rustdrc"), "needs RustDRC on PATH")
+    def test_live_rust_drc(self):
+        with tempfile.TemporaryDirectory(prefix="live_rust_drc_gui_") as work:
+            gds = os.path.join(work, "ota5t.gds")
+            shutil.copyfile(os.path.join(REPO, "designs", "ota5t", "sky130A", "ota5t.gds"), gds)
+            out = os.path.join(work, "result.txt")
+            env = klayout_env(work, RUST_LIVE_GDS=gds, RUST_LIVE_OUT=out, PDK="sky130A")
+            macro = os.path.join(HERE, "live_rust_drc_gui.py")
+            proc = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", macro],
+                                  env=env, capture_output=True, text=True, timeout=100)
+            self.assertTrue(os.path.isfile(out), (proc.stdout + proc.stderr)[-2000:])
+            with open(out) as report:
+                self.assertEqual(report.read(), "ok")
+
     def test_menu_and_check(self):
         work = tempfile.mkdtemp(prefix="sdl_gui_")
         try:
@@ -65,7 +79,7 @@ class TestSdlGui(unittest.TestCase):
                 ["Route", route],
                 ["Verify", ["DRC visible area", "Live DRC", "Clear live DRC markers", "Locate short", "Locate open",
                             "Run LVS (KLayout deck)", "Sign off (Magic DRC, netgen LVS)", "Power ERC", "Tapeout checks (density, antenna)",
-                            "Draw fill keepout", "Try RustDRC", "Try RustLVS..."]],
+                            "Draw fill keepout", ["Experimental Rust", ["Run RustDRC", "Live RustDRC", "Run RustLVS..."]]]],
                 ["Generators", ["Place cell (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER...)...", "Metal mesh over selection (or edit selected mesh)...", "Via wall around selection..."]],
                 ["Extract and save", ["Extract parasitics (kpex)...", "Save tapeout GDS...",
                                       "Save tapeout GDS with fill..."]],
@@ -78,6 +92,8 @@ class TestSdlGui(unittest.TestCase):
             # the sidebar's tree has the same folders and tools (workbench.menu.FOLDERS); RTL only for an RTL room
             self.assertEqual([[k, len(v)] for k, v in notes["sidebar_tools"].items()],
                              [[title, len(ids)] for title, ids in folders])
+            self.assertEqual(notes["rust_sidebar"], ["Verify", "Experimental Rust",
+                                                    ["verify.rust_drc", "verify.drc_live_rust", "verify.rust_lvs"]])
             self.assertTrue(notes["rtl_folder_hidden"])
             self.assertEqual(notes["toolbar"], ["Route"])
             self.assertEqual(notes["old_menus"], [])
@@ -93,7 +109,7 @@ class TestSdlGui(unittest.TestCase):
                 "route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
                 "route.label_ports", "route.grow_small_metal",
                 "verify.drc_visible", "verify.drc_live", "verify.drc_clear", "verify.save_tapeout", "verify.lvs",
-                "verify.rust_drc", "verify.rust_lvs",
+                "verify.rust_drc", "verify.rust_lvs", "verify.drc_live_rust",
                 "verify.pex", "verify.erc", "verify.signoff", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
                 "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
                 "workbench.manual_mode", "workbench.flatten_instances", "verify.lvs_reference",

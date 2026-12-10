@@ -59,10 +59,11 @@ FOLDERS = [
                         "route.grow_small_metal"]),
     ("verify", "Verify", ["verify.drc_visible", "verify.drc_live", "verify.drc_clear", "schematic.locate_short",
                           "schematic.locate_open", "verify.lvs", "verify.signoff", "verify.erc", "verify.tapeout_checks",
-                          "verify.fill_keepout", "verify.rust_drc", "verify.rust_lvs"]),
+                          "verify.fill_keepout"]),
     ("generators", "Generators", ["gen.place_cell", "gen.metal_mesh", "gen.via_wall"]),
     ("extract", "Extract and save", ["verify.pex", "verify.save_tapeout", "verify.save_filled"]),
 ]
+RUST_FOLDER = ("experimental_rust", "Experimental Rust", ("verify.rust_drc", "verify.drc_live_rust", "verify.rust_lvs"))
 
 TAIL = ["workbench.sidebar", "workbench.doctor"]
 
@@ -167,6 +168,13 @@ def build(mw=None):
             menu.insert_menu(more + ".end", sub, title)
         for action_id in ids:
             _insert(menu, parent, action_id, made)
+    name, title, ids = RUST_FOLDER
+    verify = more + ".verify"
+    parent = verify + "." + name
+    if not menu.is_valid(parent):
+        menu.insert_menu(verify + ".end", name, title)
+    for action_id in ids:
+        _insert(menu, parent, action_id, made)
     for action_id in TAIL:
         _insert(menu, ROOT, action_id, made)
     for mode in HIDDEN_MODES:

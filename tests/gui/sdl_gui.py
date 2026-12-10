@@ -61,7 +61,8 @@ def run():
         manual.trigger()
         assert manual.is_checked()
         assert app.get_config(workbench_menu.MANUAL_CONFIG) == "true"
-        assert list(panel.tool_items) == workbench_menu.MANUAL_TOOLS
+        assert list(panel.tool_items) == workbench_menu.MANUAL_TOOLS + [
+            "verify.rust_drc", "verify.drc_live_rust", "verify.rust_lvs"]
         assert not menu.is_valid("klayout_tools.schematic_import")
         assert items(workbench_menu.ROOT)[1:1 + len(workbench_menu.MANUAL_TOOLS)] == [
             actions.get(action_id).title for action_id in workbench_menu.MANUAL_TOOLS]
@@ -208,6 +209,9 @@ def run():
         notes["sidebar_tools"] = {panel.folders[name].text(0): [panel.tools.topLevelItem(i).child(j).data(0, sidebar.ROLE)
                                   for j in range(panel.tools.topLevelItem(i).childCount())]
                                   for i, name in enumerate(panel.folders)}
+        rust_folder = panel.tool_items["verify.rust_drc"].parent()
+        notes["rust_sidebar"] = [rust_folder.parent().text(0), rust_folder.text(0),
+                                 [rust_folder.child(i).data(0, sidebar.ROLE) for i in range(rust_folder.childCount())]]
         notes["rtl_folder_hidden"] = panel.folders["rtl"].isHidden()
         assert "ota5t.spice" in panel.header.text and "Up to date" in panel.header.text
         source = u.session.schematic(cv.layout(), GDS, cv.cell)

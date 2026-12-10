@@ -146,8 +146,21 @@ with `scripts/install.sh --rust-from /path/to/RustEDA`. The installer records bo
 `${KLAYOUT_HOME:-~/.klayout}/klayout-tools/rust-tools.json`. Without this file the actions look for the
 executables on `PATH`.
 
-Use **klayout-tools → More tools → Verify → Try RustDRC** or **Try RustLVS**. Each action runs once in the
-background on a copy of the active cell. Live DRC, Run LVS and Sign off continue to use their regular engines.
+Open **klayout-tools → More tools → Verify → Experimental Rust**. The Layout sidebar has the same group under
+**Verify**, or under **Manual layout** in Manual mode. **Run RustDRC** and **Run RustLVS…** each run once
+in the background on a copy of the active cell. The regular verification actions keep their existing engines.
+
+For automatic checks, turn on **Live RustDRC** in **Experimental Rust**. It replaces
+the standard live mode until you turn it off or select **Live DRC** again. It checks the full active cell
+hierarchy after edits settle, so rules have the surrounding geometry. Pan and zoom alone do not trigger a
+check. Results appear in the Live DRC marker database and the sidebar's DRC filter under **RustDRC**.
+The mode keeps the last successful markers if a check fails and discards results if the cell changed while
+the check was running. **DRC visible area** and sign-off still use their regular engines.
+
+The live Rust mode uses the existing geometry polling. An in-place edit in a large cell can go undetected
+if it preserves that cell's per-layer shape counts and bounds. Toggle the mode off and on to check again.
+Snapshot export still runs in KLayout. RustDRC checks the snapshot in a background process, so export time
+and the size of the layout matter for interactive responsiveness.
 
 RustDRC runs its native main rule suite and opens violations in KLayout's Marker Browser. RustLVS compares
 against the linked schematic, or prompts for a SPICE/CDL reference in Manual mode. It uses its own PDK setup

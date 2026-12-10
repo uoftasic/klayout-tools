@@ -16,10 +16,12 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
 - **Manual mode** puts generator placement, native instance flattening, DRC, extraction, and LVS
   against a SPICE or CDL reference in the dropdown and Layout sidebar. Open a layout and start drawing
   without a schematic import. [Manual layout guide](README.md#manual-layout)
-- **Experimental Rust verification** adds background RustDRC and RustLVS trials under More tools > Verify.
+- **Experimental Rust verification** adds background RustDRC and RustLVS under More tools > Verify > Experimental Rust.
   Install the optional checkers with `scripts/install.sh --with-rust` or register an existing build with
   `--rust-from`. The existing DRC, LVS, and sign-off actions keep their usual engines.
   [Rust verification guide](docs/guide/live-drc.md#experimental-rust-checks)
+- **Live RustDRC** rechecks the active cell in the background after edits settle.
+  RustDRC markers appear in the Live DRC database and the sidebar. [Live DRC guide](docs/guide/live-drc.md#experimental-rust-checks)
 
 ## 0.16.1 (2026-12-08)
 

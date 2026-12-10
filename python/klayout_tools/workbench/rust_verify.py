@@ -102,6 +102,6 @@ def _run_lvs():
 def install():
     for name, callback in (("drc", lambda: run("drc")), ("lvs", _run_lvs)):
         action = pya.Action()
-        action.title = f"Try {rust.ENGINES[name]}..." if name == "lvs" else "Try RustDRC"
+        action.title = "Run RustLVS..." if name == "lvs" else "Run RustDRC"
         action.on_triggered = callback
         actions.register(f"verify.rust_{name}", action)
