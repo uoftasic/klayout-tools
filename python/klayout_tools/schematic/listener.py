@@ -52,9 +52,23 @@ def _app_version():
         return ""
 
 
+MAX_MESSAGE = 4096                  # characters in an error's message (messages.schema.json)
+
+
+def _clip(message, limit=MAX_MESSAGE):
+    """``message`` cut to ``limit`` characters, ending in "…" when it was longer."""
+    return message if len(message) <= limit else message[:limit - 1] + "\u2026"
+
+
+def _listing(items, limit=20):
+    """The first ``limit`` items, comma separated, then "… and N more" for the rest."""
+    shown = ", ".join(items[:limit])
+    return shown if len(items) <= limit else "%s … and %d more" % (shown, len(items) - limit)
+
+
 def _error(code, message, in_reply_to=None):
     return {"version": CONTRACT_VERSION, "type": "error", "in_reply_to": in_reply_to, "code": code,
-            "message": message}
+            "message": _clip(message)}
 
 
 def _schematic(msg):
@@ -97,7 +111,7 @@ def reply(line, handler):
             bad = [i for i in instances if not _PATH.match(i)]
             if bad:
                 raise ProbeError("bad_message", "not instance paths (one bit, '/' between levels, no SPICE "
-                                                "prefix or #copy): %s" % ", ".join(bad))
+                                                "prefix or #copy): %s" % _listing(bad))
             got = handler.select_instances(schematic, instances)
         elif kind == "push_to_layout":
             got = handler.push_to_layout(_schematic(msg))
