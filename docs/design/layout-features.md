@@ -1,4 +1,4 @@
-# Virtuoso features beyond the original roadmap
+# Layout features beyond the original roadmap
 
 Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 
@@ -20,24 +20,24 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 | Tapped resistor string | Planned | MAT-7 |
 | Other preliminary generators | Backlog | — |
 
-Open decisions: none. This note covers Virtuoso / Layout XL features that are not in the roadmap's feature tables, or appear there only as a
-detail of another item, and that no open tool provides. For each: what a designer would do with it, how it
+Open decisions: none. This note covers custom layout editor features that are not in the roadmap's feature tables, or appear there only as
+a detail of another item, and that no open tool provides. For each: what a designer would do with it, how it
 would be built on what is here, what makes it hard, and whether it is realistic. Effort is in the roadmap's
 units (relative part-time weeks for one person).
 
 ## Summary
 
-| # | Feature | Virtuoso analogue | Realistic? | Effort | Depends on |
-|---|---|---|---|---|---|
-| 1 | Abutment, chaining, folding of MOS devices | Layout XL abutment, chain / fold | **Yes**, in two stages: abutting Magic's cells first, then a native multi-gate MOS row | 2 + 5 | — |
-| 2 | Wells, implants and taps generated for a group of devices | Layout XL well / implant generation, tap insertion | **Yes** | 3 | GUARD_RING (done) |
-| 3 | Electrically aware editing: live R and C while routing, matched-net report, current-aware widths | EAD | **R and C estimates: yes. EM signoff: no**, the open PDKs publish no EM limits | 4 + 3 | `ron.Mesh`, kpex, simulation (Phase 7) |
-| 4 | Moving a layout to another PDK | Layout migration | **Placement and re-routing: yes, for small blocks. Shape-by-shape migration: no** | 4 | Placement legaliser ([placement.md](placement.md)) |
-| 5 | Parasitics and operating points shown on the schematic | ADE parasitic estimation / back-annotation | **Partly**: op points exist in xschem; per-net C is feasible; editing the `.sch` is the risky part | 3 | kpex, LVS cross-reference |
-| 6 | Router rules per net: width, spacing, shields, via count; pin-to-trunk | VSR / Constraint Manager routing rules | **Width, spacing, vias, trunks: yes. Shields: partly** | 4 | Constraint file (Phase 6) |
-| 7 | Move a device and its wires stretch with it | Stretch with connectivity | **Routed moves implemented.** Validation deferred. Dragging route segments (RTE-10): phase A built, B and C planned. | 1.75–2.5 left for dragging | Branch ownership and endpoint geometry ([routing.md](../guide/routing.md#move-routed)) |
-| 8 | Stretch handles on PCells; parameter sync from layout to schematic | PCell stretch handles; "Update Schematic" | **Handles: yes on klayout-tools' PCells, slow on Magic's (not planned). Sync: planned as SCH-8** | 2 + 2 | klayout-magic-pcells for handles on its cells |
-| 9 | Standard cells in schematic-driven layout | Layout XL places standard cells like any instance | **Yes** | 2 | — |
+| # | Feature | Realistic? | Effort | Depends on |
+|---|---|---|---|---|
+| 1 | Abutment, chaining, folding of MOS devices | **Yes**, in two stages: abutting Magic's cells first, then a native multi-gate MOS row | 2 + 5 | — |
+| 2 | Wells, implants and taps generated for a group of devices | **Yes** | 3 | GUARD_RING (done) |
+| 3 | Electrically aware editing: live R and C while routing, matched-net report, current-aware widths | **R and C estimates: yes. EM signoff: no**, the open PDKs publish no EM limits | 4 + 3 | `ron.Mesh`, kpex, simulation (Phase 7) |
+| 4 | Moving a layout to another PDK | **Placement and re-routing: yes, for small blocks. Shape-by-shape migration: no** | 4 | Placement legaliser ([placement.md](placement.md)) |
+| 5 | Parasitics and operating points shown on the schematic | **Partly**: op points exist in xschem; per-net C is feasible; editing the `.sch` is the risky part | 3 | kpex, LVS cross-reference |
+| 6 | Router rules per net: width, spacing, shields, via count; pin-to-trunk | **Width, spacing, vias, trunks: yes. Shields: partly** | 4 | Constraint file (Phase 6) |
+| 7 | Move a device and its wires stretch with it | **Routed moves implemented.** Validation deferred. Dragging route segments (RTE-10): phase A built, B and C planned. | 1.75–2.5 left for dragging | Branch ownership and endpoint geometry ([routing.md](../guide/routing.md#move-routed)) |
+| 8 | Stretch handles on PCells; parameter sync from layout to schematic | **Handles: yes on klayout-tools' PCells, slow on Magic's (not planned). Sync: planned as SCH-8** | 2 + 2 | klayout-magic-pcells for handles on its cells |
+| 9 | Standard cells in schematic-driven layout | **Yes** | 2 | — |
 
 Suggested order: **2 → 9 → 1 (stage A) → 6 → 7 → 3 (R and C) → 1 (stage B) → 5 → 4 → 8.** Items 2 and 1A change
 every layout's area and DRC count and are small; 9 is small and unblocks drivers and mixed analog/digital slices;
@@ -140,7 +140,7 @@ unused gate landings reach the metal1 minimum area through offset extensions dra
 Opt-in grouped import of the 5T OTA on both PDKs gave two groups and passed the same checks after routing.
 [Small metal](../guide/routing.md#small-metal), [SkyWater periphery rules](https://skywater-pdk.readthedocs.io/en/main/rules/periphery.html), [GF180 comp rules](https://gf180mcu-pdk.readthedocs.io/en/latest/physical_verification/design_manual/drm_07_06.html)
 
-## 3. Electrically aware editing (EAD)
+## 3. Electrically aware editing
 
 ### In use
 
@@ -172,8 +172,8 @@ Opt-in grouped import of the 5T OTA on both PDKs gave two groups and passed the 
 
 ### What makes it hard, and what is not realistic
 
-- **EM signoff is not realistic**: Cadence's EAD checks against the foundry's EM tech file; without published
-  limits, this one is a guide. Say so in the UI.
+- **EM signoff is not realistic**: signoff needs the foundry's EM tech file; without published
+  limits, this is only a guide. Say so in the UI.
 - **Speed**: the mesh solve is fine for one net at 0.1 um pixels; nets the size of the buck's power nets need
   a coarser pixel or the path estimate while editing.
 - **C accuracy**: Magic-style coefficients are good to tens of percent on simple geometry; the matched-net
@@ -206,7 +206,7 @@ report of what did not route or did not fit.
 
 ### What is not realistic
 
-Virtuoso-style migration that moves every shape to satisfy the new rules (a constraint-based compactor over
+A migration that moves every shape to satisfy the new rules (a constraint-based compactor over
 every rule of both decks, keeping the hand-drawn wiring's topology) is a research-sized project: the rule decks
 differ in kind, not just in numbers (gf180's gate contact and ring rules that already forced a different OTA
 layout), and a compactor must model all of them. Out of scope; the "re-place and re-route" form above gets most
@@ -353,8 +353,8 @@ not code):
 - **No route-aware dragging.** `drag_move.py`'s stretch key (`s`) hands the polygon edge under the mouse to
   KLayout's Partial mode. It sends a synthetic press and an 8 px drag, so KLayout's snapping, dx/dy display,
   angle constraint and single undo step come for free. The edge "moves across itself", the same perpendicular
-  rule as here, but its neighbours don't follow. RTE-10 needs its own plugin for the neighbours. The `s`
-  entry point, Virtuoso's key, is worth copying.
+  rule as here, but its neighbours don't follow. RTE-10 needs its own plugin for the neighbours. `s` is a natural
+  key for it, as in other layout editors.
 - **Hover shows what a click takes.** The object a click or drag will pick is outlined. A second click on the
   same spot steps down the stack. For RTE-10, the run that a drag will move is outlined before the press.
 - **Live hints within a time budget.** Spacing hints follow every drag. When finding them takes over 50 ms,
@@ -642,7 +642,7 @@ VIA_STACK and the Magic devices), then the bandgap BJT array and the tapped resi
 
 - **EM and IR signoff** in the foundry's sense: no published limits for the open PDKs (item 3).
 - **Shape-level process migration**: needs a general compactor (item 4).
-- **Field-solver extraction while editing** (Quantus in EAD): the live figures are estimates; accurate C comes
+- **Field-solver extraction while editing**: the live figures are estimates; accurate C comes
   from kpex in batch.
 - **OpenAccess-style design database, multi-user locking**: GDS/OASIS plus git and the sidecar cover what the
   flow needs.

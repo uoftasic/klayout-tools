@@ -142,7 +142,7 @@ In **Verify**, choose **All**, **Connectivity**, or **DRC**, then select a resul
 
 Use **More tools → Rooms → Generate shared well and taps…** for a selection of core MOS devices or a room
 with one polarity and one body net. The group replaces the individual body taps with one contacted ring and
-exposes it to Route all. Choices **with shared taps** also try compatible groups on import. [Shared wells and taps](../design/layout-xl.md#2-wells-implants-and-taps-for-a-group)
+exposes it to Route all. Choices **with shared taps** also try compatible groups on import. [Shared wells and taps](../design/layout-features.md#2-wells-implants-and-taps-for-a-group)
 
 `tests/schematic/test_session.py` covers the steps headless, and `tests/gui/test_sdl_gui.py` runs the menu in KLayout
 under Xvfb: on the routed OTA the check is clean; after every metal3 track is cut, five nets are open and flight

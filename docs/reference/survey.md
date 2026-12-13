@@ -19,7 +19,7 @@ The survey covered web search, the Salt.Mine package index (sami.klayout.org), a
 | [OpenOrchestrator](https://github.com/IFTE-EDA/OpenOrchestrator) (TU Dresden) | JSON event bus between xschem and KLayout; cross-probing only so far | Early; licence not stated | Possible cross-probing transport |
 | [mwolodzk instance browser / freeze](https://github.com/mwolodzk/klayout-instance-browser-plugin) | Browse instances grouped by cell; lock instances | Small Salt plugins | **Adopted** (`scripts/third_party.sh`) |
 
-## Whole environments (Virtuoso-shell style)
+## Whole design environments
 
 | Project | What it is | Status | Decision |
 |---|---|---|---|

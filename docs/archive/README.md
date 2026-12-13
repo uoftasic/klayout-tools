@@ -19,7 +19,7 @@ paths, phase numbers and statuses in them are as they were when written. Current
 |---|---|
 | `ROADMAP.md` (phases 0–10, track R) | Rewritten as [ROADMAP.md](../ROADMAP.md) by workstream; its survey is [survey.md](../reference/survey.md) |
 | `DIGITAL_BOX_PLAN.md`, `RTL_BOX_UI_PLAN.md` | User docs in [rtl-blocks.md](../guide/rtl-blocks.md); the remaining design in [rtl.md](../design/rtl.md) |
-| `LAYOUT_XL_GAPS.md` | [layout-xl.md](../design/layout-xl.md), triaged |
+| `LAYOUT_XL_GAPS.md` | [layout-features.md](../design/layout-features.md), triaged |
 | `OVERLAY_LAYERS_PLAN.md` | [overlays.md](overlays.md) |
 | `PERFORMANCE_PLAN.md` | [live-performance.md](../design/live-performance.md) |
 | `PLACEMENT_PLAN.md` | [placement.md](../design/placement.md) |

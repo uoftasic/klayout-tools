@@ -1,6 +1,6 @@
 # klayout-tools
 
-A Virtuoso-style IC layout flow on KLayout for the open PDKs (sky130A, gf180mcuD; IHP later). It depends on
+A schematic-driven custom IC layout flow on KLayout for the open PDKs (sky130A, gf180mcuD; IHP later). It depends on
 klayout-magic-pcells (device PCells drawn by Magic; `grain.xml` pins its version). Start with `README.md` for
 what each tool does and `docs/ROADMAP.md` for what is planned.
 
