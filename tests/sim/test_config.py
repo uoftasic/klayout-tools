@@ -68,9 +68,42 @@ class TestAssemble(unittest.TestCase):
         with open(cells) as f:
             return text, f.read(), notes
 
+    def test_includes_with_spaces_and_inc(self):
+        # .include and .inc are read for subcircuits; relative paths are made absolute, and quoted when the
+        # folder has a space; a .lib line keeps its section
+        folder = os.path.join(self.dir, "models dir")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "more.spice"), "w") as f:
+            f.write(".subckt buf A Y\nR1 A Y 1\n.ends\n")
+        tb = os.path.join(self.dir, "tb_inc.spice")
+        with open(tb, "w") as f:
+            f.write('* includes\n.inc "models dir/more.spice"\n.include cells.spice\n'
+                    '.lib "models dir/corners.lib" tt\nX1 a y buf\nX2 a o vdd 0 0 amp\n.end\n')
+        cfg = self.config.Config(views={"amp": {"rc": "amp_rc.spice"}}, base=self.dir, cells={"buf": "schematic"})
+        deck, _ = self.config.assemble(tb, cfg, os.path.join(self.dir, "work"))
+        with open(deck) as f:
+            text = f.read()
+        self.assertIn('.inc "%s"' % os.path.join(folder, "more.spice"), text)
+        self.assertIn('.lib "%s" tt' % os.path.join(folder, "corners.lib"), text)
+        self.assertIn(".include %s" % os.path.join(self.dir, "cells.spice"), text)
+
     def test_unused_cell_binding_is_reported(self):
         with self.assertRaisesRegex(self.config.ConfigError, "AMP"):
             self.assemble(cells={"AMP": "rc"})
+
+    def test_cell_binding_under_an_extracted_parent_is_used(self):
+        with open(os.path.join(self.dir, "pair_rc.spice"), "w") as f:
+            f.write(".SUBCKT pair A1 A2 O1 O2 VDD sky130_gnd\nR1 A1 O1 1\nR2 A2 O2 1\n.ENDS pair\n")
+        tb = os.path.join(self.dir, "tb_pair.spice")
+        with open(tb, "w") as f:
+            f.write("* pair only\n.include cells.spice\nX1 a b o1 o2 vdd 0 pair\n.end\n")
+        # amp is bound, but the whole testbench is extracted, so only pair's rc view is used (sim.config.compare
+        # keeps the cell bindings for every view)
+        cfg = self.config.Config(default="rc", cells={"amp": "schematic"}, base=self.dir,
+                                 views={"pair": {"rc": "pair_rc.spice"}})
+        deck, _ = self.config.assemble(tb, cfg, os.path.join(self.dir, "work"))
+        with open(deck) as f:
+            self.assertIn("pair__rc", f.read())
 
     def test_nested_view_preserves_parent_parameters_and_pin_case(self):
         with open(os.path.join(self.dir, "cells.spice"), "w") as f:
