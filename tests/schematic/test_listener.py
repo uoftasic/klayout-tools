@@ -7,6 +7,7 @@ requests per connection), and xschem-tools' instance paths matched against the 5
 
 import json
 import os
+import re
 import socket
 import threading
 import time
@@ -174,6 +175,31 @@ class TestServer(unittest.TestCase):
     def test_too_large(self):
         out = self._talk(b"x" * (listener.MAX_LINE + 10), 1)
         self.assertEqual(out[0]["code"], "too_large")
+
+    def test_size_cap_boundary(self):
+        # the contract's cap counts the newline: a line of exactly MAX_LINE bytes is read; one byte more is refused,
+        # the connection closed, and the server goes on serving
+        ping = _fixture("valid", "ping.json").strip()
+        at_cap = ping + b" " * (listener.MAX_LINE - len(ping) - 1) + b"\n"
+        self.assertEqual(len(at_cap), listener.MAX_LINE)
+        self.assertEqual(self._talk(at_cap, 1)[0]["type"], "pong")
+        over = ping + b" " * (listener.MAX_LINE - len(ping)) + b"\n"
+        with socket.create_connection(("127.0.0.1", self.server.port), timeout=5) as s:
+            s.sendall(over)
+            got = b""
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break                                           # closed after the reply
+                got += chunk
+        self.assertEqual([json.loads(line)["code"] for line in got.splitlines()], ["too_large"])
+        self.assertEqual(self._talk(_fixture("valid", "ping.json") + b"\n", 1)[0]["type"], "pong")
+
+    def test_size_cap_is_the_contracts(self):
+        with open(os.path.join(REPO, "docs", "contracts", "xschem", "messages.md")) as f:
+            text = f.read()
+        caps = {int(n.replace(",", "")) for n in re.findall(r"(?:at most|longer than) ([\d,]+) bytes", text)}
+        self.assertEqual(caps, {listener.MAX_LINE})
 
     def test_bad_lines_do_not_stop_the_server(self):
         # a lone surrogate echoed back, a nesting too deep to parse, then a handler reply that is not JSON: each
