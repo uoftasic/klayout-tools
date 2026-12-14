@@ -10,8 +10,8 @@ Generators > Place cell…**. The picker lists the layout's PDK library, or both
 unknown. Choose a cell to arm KLayout's Instance tool, then click in the layout to place it. Select the
 instance and press **Q** to edit its parameters. You can also pick cells from the Instance tool's Library field.
 
-To edit the generated shapes directly, select the instance and use **Flatten selected instances…** in
-Manual mode. KLayout asks how many levels to flatten. The flattened geometry is editable in the parent
+To edit the generated shapes directly, select the instance and use **Flatten selected instances** in
+Manual mode. It flattens all levels as one undo step. The flattened geometry is editable in the parent
 cell. Keep a PCell instance to continue editing its generator parameters.
 
 ## GUARD_RING

@@ -64,9 +64,9 @@ The dropdown and Layout sidebar bring generator placement, selection tools, DRC,
 to the front. Place a generator with **Place cell…**, edit its parameters with **Q**, and draw wires and
 labels using KLayout's editing tools.
 
-**Flatten selected instances…** opens KLayout's flatten dialog for the selected instances. To flatten
-all instances inside a cell, use **Edit > Cell > Flatten Cell**. Keep a PCell instance if you want to
-continue editing its generator parameters.
+**Flatten selected instances** flattens the selected instances into their parent cell, all levels, as one
+undo step. To flatten all instances inside a cell, use **Edit > Cell > Flatten Cell**. Keep a PCell instance if
+you want to continue editing its generator parameters.
 
 **Run LVS against netlist…** compares the active cell with a SPICE or CDL reference containing a
 `.subckt` definition. Choose the reference file when you run the check. Manual mode is off by default,
