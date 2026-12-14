@@ -13,6 +13,8 @@
   process group is killed when it ends, so a KLayout, Xvfb or Magic it left running does not stay behind.
 * A module that runs longer than ``--timeout`` seconds (default 3600) is killed and fails.
 * The skipped tests are listed by name with their reasons.
+* ``--junit FILE`` also writes a JUnit XML summary: one testsuite per module, one testcase per test, with the
+  failure text from the module's log (CI shows it; tests/verify/run.py, a script, is one testcase).
 
 Exits non-zero if any module failed.
 """
@@ -29,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+from xml.etree import ElementTree as ET
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SUITES = "docs core pdk schematic rtl route designs gui power matching gen lvs pex sim".split()
@@ -52,12 +55,18 @@ tests.route.test_maze tests.route.test_move tests.route.test_nets
 tests.matching.test_pattern tests.matching.test_checker
 tests.power.test_unit tests.power.test_ron tests.power.test_gate tests.power.test_erc
 tests.pex.test_pex.TestNetlist tests.sim.test_config.TestAssemble tests.sim.test_power_stage.TestTemplate
-tests.lvs.test_signoff_results.TestNetgenMatched tests.lvs.test_signoff_results.TestTclWord
+tests.lvs.test_signoff_results.TestNetgenMatched tests.lvs.test_signoff_results.TestTclWord tests.lvs.test_rust_results
 tests.designs.test_density tests.designs.test_magic_logs.TestMagicFailureLines
 """.split()
 
 VERIFY = "verify"          # tests/verify/run.py, a script rather than a unittest module
 SKIP_LINE = re.compile(r"^(\w+) \(([\w.]+)\)(?:\n.*?)? \.\.\. skipped '(.*)'$", re.M)
+# unittest -v: "test_x (tests.a.b.Class.test_x) ... ok". A docstring line may come before the " ... "; output the
+# test prints goes after it, and the outcome then starts a line of its own.
+_OUTCOME = r"ok|FAIL|ERROR|skipped '[^\n]*'|expected failure|unexpected success"
+TEST_LINE = re.compile(r"^(\w+) \(([\w.]+\.\1)\)(?:\n[^\n]*)? \.\.\. (?:(%s)|.*?\n(%s))$" % (_OUTCOME, _OUTCOME),
+                       re.M | re.S)
+FAILURE = re.compile(r"^(FAIL|ERROR): (\w+) \(([\w.]+)\)\n(.*?)(?=^={20,}$|^-{20,}\nRan )", re.M | re.S)
 
 
 def modules(suite):
@@ -142,6 +151,45 @@ class Job:
         return self
 
 
+def junit(path, jobs):
+    """Write the JUnit XML summary of ``jobs`` to ``path``."""
+    root = ET.Element("testsuites")
+    for j in sorted(jobs, key=lambda j: j.target):
+        try:
+            with open(j.log, errors="replace") as f:
+                text = f.read()
+        except (OSError, TypeError):     # no log: the module could not start
+            text = ""
+        suite = ET.SubElement(root, "testsuite", name=j.target, time="%.1f" % j.secs)
+        details = {(m.group(3), m.group(2)): (m.group(1), m.group(4).strip()) for m in FAILURE.finditer(text)}
+        cases = [(name, ident, first or later) for name, ident, first, later in TEST_LINE.findall(text)]
+        if not cases:                       # a script (tests/verify/run.py) or a module that did not start
+            cases = [("run", j.target, "ok" if j.ok else "ERROR")]
+            if not j.ok:
+                details[(j.target, "run")] = ("ERROR", "%s\n%s" % (j.result, text[-4000:]))
+        counts = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
+        for name, ident, outcome in cases:
+            case = ET.SubElement(suite, "testcase", name=name, classname=ident.rsplit(".", 1)[0])
+            counts["tests"] += 1
+            if outcome.startswith("skipped"):
+                ET.SubElement(case, "skipped", message=outcome[9:-1])
+                counts["skipped"] += 1
+            elif outcome in ("FAIL", "ERROR", "unexpected success"):
+                kind, body = details.get((ident, name), (outcome, outcome))
+                tag = "failure" if kind == "FAIL" or outcome == "unexpected success" else "error"
+                ET.SubElement(case, tag, message=body.splitlines()[-1] if body else kind).text = body
+                counts["failures" if tag == "failure" else "errors"] += 1
+        if j.result.startswith("timed out"):
+            ET.SubElement(ET.SubElement(suite, "testcase", name="timeout", classname=j.target), "error",
+                          message=j.result)
+            counts["tests"] += 1
+            counts["errors"] += 1
+        for k, v in counts.items():
+            suite.set(k, str(v))
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+
+
 def plan(mode, args):
     """[(label, [targets])]."""
     if mode == "fast":
@@ -185,6 +233,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-j", "--jobs", type=int, default=None)
     ap.add_argument("--timeout", type=int, default=3600)
+    ap.add_argument("--junit", metavar="FILE", help="also write a JUnit XML summary to FILE")
     ap.add_argument("mode", nargs="*", default=["fast"])
     a = ap.parse_args()
     mode = a.mode[0] if a.mode and a.mode[0] in ("fast", "full", "times") else "suites"
@@ -214,11 +263,14 @@ def main():
     t_start = time.monotonic()
 
     def work(job):
-        if job.x:
-            with x_lane:
+        try:
+            if job.x:
+                with x_lane:
+                    job.run(run_dir, a.timeout, env)
+            else:
                 job.run(run_dir, a.timeout, env)
-        else:
-            job.run(run_dir, a.timeout, env)
+        except OSError as e:             # a full disk, say: this module fails, the others still run
+            job.ok, job.result = False, "could not run: %s" % e
         with lock:
             pending[job.label] -= 1
             if not job.ok:
@@ -234,6 +286,8 @@ def main():
         list(pool.map(work, order))
     wall = time.monotonic() - t_start
     save_times(times, jobs)
+    if a.junit:
+        junit(a.junit, jobs)
 
     print("--")
     if mode == "times":

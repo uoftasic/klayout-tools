@@ -26,4 +26,9 @@ if mkdir -p "$SALT" 2>/dev/null; then
   [ -e "$SALT/klayout-magic-pcells" ] || [ ! -d "$KMP_REPO" ] || ln -s "$KMP_REPO" "$SALT/klayout-magic-pcells"
 fi
 
+# Each run's logs and scratch files go under out/logs (made here; a missing folder used to stop a run), unless
+# TMPDIR names another folder.
+export TMPDIR="${TMPDIR:-$(pwd)/out/logs}"
+mkdir -p "$TMPDIR" || exit 1
+
 exec python3 scripts/run_tests.py "$@"

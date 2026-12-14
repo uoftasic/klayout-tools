@@ -157,30 +157,18 @@ Optional: `scripts/third_party.sh` adds two adopted plugins (instance browser, i
 
 ## Tests
 
-Inside an IIC-OSIC-TOOLS container, with klayout-magic-pcells checked out next to this repository (or `KMP_REPO`
-pointing at it):
+[TESTING.md](TESTING.md) covers how to run the tests, what they cover and how to add one. From a clean clone, on
+any Linux machine with Docker:
 
 ```sh
-scripts/check.sh              # fast tier: about 90 s, no Magic, netgen, ngspice, xschem or GUI runs
-scripts/check.sh schematic route    # named suites
-scripts/check.sh full         # every suite and tests/verify
-scripts/check.sh -j 2 full    # two test modules at a time instead of four (-j 1: one at a time)
+scripts/test_in_docker.sh              # the fast tier, in the pinned iic-osic-tools 2026.11 image
+scripts/test_in_docker.sh full         # every suite and tests/verify, with a JUnit summary in out/logs
 ```
 
-`scripts/check.sh` sets `PDK=sky130A KMP_PDKS=sky130A KMP_PDK=sky130A` (the container's default PDK is
-IHP SG13G2, which the tests don't use) and runs the test modules four at a time (`-j`, or `KT_JOBS`). The
-modules that start an X server take turns, and each PDK deck, kpex, ngspice or CACE run gets two threads or
-jobs (`KT_DECK_THREADS`), so a run uses about eight cores. It prints each suite's time and skip count, then the skipped tests by name,
-kills any process a module left running, and removes the temporary files of the modules that passed;
-`scripts/check.sh times` times every module on its own, to revise the fast tier. By hand, one suite is
-`python3 -m unittest discover -s tests/<suite> -t .` with those variables set.
-
-`tests/gui` runs KLayout under Xvfb and skips without klayout-tools in `~/.klayout/salt` (`scripts/check.sh` links both
-checkouts there when nothing of that name is installed, as in the pinned image); tests needing xschem,
-Magic, netgen or a PDK skip without them. `scripts/test_power.sh` and `scripts/test_plugins.sh` run the suites in
-the pinned image. GitHub Actions runs the suites on pull requests that touch code, designs, tests, or CI
-configuration, and on manual dispatch (`.github/workflows/plugins.yml`). `tests/kmp.py` finds
-klayout-magic-pcells and loads the few test helpers borrowed from it.
+Inside an IIC-OSIC-TOOLS container, `scripts/check.sh` takes the same arguments. GitHub Actions runs the fast tier
+on every push and pull request, and the full suite nightly and on pull requests labelled `full-tests`
+(`.github/workflows/plugins.yml`). `tests/kmp.py` finds klayout-magic-pcells and loads the few test helpers
+borrowed from it.
 
 ## Docs and plan
 

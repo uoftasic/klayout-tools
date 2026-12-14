@@ -1,25 +1,19 @@
-# klayout-tools' test suites in the pinned iic-osic-tools image, with
-# klayout-magic-pcells (the dependency) checked out next to it at the
-# version grain.xml names. Two jobs:
-#   power    tests/power: HW_FET generator, PCell, analysis and backend
-#   plugins  tests/docs, core, pdk, schematic, rtl, matching, gen, lvs and verify (gf180mcuD cases included)
-# Image: iic-osic-tools 2026.11, the version the designs and tests are developed in.
+# klayout-tools' tests in the pinned iic-osic-tools image, through the same entry point engineers run locally
+# (scripts/test_in_docker.sh; TESTING.md). klayout-magic-pcells is checked out at KMP_REF, the version grain.xml pins.
+#   fast  every push and pull request: the fast tier (docs, imports, rule tables, parsers; about a minute)
+#   full  nightly, on manual dispatch, and on a pull request labelled "full-tests": every suite and tests/verify
+# Each job uploads its JUnit summary and, when a module fails, the module logs.
 name: plugins
 on:
+  push:
   pull_request:
-    paths:
-      - '.github/workflows/plugins.yml'
-      - 'grain.xml'
-      - 'designs/**'
-      - 'pymacros/**'
-      - 'python/**'
-      - 'scripts/**'
-      - 'tests/**'
-      - 'tools/**'
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '17 6 * * *'
   workflow_dispatch:
 
 concurrency:
-  group: plugins-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  group: plugins-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -30,13 +24,11 @@ env:
   KMP_REF: v0.6.4
 
 jobs:
-  tests:
+  fast:
+    # every push and pull request; a "labeled" event is not a new commit, so it does not run the fast tier again
+    if: github.event.action != 'labeled'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [power, plugins]
+    timeout-minutes: 30
     steps:
       - name: Free disk space
         uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
@@ -56,7 +48,72 @@ jobs:
       - name: Pull image
         run: docker pull "$KMP_IMAGE"
 
-      - name: ${{ matrix.suite }} tests
+      - name: fast tests
         env:
           KMP_REPO: ${{ github.workspace }}/.kmp
-        run: scripts/test_${{ matrix.suite }}.sh -v
+          KT_JUNIT: out/logs/junit-fast.xml
+        run: scripts/test_in_docker.sh -j 2 fast
+
+      - name: Upload JUnit summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-fast
+          path: out/logs/junit-fast.xml
+          if-no-files-found: warn
+
+      - name: Upload logs of failed modules
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-fast
+          path: out/logs/check.*
+          if-no-files-found: ignore
+
+  full:
+    # the schedule, a manual dispatch, or a pull request that carries the full-tests label
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-tests'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
+        with:
+          large-packages: false
+          swap-storage: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check out klayout-magic-pcells
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: uoftasic/klayout-magic-pcells
+          ref: ${{ env.KMP_REF }}
+          path: .kmp
+
+      - name: Pull image
+        run: docker pull "$KMP_IMAGE"
+
+      - name: full tests
+        env:
+          KMP_REPO: ${{ github.workspace }}/.kmp
+          KT_JUNIT: out/logs/junit-full.xml
+        run: scripts/test_in_docker.sh -j 2 full
+
+      - name: Upload JUnit summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-full
+          path: out/logs/junit-full.xml
+          if-no-files-found: warn
+
+      - name: Upload logs of failed modules
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-full
+          path: out/logs/check.*
+          if-no-files-found: ignore
