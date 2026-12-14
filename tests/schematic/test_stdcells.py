@@ -250,7 +250,8 @@ class TestPlaceInRow(unittest.TestCase):
         from klayout_tools.schematic import importer, stdcells
         layout, top, _, _ = _import(SKY, "sky130A")
         insts = list(importer.instances_by_name(top).values())
-        other = stdcells.load(layout, "sky130A", "sky130_fd_sc_hdll", "sky130_fd_sc_hdll__inv_2")
+        # a cell of another library (hvl: the pinned image has no sky130_fd_sc_hdll)
+        other = stdcells.load(layout, "sky130A", "sky130_fd_sc_hvl", "sky130_fd_sc_hvl__inv_1")
         insts.append(top.insert(db.DCellInstArray(other.cell_index(), db.DTrans())))
         with self.assertRaises(ValueError):
             stdcells.place_in_row(layout, top, insts, "sky130A")
