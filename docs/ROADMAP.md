@@ -182,6 +182,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | VER-7 | Magic signoff runs fail on errors in their log (a failed GDS read, a missing cell), not only on a missing end marker | Done | Should | — | — | [schematic.md](guide/schematic.md#overlays-and-the-tapeout-gds) |
 | VER-8 | Signoff receipts: signoff writes a JSON record per design (DRC and LVS per engine, GDS and schematic SHA-256, package and image versions); one health table over every reference design, read from the receipts (done: `verify.receipt` and `tools/verify/audit.py`, the table in [designs/README.md](../designs/README.md#signoff-health); receipts for all ten reference layouts, all passing; `audit.py --check --strict` in CI) | Done | Should | — | — | [tapeout-checks.md](design/tapeout-checks.md#ver-8-signoff-receipts-and-the-health-table) |
 | VER-9 | Sign off from the menu: Magic DRC and netgen LVS of the active cell in the background, the result in a message and the Issues tab | Done | Should | — | VER-4 | [lvs.md](guide/lvs.md#on-demand-in-klayout) |
+| VER-10 | Experimental RustDRC and RustLVS (RustEDA, built from a pinned revision by `install.sh --with-rust`): one-shot runs and Live RustDRC under More tools > Verify > Experimental Rust (done: RustDRC clean on every reference design and naming Magic's rule on seeded errors; left: RustLVS matches netgen on no reference design, as it reads unitless W and L and total widths differently, and lacks PDK resistor and standard-cell models) | Partial | Could | 0.5 | — | [live-drc.md](guide/live-drc.md#experimental-rust-checks) |
 
 ### MAT: Matching and constraints
 
@@ -279,6 +280,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | PLT-6 | Tapeout target: density per 700 µm window (from 70 µm tiles), fill as a separate cell with keepouts from the sidecar, Magic antenna check; then seal ring, merge and one "run everything" target (done: sky130A density, `python3 -m klayout_tools.verify.fill`; the antenna check with Magic on both PDKs, `verify.antenna`; Verify > Tapeout checks with both in the marker browser; fill with Magic as a cell of its own, thinned to the limits, merged for the foundry, Magic DRC clean; gf180mcuD density (whole die) and fill (the PDK's KLayout script, keepouts on NDMY); keepouts drawn on their own overlay (Draw fill keepout); Save tapeout GDS with fill in the background; the seal ring from each PDK's generator; one command from the working layout to the checked foundry GDS, `python3 -m klayout_tools.verify.tapeout`, on both PDKs) | Done | Should | — | PLT-4 | [tapeout-checks.md](design/tapeout-checks.md#plt-6-density-fill-and-antenna) |
 | PLT-7 | GUI regression: switching cells with a deck job pending, tab and live-check settings kept when the dock collapses | Done | Should | — | PLT-3 | `tests/gui/test_regress_gui.py` |
 | PLT-8 | Visual layout diff in pull requests (per-layer XOR). The comparison CLI writes an inspectable GDS with `--xor-gds diff.gds`; left: publish the diff on pull requests | Partial | Could | 1 | — | [compare_gds.py](../tools/compare_gds.py) |
+| PLT-11 | Manual mode: the menu and Layout sidebar switch to generators, Flatten selected instances (one undo step), DRC, extraction and LVS against a picked SPICE or CDL netlist, for layouts drawn without a schematic | Done | Should | — | VER-4 | [README.md](../README.md#manual-layout), [lvs.md](guide/lvs.md#lvs-in-manual-mode) |
 | PLT-9 | `doctor` checks for the xschem side: the add-on's snippet, the hook block in project xschemrc files, the listen port set after the PDK rc, xschem and ngspice versions, contract versions; warnings only, nothing edited | Done | Could | — | — | [tutorial-ota5t.md](guide/tutorial-ota5t.md#1-check-the-installation), [contract](contracts/xschem/environment.md) |
 
 ### REF: Reference designs
@@ -381,7 +383,7 @@ Summed from the item rows above (backlog and investigations not included):
 | SCH | 3.25–3.75 | — |
 | PLC | 3.5 | — |
 | RTE | 11.75–15.75 | — |
-| VER | 2.5–4 | — |
+| VER | 3–4.5 | — |
 | MAT | 6.75 | — |
 | GEN | 4.5 | — |
 | PWR | 8–10.5 | PWR-1 |
@@ -392,7 +394,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 3.6–5.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 65.85–80.85** | **1.25–1.75** |
+| **Total** | **about 66.35–81.35** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by
