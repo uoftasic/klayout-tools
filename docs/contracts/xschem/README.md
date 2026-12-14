@@ -81,6 +81,9 @@ The major stays 0 until both sides implement every part marked Proposed.
   `results`, as pvt-results.md already said (klayout-tools had failed the condition). The condition's run
   record names it under `measure_errors`. xschem-tools: report a failed `meas` by name and still load the raw
   file.
+* sim-config.md, Netlist source: the texts klayout-tools gives for a missing extracted netlist and for one older
+  than its layout, and `--extract`, which xschem-tools now passes when the user agrees to extract. klayout-tools
+  already worked this way; its tests now check both texts.
 
 ### 0.8.1
 

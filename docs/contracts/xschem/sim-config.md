@@ -119,6 +119,11 @@ The "schematic vs extracted" switch uses SIM-1's view keys; it adds nothing new.
   when a `meas` fails (ngspice prints `Error: measure …` or `… failed!`), or when it measures nothing. In a PVT
   batch a failed `meas` only leaves that measurement out ([pvt-results.md](pvt-results.md)).
   xschem-tools, running the deck itself, reports a failed `meas` by name and still loads the raw file.
+* A bound view's kpex netlist that does not exist fails the command with
+  `<cell>: no <view> netlist (<path>); extract it …` on stderr (after `error: `); one older than its layout
+  gives the note `note: <cell>: the <view> netlist is older than <layout>`. xschem-tools matches these two
+  texts to offer extraction. `--extract` (with `--deck-only` or without) runs kpex first on every bound view
+  that is missing or stale and notes `<cell>: extracted <view> from <layout>`.
 * `instances` (SPICE paths, `.` separator, `X1.XOTA`) binds one instance differently from its cell. `substrate`
   names the net kpex's substrate port connects to.
 

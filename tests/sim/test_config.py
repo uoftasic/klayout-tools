@@ -68,6 +68,23 @@ class TestAssemble(unittest.TestCase):
         with open(cells) as f:
             return text, f.read(), notes
 
+    def test_missing_and_stale_netlists_read_as_the_contract_says(self):
+        # docs/contracts/xschem/sim-config.md, Netlist source: xschem-tools matches these two texts to offer
+        # extraction with --extract
+        gds = os.path.join(self.dir, "amp.gds")
+        open(gds, "w").close()
+        cfg = self.config.Config(cells={"amp": "rc"}, layouts={"amp": "amp.gds"}, base=self.dir)
+        work = os.path.join(self.dir, "work")
+        with self.assertRaisesRegex(self.config.ConfigError, r"^amp: no rc netlist \(.+\); extract it"):
+            self.config.assemble(self.tb, cfg, work)
+        path, _ = self.config.extracted_path(cfg, "amp", "rc", self.dir)
+        os.makedirs(os.path.dirname(path))
+        with open(path, "w") as f:
+            f.write(EXTRACTED)
+        os.utime(path, (1, 1))
+        _, notes = self.config.assemble(self.tb, cfg, work)
+        self.assertIn("amp: the rc netlist is older than %s" % gds, notes)
+
     def test_unused_cell_binding_is_reported(self):
         with self.assertRaisesRegex(self.config.ConfigError, "AMP"):
             self.assemble(cells={"AMP": "rc"})
