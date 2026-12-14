@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -39,6 +40,81 @@ def executable(check):
     return str(Path(path).absolute())
 
 
+# RustLVS (RustEDA a8486dd) reads a reference netlist differently from the PDKs' own netlists, which netgen and the
+# KLayout decks follow:
+# * a W or L without a unit is in metres, where sky130 netlists and the standard-cell CDL give microns;
+# * W is the width of one finger (it multiplies W by nf), where W in these netlists is the total of all fingers;
+# * every device parameter it reads must match the layout, which gives no area or perim (the standard-cell CDL has them).
+# reference_netlist() writes a copy that says the same thing in RustLVS's terms; the PDK netlist is not changed.
+_NUMBER = re.compile(r"^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$", re.I)
+_MOS_KEEP = {"w", "l", "nf", "m"}
+_STDCELL = re.compile(r"\b(sky130_fd_sc_\w+?)__\w+|\b(gf180mcu_fd_sc_\w+?)__\w+", re.I)
+
+
+def _lines(text):
+    """SPICE lines with "+" continuations joined."""
+    out = []
+    for line in text.splitlines():
+        if line.startswith("+") and out:
+            out[-1] += " " + line[1:].strip()
+        else:
+            out.append(line)
+    return out
+
+
+def _device_line(line):
+    words = line.split()
+    if not words or words[0][0].lower() not in "mx":
+        return line
+    is_mos = "fet" in [w for w in words if "=" not in w][-1].lower()
+    out = []                         # words, a parameter as [key, value]
+    for w in words:
+        if "=" in w:
+            key, value = w.split("=", 1)
+            if is_mos and key.lower() not in _MOS_KEEP:
+                continue
+            w = [key, value]
+        out.append(w)
+    params = {w[0].lower(): w for w in out if isinstance(w, list)}
+    for key in ("w", "l"):           # microns without a unit: a W or L over 0.1 mm is never meant as metres
+        if key in params and _NUMBER.match(params[key][1]) and float(params[key][1]) > 1e-4:
+            params[key][1] += "u"
+    nf = params["nf"][1] if "nf" in params else ""
+    if is_mos and "w" in params and _NUMBER.match(nf) and float(nf) > 1:
+        m = re.match(r"^([0-9.eE+-]+)([a-zA-Z]*)$", params["w"][1])
+        if m:
+            params["w"][1] = "%.6g%s" % (float(m.group(1)) / float(nf), m.group(2))
+    return " ".join("%s=%s" % tuple(w) if isinstance(w, list) else w for w in out)
+
+
+def rustlvs_netlist(text):
+    """``text`` (SPICE or CDL) with W and L in RustLVS's terms (see above)."""
+    return "\n".join(_device_line(line) for line in _lines(text)) + "\n"
+
+
+def stdcell_cdl(text, pdk):
+    """The standard-cell CDL files of the libraries ``text`` instantiates, under $PDK_ROOT/<pdk>/libs.ref."""
+    root = Path(os.environ.get("PDK_ROOT", "/foss/pdks")) / pdk / "libs.ref"
+    libraries = sorted({(m.group(1) or m.group(2)).lower() for m in _STDCELL.finditer(text)})
+    return [path for path in (root / lib / "cdl" / f"{lib}.cdl" for lib in libraries) if path.is_file()]
+
+
+def reference_netlist(schematic, pdk, work):
+    """Write RustLVS's copy of ``schematic`` into ``work``; return the arguments that pass it (and the standard
+    cells' CDL, also converted, when it instantiates any)."""
+    work = Path(work)
+    text = Path(schematic).read_text(errors="replace")
+    reference = work / "rustlvs_reference.spice"
+    reference.write_text(rustlvs_netlist(text))
+    args = ["--schematic", str(reference)]
+    cdl = stdcell_cdl(text, pdk)
+    if cdl:
+        cells = work / "stdcells.cdl"
+        cells.write_text("".join(rustlvs_netlist(path.read_text(errors="replace")) for path in cdl))
+        args += ["--cell-cdl", str(cells)]
+    return args
+
+
 def command(check, layout, top, pdk, work, schematic=None):
     if pdk not in PDKS:
         raise ValueError(f"Choose a supported PDK ({', '.join(PDKS)})")
@@ -51,7 +127,7 @@ def command(check, layout, top, pdk, work, schematic=None):
                 "--out-rdb", str(work / "drc.lyrdb"), *common]
     if schematic is None:
         raise ValueError("RustLVS needs a reference netlist")
-    return [binary, "compare", "--layout", layout, "--schematic", str(Path(schematic).resolve()), *common]
+    return [binary, "compare", "--layout", layout, *reference_netlist(Path(schematic).resolve(), pdk, work), *common]
 
 
 def _reason(report):

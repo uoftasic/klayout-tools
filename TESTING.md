@@ -87,8 +87,9 @@ The fast tier (`FAST` in `scripts/run_tests.py`) is the modules that run in seco
 
 - RustDRC must be clean on each one, and must report the same rule as Magic for six errors seeded next to the 5T
   OTA (metal 1, metal 2 and li spacing, metal 1 and poly width, n-well width).
-- RustLVS does not match netgen on any reference design yet. `KNOWN_LVS` records each design's verdict, so a
-  change either way fails the test until the table is updated.
+- RustLVS matches netgen on three reference designs (`ota5t` and `buck` on sky130A, `twophase`). `KNOWN_LVS`
+  records each design's verdict and why the others differ, so a change either way fails the test until the table
+  is updated.
 
 ## CI
 

@@ -109,8 +109,8 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Live RustDRC on a large layout** (VER-10): on `buck_hw` (5.6 MB GDS) edit metal for a minute with Live RustDRC
   on; KLayout stays responsive (the snapshot write measures 26 ms, RustDRC 1.2 s in the background), markers appear
   after a seeded spacing error and clear after the fix. Switch to **Live DRC**: the RustDRC markers go.
-- [ ] **Run RustLVS** with a linked schematic: expect a mismatch on the reference designs (VER-10); check the status
-  bar names the run folder and the Marker Browser stays closed.
+- [ ] **Run RustLVS** with a linked schematic (VER-10): a match on `ota5t` (sky130A), a mismatch on `ota_miller`; check
+  the status bar names the run folder, the folder holds `rustlvs_reference.spice`, and the Marker Browser stays closed.
 
 ## Tapeout (PLT-6)
 

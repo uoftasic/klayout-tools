@@ -167,17 +167,33 @@ against the linked schematic, or prompts for a SPICE/CDL reference in Manual mod
 for device extraction and comparison. The status bar reports the outcome, elapsed time, and run directory.
 That directory holds the JSON report, stderr log and, for DRC, the marker database.
 
-Run the SKY130 OTA examples from the repository root. The temporary LVS reference adapts this fixture's
-dimensions to RustLVS by using explicit micrometre suffixes and per-finger widths with `nf=2`.
+RustLVS reads a reference netlist differently from netgen and the KLayout decks: a W or L without a unit is in
+metres, and W is the width of one finger. The PDK netlists give microns without a unit and W as the total of all
+fingers. So RustLVS gets a converted copy in its run directory (`rustlvs_reference.spice`: units added, W divided by `nf`,
+and on transistors only W, L, nf and m kept). When the reference uses standard cells, the PDK's CDL for their
+library goes along, converted the same way (`stdcells.cdl`, passed as `--cell-cdl`). The reference itself is not
+changed.
+
+On the reference designs (RustEDA a8486dd), RustLVS agrees with netgen on `ota5t` and `buck` (sky130A) and on
+`twophase` (standard cells). It does not on the others, for reasons in RustLVS:
+
+| Design | RustLVS | Why |
+|---|---|---|
+| `bandgap`, `ldo` (sky130A) | unverified | no model for `sky130_fd_pr__res_xhigh_po_0p35` |
+| `ldo` (gf180mcuD) | unverified | no model for `ppolyf_u_1k` |
+| `ota5t`, `buck` (gf180mcuD) | mismatch | each nfet's body is extracted as a net of its own, not the substrate |
+| `ota_miller`, `cdac6` | mismatch | the MIM capacitors are not extracted, and their two plates become one net |
+| `buck_hw` | mismatch | SW and PGND are extracted as one net through the HW_FET waffle |
+| `buck_ctrl`, `mixed_top` | mismatch | no black boxes: it extracts the hardened RTL macro's transistors, which the reference leaves as an empty subcircuit |
+| `ota5t_cc` | mismatch | it keeps the dummy devices, which only the KLayout deck drops |
+
+Run the SKY130 OTA examples from the repository root:
 
 ```sh
 PYTHONPATH=python python3 -m klayout_tools.verify.rust drc designs/ota5t/sky130A/ota5t.gds \
   --top ota5t --pdk sky130A
-ref=$(mktemp --suffix=.spice)
-sed -E 's/L=([0-9.]+) /L=\1u /; s/W=4 nf=2/W=2u nf=2/; s/W=2 nf=2/W=1u nf=2/' \
-  designs/ota5t/sky130A/ota5t.spice > "$ref"
 PYTHONPATH=python python3 -m klayout_tools.verify.rust lvs designs/ota5t/sky130A/ota5t.gds \
-  --top ota5t --pdk sky130A --schematic "$ref"
+  --top ota5t --pdk sky130A --schematic designs/ota5t/sky130A/ota5t.spice
 ```
 
 Use `--work DIR` to place the run directory under a specific parent. The command returns 0 for clean or matched,
@@ -186,5 +202,4 @@ Use `--work DIR` to place the run directory under a specific parent. The command
 In seven sequential rounds on this SKY130 OTA, RustDRC took a median of 0.125 s (range 0.083–0.271 s)
 and RustLVS took 0.183 s (range 0.097–0.281 s). Magic DRC took 1.095 s and Magic extraction plus Netgen
 took 0.619 s. The runs used the same GDS and included process startup and report handling. RustDRC's rule
-coverage differs from the sign-off decks. The GF180 OTA still mismatched in RustLVS, with 11 extracted nets
-and 8 schematic nets.
+coverage differs from the sign-off decks.

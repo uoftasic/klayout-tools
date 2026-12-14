@@ -2,8 +2,9 @@
 
 Every committed signoff receipt (designs/<design>/<pdk>/<layout>.signoff.json) records Magic DRC clean and LVS matched
 (netgen, or the KLayout deck alone for ota5t_cc, whose dummy devices only that deck drops). RustDRC must agree: clean on every layout. RustDRC must also find the seeded errors Magic finds, under the
-same rule. RustLVS does not agree with netgen yet: KNOWN_LVS lists each design's current RustLVS verdict, so a change
-in either direction (a design that starts to match, or a new kind of failure) fails here until the table is updated.
+same rule. RustLVS agrees with netgen on three designs; KNOWN_LVS lists each design's verdict and why the others differ,
+so a change in either direction (a design that starts to match, or a new kind of failure) fails here until the table is
+updated.
 
 Skips without rustdrc and rustlvs (``scripts/install.sh --with-rust``; ``RUSTEDA_BIN`` for scripts/test_in_docker.sh).
 
@@ -35,25 +36,24 @@ def _have_rust():
 
 HAVE_RUST = _have_rust()
 
-# RustLVS against the netlist netgen matches, as of RustEDA a8486dd (RustLVS 54e2948): "pass", "fail" (a mismatch it
-# reports) or "unverified" (it could not read the reference: PDK resistors and standard cells it has no model for).
-# The repository's netlists give W and L in microns without a unit and W as the total of all fingers; RustLVS reads
-# them as SPICE values and per-finger widths (docs/guide/live-drc.md#experimental-rust-checks).
+# RustLVS against the netlist netgen matches, as of RustEDA a8486dd (RustLVS 54e2948), through verify.rust, which
+# gives it W and L with units and per finger (rust.reference_netlist): "pass", "fail" (a mismatch it reports) or
+# "unverified" (it cannot read the reference). Where it does not match, the cause is on RustLVS's side:
 KNOWN_LVS = {
-    "bandgap/sky130A": "unverified",
-    "buck/gf180mcuD": "fail",
-    "buck/sky130A": "fail",
-    "buck_ctrl/sky130A": "fail",
-    "buck_hw/sky130A": "fail",
-    "cdac6/sky130A": "fail",
-    "ldo/gf180mcuD": "unverified",
-    "ldo/sky130A": "unverified",
-    "mixed_top/sky130A": "fail",
-    "ota5t/gf180mcuD": "fail",
-    "ota5t/sky130A": "fail",
-    "ota5t_cc/sky130A": "fail",
-    "ota_miller/sky130A": "fail",
-    "twophase/sky130A": "unverified",
+    "bandgap/sky130A": "unverified",   # no model for sky130_fd_pr__res_xhigh_po_0p35
+    "buck/gf180mcuD": "fail",          # each nfet's body is a net of its own (no substrate connection)
+    "buck/sky130A": "pass",
+    "buck_ctrl/sky130A": "fail",       # no black box: it extracts the hardened pwm_dt macro's transistors
+    "buck_hw/sky130A": "fail",         # SW and PGND extracted as one net through the HW_FET waffle
+    "cdac6/sky130A": "fail",           # the MIM capacitors are not extracted; their plates become one net
+    "ldo/gf180mcuD": "unverified",     # no model for ppolyf_u_1k
+    "ldo/sky130A": "unverified",       # no model for sky130_fd_pr__res_xhigh_po_0p35
+    "mixed_top/sky130A": "fail",       # no black box: it extracts the hardened thermometer macro's transistors
+    "ota5t/gf180mcuD": "fail",         # each nfet's body is a net of its own
+    "ota5t/sky130A": "pass",
+    "ota5t_cc/sky130A": "fail",        # keeps the dummy devices (netgen is not run on it either; the KLayout deck drops them)
+    "ota_miller/sky130A": "fail",      # the MIM compensation capacitor is not extracted; VX and VOUT become one net
+    "twophase/sky130A": "pass",        # standard cells from the PDK's CDL (--cell-cdl)
 }
 
 # seeded errors next to the 5T OTA (sky130A): (layer, datatype) and boxes in um, and the rule both engines name.

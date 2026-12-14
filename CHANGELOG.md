@@ -26,6 +26,10 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
 - A testbench config whose cell binding is reached only inside an extracted parent (as `sim.config.compare` does
   with a cell kept on its schematic) assembles again instead of failing with "cell bindings not used".
 - A RustDRC run that cannot verify the layout (a top cell the GDS lacks) says why in the status bar.
+- RustLVS gets the reference netlist with units on W and L and W per finger, as it reads them, and the PDK's
+  standard-cell CDL when the reference uses standard cells. It now matches netgen on `ota5t` and `buck` (sky130A) and
+  `twophase`, where it matched none before; [the guide](docs/guide/live-drc.md#experimental-rust-checks) lists why
+  the others differ.
 - **Tests:** `scripts/test_in_docker.sh [fast|full|<suite>...]` runs the suites in the pinned image from a clean
   clone and writes a JUnit summary; CI runs the fast tier on every push and the full suite nightly and on the
   `full-tests` label. New tests compare RustDRC and RustLVS with Magic DRC and netgen LVS on every reference design,

@@ -148,7 +148,8 @@ RustDRC and RustLVS from the pinned RustEDA revision. This needs Rust 1.100 or n
 or newer. If you already built both checkers, run `scripts/install.sh --rust-from /path/to/RustEDA` to register
 them with your existing KLayout installation. Both options register the binaries in `KLAYOUT_HOME` so KLayout
 can find them when launched from the desktop. The usual Live DRC, Run LVS, and Sign off commands retain
-their existing engines. Find the optional checks under **More tools → Verify → Experimental Rust**.
+their existing engines. Find the optional checks under **More tools → Verify → Experimental Rust**. RustLVS
+agrees with netgen on 3 of the 14 reference designs; the guide lists why it differs on the others.
 [Rust verification guide](docs/guide/live-drc.md#experimental-rust-checks)
 
 Optional: `scripts/third_party.sh` adds two adopted plugins (instance browser, instance freeze). Importing a
