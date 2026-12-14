@@ -54,6 +54,14 @@ def command(check, layout, top, pdk, work, schematic=None):
     return [binary, "compare", "--layout", layout, "--schematic", str(Path(schematic).resolve()), *common]
 
 
+def _reason(report):
+    """The reason in an unverified report: RustLVS writes it under "error", RustDRC under "diagnostic"."""
+    reason = report.get("error") or report.get("diagnostic") or ""
+    if isinstance(reason, dict):
+        return reason.get("message") or json.dumps(reason)
+    return str(reason)
+
+
 def finish(check, work, code, stdout, stderr):
     """Save tool output and return a summary of the trial verdict."""
     work = Path(work)
@@ -68,7 +76,7 @@ def finish(check, work, code, stdout, stderr):
     else:
         (work / "result.json").write_text(stdout)
     if code not in (0, 1):
-        detail = stderr.strip() or (str(report.get("error") or "") if report else "")
+        detail = stderr.strip() or (_reason(report) if report else "")
         raise ValueError(f"{ENGINES[check]} could not verify the layout (exit {code})"
                          + (f". {detail[-500:]}" if detail else ""))
     if report is None:
