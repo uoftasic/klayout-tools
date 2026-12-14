@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.gui import klayout_env
 from tests.power._util import HAVE_KLAYOUT, REPO
 
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
@@ -26,7 +27,7 @@ class Gui(unittest.TestCase):
         out = tempfile.mkdtemp(prefix="hw_gui_")
         try:
             p = subprocess.run([os.path.join(REPO, "tools", "screenshots", "power_shots.sh"), out],
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800, env=klayout_env(out))
             text = p.stdout.decode(errors="replace")
             self.assertEqual(p.returncode, 0, text)
             main = json.load(open(os.path.join(out, "notes-main.json")))

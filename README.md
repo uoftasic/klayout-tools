@@ -64,9 +64,9 @@ The dropdown and Layout sidebar bring generator placement, selection tools, DRC,
 to the front. Place a generator with **Place cell…**, edit its parameters with **Q**, and draw wires and
 labels using KLayout's editing tools.
 
-**Flatten selected instances…** opens KLayout's flatten dialog for the selected instances. To flatten
-all instances inside a cell, use **Edit > Cell > Flatten Cell**. Keep a PCell instance if you want to
-continue editing its generator parameters.
+**Flatten selected instances** flattens the selected instances into their parent cell, all levels, as one
+undo step. To flatten all instances inside a cell, use **Edit > Cell > Flatten Cell**. Keep a PCell instance if
+you want to continue editing its generator parameters.
 
 **Run LVS against netlist…** compares the active cell with a SPICE or CDL reference containing a
 `.subckt` definition. Choose the reference file when you run the check. Manual mode is off by default,
@@ -148,7 +148,8 @@ RustDRC and RustLVS from the pinned RustEDA revision. This needs Rust 1.100 or n
 or newer. If you already built both checkers, run `scripts/install.sh --rust-from /path/to/RustEDA` to register
 them with your existing KLayout installation. Both options register the binaries in `KLAYOUT_HOME` so KLayout
 can find them when launched from the desktop. The usual Live DRC, Run LVS, and Sign off commands retain
-their existing engines. Find the optional checks under **More tools → Verify → Experimental Rust**.
+their existing engines. Find the optional checks under **More tools → Verify → Experimental Rust**. RustLVS
+agrees with netgen on 3 of the 14 reference designs; the guide lists why it differs on the others.
 [Rust verification guide](docs/guide/live-drc.md#experimental-rust-checks)
 
 Optional: `scripts/third_party.sh` adds two adopted plugins (instance browser, instance freeze). Importing a
@@ -157,30 +158,18 @@ Optional: `scripts/third_party.sh` adds two adopted plugins (instance browser, i
 
 ## Tests
 
-Inside an IIC-OSIC-TOOLS container, with klayout-magic-pcells checked out next to this repository (or `KMP_REPO`
-pointing at it):
+[TESTING.md](TESTING.md) covers how to run the tests, what they cover and how to add one. From a clean clone, on
+any Linux machine with Docker:
 
 ```sh
-scripts/check.sh              # fast tier: about 90 s, no Magic, netgen, ngspice, xschem or GUI runs
-scripts/check.sh schematic route    # named suites
-scripts/check.sh full         # every suite and tests/verify
-scripts/check.sh -j 2 full    # two test modules at a time instead of four (-j 1: one at a time)
+scripts/test_in_docker.sh              # the fast tier, in the pinned iic-osic-tools 2026.11 image
+scripts/test_in_docker.sh full         # every suite and tests/verify, with a JUnit summary in out/logs
 ```
 
-`scripts/check.sh` sets `PDK=sky130A KMP_PDKS=sky130A KMP_PDK=sky130A` (the container's default PDK is
-IHP SG13G2, which the tests don't use) and runs the test modules four at a time (`-j`, or `KT_JOBS`). The
-modules that start an X server take turns, and each PDK deck, kpex, ngspice or CACE run gets two threads or
-jobs (`KT_DECK_THREADS`), so a run uses about eight cores. It prints each suite's time and skip count, then the skipped tests by name,
-kills any process a module left running, and removes the temporary files of the modules that passed;
-`scripts/check.sh times` times every module on its own, to revise the fast tier. By hand, one suite is
-`python3 -m unittest discover -s tests/<suite> -t .` with those variables set.
-
-`tests/gui` runs KLayout under Xvfb and skips without klayout-tools in `~/.klayout/salt` (`scripts/check.sh` links both
-checkouts there when nothing of that name is installed, as in the pinned image); tests needing xschem,
-Magic, netgen or a PDK skip without them. `scripts/test_power.sh` and `scripts/test_plugins.sh` run the suites in
-the pinned image. GitHub Actions runs the suites on pull requests that touch code, designs, tests, or CI
-configuration, and on manual dispatch (`.github/workflows/plugins.yml`). `tests/kmp.py` finds
-klayout-magic-pcells and loads the few test helpers borrowed from it.
+Inside an IIC-OSIC-TOOLS container, `scripts/check.sh` takes the same arguments. GitHub Actions runs the fast tier
+on every push and pull request, and the full suite nightly and on pull requests labelled `full-tests`
+(`.github/workflows/plugins.yml`). `tests/kmp.py` finds klayout-magic-pcells and loads the few test helpers
+borrowed from it.
 
 ## Docs and plan
 

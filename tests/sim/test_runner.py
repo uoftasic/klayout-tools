@@ -250,5 +250,50 @@ class TestRunMany(_Fake):
         self.assertIn("read-only", out[0].error)
 
 
+# A real ngspice run: one measurement found, one whose WHEN is never reached. ngspice 45 prints
+# "Error: measure  tbad  when(WHEN) : out of interval" and exits 0.
+REAL = """* measure failure
+V1 a 0 PULSE(0 1 1n 1n 1n 5n 10n)
+R1 a b 1k
+C1 b 0 1p
+.tran 0.1n 20n
+.meas tran tgood WHEN v(b)=0.5 RISE=1
+%s
+.end
+"""
+
+
+@unittest.skipUnless(shutil.which("ngspice"), "needs ngspice")
+class TestRealNgspiceMeasures(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="sim_meas_")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def deck(self, extra):
+        path = os.path.join(self.dir, "tb.spice")
+        with open(path, "w") as f:
+            f.write(REAL % extra)
+        return path
+
+    def test_all_measures_found(self):
+        from klayout_tools.sim import config, record
+        deck = self.deck("")
+        got = config.simulate(deck)
+        self.assertAlmostEqual(got["tgood"], 2.235e-9, delta=0.05e-9)
+        self.assertIsNotNone(record.current(deck))
+
+    def test_failed_measure_fails_the_run(self):
+        from klayout_tools.sim import config, record
+        for extra in (".meas tran tbad WHEN v(b)=5 RISE=1",
+                      ".meas tran tbad TRIG v(a) VAL=0.5 RISE=1 TARG v(b) VAL=3 RISE=1"):
+            with self.subTest(extra):
+                deck = self.deck(extra)
+                with self.assertRaisesRegex(RuntimeError, "measure +tbad"):
+                    config.simulate(deck, require_results=False)
+                r = record.read(deck)
+                self.assertEqual((r["status"], r["exit_code"]), ("failed", 0))
+                self.assertIsNone(record.current(deck))
+
+
 if __name__ == "__main__":
     unittest.main()

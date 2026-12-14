@@ -107,17 +107,27 @@ def _toggle_manual_mode():
 
 
 def _flatten_instances(mw):
+    """Flatten the selected instances into their parent cells, all levels, as one undo step."""
     if not manual_mode():
         return
-    menu = mw.menu()
-    native_path = "edit_menu.selection_menu.flatten_insts"
     view = mw.current_view()
-    if not menu.is_valid(native_path):
-        mw.message("Use Edit > Selection > Flatten Instances", 5000)
-    elif view is None or not any(obj.is_cell_inst() for obj in view.each_object_selected()):
+    selected = [obj for obj in view.each_object_selected() if obj.is_cell_inst()] if view is not None else []
+    if not selected:
         mw.message("Select an instance to flatten", 5000)
-    else:
-        menu.action(native_path).trigger()
+        return
+    instances = {}
+    for obj in selected:                    # an instance picked twice (two paths) is flattened once
+        inst = obj.inst()
+        instances.setdefault((inst.cell_index, inst.parent_cell.cell_index(), inst.cplx_trans.to_s()), inst)
+    view.clear_selection()                  # the selection refers to the instances about to go
+    view.transaction("Flatten instances")
+    try:
+        for inst in instances.values():
+            if inst.is_valid():
+                inst.flatten()
+    finally:
+        view.commit()
+    mw.message("Flattened %d instance%s" % (len(instances), "" if len(instances) == 1 else "s"), 5000)
 
 
 def _install_manual_actions(mw):
@@ -129,7 +139,7 @@ def _install_manual_actions(mw):
     actions.register(MANUAL_MODE, toggle)
 
     flatten = pya.Action()
-    flatten.title = "Flatten selected instances..."
+    flatten.title = "Flatten selected instances"
     flatten.on_triggered = lambda: _flatten_instances(mw)
     actions.register("workbench.flatten_instances", flatten)
 
