@@ -1494,8 +1494,8 @@ class SdlUI:
         if self.follow:
             self.follow_timer.interval = FOLLOW_MS
             self.follow_timer.start()
-            self.mw.message("Following xschem's selection (xschem needs set xschem_listen_port in its xschemrc)",
-                            5000)
+            self.mw.message("Following xschem's selection (xschem needs the xschem-tools add-on, or "
+                            "set xschem_listen_port, in its xschemrc)", 5000)
         else:
             self.follow_timer.stop()
 

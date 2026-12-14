@@ -148,6 +148,21 @@ class TestRecords(_Fake):
         self.assertEqual((receipt["status"], receipt["exit_code"]), ("failed", 0))
         self.assertIsNone(record.current(deck))
 
+    def test_failed_measure_dropped(self):
+        """``failed_measures="drop"`` (PVT batches): the run is ok without the failed measurement, the record
+        names it, and the run is resumed from the record."""
+        from klayout_tools.sim import config, record, runner
+        deck = self.deck("partial.spice", deck_text(extra="* MISSED EDGE"))
+        [o] = runner.run_many([deck], smoke=False, failed_measures="drop")
+        self.assertEqual((o.ok, o.results), (True, {"a0": 38.5}))
+        receipt = record.read(deck)
+        self.assertEqual((receipt["status"], receipt["error"]), ("ok", None))
+        self.assertEqual(receipt["measure_errors"], ["Error: measure lock trig(TARG) : out of interval"])
+        self.assertIsNotNone(record.current(deck))
+        [o] = runner.run_many([deck], smoke=False, failed_measures="drop")
+        self.assertTrue(o.resumed)
+        self.assertEqual(config.simulate(deck, record=False, failed_measures="drop"), {"a0": 38.5})
+
     def test_current_follows_the_deck_and_its_inputs(self):
         from klayout_tools.sim import config, record
         deck = self.deck("tb.spice", deck_text())

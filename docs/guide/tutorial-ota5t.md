@@ -68,7 +68,7 @@ Clicking a device in the Rooms tab selects it in the layout.
 labelled with its net's name; the status reads `30 terminals on 8 nets: 8 open (22 flight lines)`. The **Opens** tab lists every flight line;
 clicking one zooms to it. Tick **Live connectivity** in the sidebar to have the lines follow every edit.
 
-With the schematic open in xschem (its xschemrc with `set xschem_listen_port 2021`), select a device or a wire and
+With the schematic open in xschem (its xschemrc hooked to the xschem-tools add-on, or with `set xschem_listen_port 2021`), select a device or a wire and
 choose **More tools > Schematic > Show selection in xschem** to see it there.
 
 ## 6. Route

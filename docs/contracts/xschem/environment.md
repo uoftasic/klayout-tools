@@ -11,7 +11,7 @@ Environment variables (below) override them; other layouts are possible this way
 |---|---|---|---|
 | `PDK_ROOT` | `/foss/pdks` | The container image's environment | Both. klayout-tools falls back to `/foss/pdks` when unset (`schematic/xschem.py`, `sim/pvt.py`); xschem-tools reads `$::env(PDK_ROOT)`, also in SIMMODELS ([sim-config.md](sim-config.md#models)) |
 | `PDK` | `ihp-sg13g2` in the container | The container image; the user changes it per shell | The PDKs' xschemrc files pick their symbols and models from it. Interactive xschem for a sky130A or gf180mcuD design needs `PDK=sky130A` or `PDK=gf180mcuD` set before it starts. klayout-tools sets it per call when it netlists |
-| `KT_XSCHEM_PORT` | `2021` | The user | klayout-tools: the port of xschem's Tcl server. xschem-tools' snippet sets `xschem_listen_port` from it |
+| `KT_XSCHEM_PORT` | `2021` | The user | klayout-tools: the port of xschem's Tcl server. xschem-tools: the port it opens that server on, on `127.0.0.1` ([messages.md](messages.md#transport)) |
 | `KT_LAYOUT_PORT` | `2023` ([Ports](README.md#ports)) | The user | Both: the port klayout-tools listens on for xschem → KLayout messages ([messages.md](messages.md#2-xschem--klayout)) |
 | `XSCHEM_TOOLS` | `/foss/designs/xschem-tools` | The user | The hook block (where the snippet is), `doctor` (where the snippet and the vendored contract are) |
 
@@ -41,8 +41,8 @@ Checked in the container (xschem 3.4.8RC, IIC-OSIC-TOOLS image), with marker rc 
 4. **The primary hook is the project's own `./xschemrc`,** which sources the snippet at its **end**, after its PDK
    setup, so the PDK rc cannot reset what the snippet sets. Hooking `~/.xschem/xschemrc` the same way is
    optional; in the container it is lost when the container is recreated, so re-run the hook script then.
-5. **Split by timing.** The snippet sets rc-time things directly: plain variables, `xschem_listen_port`,
-   `replace_key`. Anything that calls `xschem` subcommands, builds menus or binds keys is in a separate file the
+5. **Split by timing.** The snippet sets rc-time things directly: plain variables and `replace_key`. It does
+   not set `xschem_listen_port` (see [messages.md](messages.md#transport)). Anything that calls `xschem` subcommands, builds menus or binds keys is in a separate file the
    snippet adds with `lappend tcl_files <file>`, which xschem sources after startup. That file returns at once
    when `[info exists ::has_x]` is false (batch, `-x`), and must not assume a schematic is loaded yet.
 6. **`--rcfile X` loads the add-on only if X sources the snippet.** klayout-tools netlists in batch with
@@ -75,7 +75,9 @@ The snippet's shape (xschem-tools owns its contents):
 # $XSCHEM_TOOLS/xschemrc.snippet: rc-time settings only
 if {[info exists ::xschem_tools_loaded]} {return}
 set ::xschem_tools_loaded 1
-if {[info exists ::env(KT_XSCHEM_PORT)]} {set ::xschem_listen_port $::env(KT_XSCHEM_PORT)} else {set ::xschem_listen_port 2021}
+# xschem's Tcl server is not turned on here: xschem_listen_port would make it listen on every interface.
+# tcl/xschem_tools.tcl opens it on 127.0.0.1 only ($KT_XSCHEM_PORT, default 2021) for cross-probing;
+# set xschem_tools_tcl_server 0 before the hook to leave it off.
 lappend ::tcl_files [file join [file dirname [file normalize [info script]]] tcl xschem_tools.tcl]
 ```
 
