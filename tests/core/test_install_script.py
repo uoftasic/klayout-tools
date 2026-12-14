@@ -137,6 +137,19 @@ class TestInstallScript(unittest.TestCase):
         self.assertNotEqual(failed.returncode, 0)
         self.assertEqual(json.loads(config.read_text()), paths)
 
+    def test_with_rust_refuses_python_older_than_3_11(self):
+        bin_dir = Path(self.tmp, "bin")
+        bin_dir.mkdir()
+        for name, body in (("cargo", "exit 0"),
+                           ("python3", 'if [ "$1" = -V ]; then echo "Python 3.10.12"; exit 0; fi\nexit 1')):
+            Path(bin_dir, name).write_text("#!/bin/sh\n" + body + "\n")
+            Path(bin_dir, name).chmod(0o755)
+        self.env["PATH"] = f"{bin_dir}:{self.env['PATH']}"
+        outcome = self.run_script("--dir", "src", "--with-rust")
+        self.assertNotEqual(outcome.returncode, 0)
+        self.assertIn("needs Python 3.11 or newer; python3 is Python 3.10.12", outcome.stdout + outcome.stderr)
+        self.assertFalse(Path(self.salt, "klayout-tools").exists())
+
     def test_with_rust_builds_pinned_modules_and_registers_both_tools(self):
         self.env["GIT_ALLOW_PROTOCOL"] = "file"
         build_script = """#!/bin/bash

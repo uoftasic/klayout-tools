@@ -102,6 +102,9 @@ command -v klayout >/dev/null || echo "note: klayout is not on PATH; KLayout 0.3
 if "$WITH_RUST"; then
   command -v cargo >/dev/null || die "Cargo and Rust 1.100 or newer are needed for --with-rust"
   command -v python3 >/dev/null || die "python3 is needed for --with-rust"
+  # RustEDA's ./dev build script reads its config with tomllib (Python 3.11)
+  python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' ||
+    die "RustEDA's build script needs Python 3.11 or newer; python3 is $(python3 -V 2>&1)"
 fi
 
 SALT="${KLAYOUT_HOME:-$HOME/.klayout}/salt"
