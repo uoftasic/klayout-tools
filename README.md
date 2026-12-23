@@ -134,7 +134,7 @@ for development, check out both repositories and link them into the Salt folder:
 
 ```sh
 git clone https://github.com/uoftasic/klayout-magic-pcells.git /foss/designs/klayout-magic-pcells
-git -C /foss/designs/klayout-magic-pcells checkout v0.6.4        # the version grain.xml names
+git -C /foss/designs/klayout-magic-pcells checkout v0.6.5        # the version grain.xml names
 git clone https://github.com/uoftasic/klayout-tools.git /foss/designs/klayout-tools
 mkdir -p ~/.klayout/salt
 ln -sfn /foss/designs/klayout-magic-pcells ~/.klayout/salt/klayout-magic-pcells

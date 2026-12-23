@@ -199,12 +199,20 @@ out-of-memory handler on a 16 GB machine; `-j 1` works.
 
 ### 38. Magic: `extract do resistance` segfaults on the bandgap layout
 
-Kind: crash. Status: not filed. Repository: Magic (the build in IIC-OSIC-TOOLS 2026.11). On `designs/bandgap/sky130A/bandgap.gds`,
+Kind: crash. Status: fixed upstream, checked in 8.3.719; no report needed. Repository: Magic (8.3.706, the build in
+IIC-OSIC-TOOLS 2026.11). On `designs/bandgap/sky130A/bandgap.gds`,
 the script CACE 2.13 uses for its rcx view (flatten the cell, `extract do unique`, `extract do resistance`,
 `extract all`, `ext2spice extresist on`) prints "Processing cell bandgap for resistance extraction. Extracting VDD,
 VREF, VSS" and then exits with SIGSEGV (exit code 139). `extresist tolerance 10` and `100` before `extract all`
 do not change it; without `extract do resistance` the same script finishes. The other sky130A reference designs
-(`ldo`, `ota5t`, `ota_miller`, `buck`) extract with resistance. The cause is not found; the crash comes after VSS, the third and last net it lists.
+(`ldo`, `ota5t`, `ota_miller`, `buck`) extract with resistance. The crash comes after VSS, the third and last net it lists.
+
+Magic 8.3.719 (`af1bf18`), built from source, finishes the same script on the same layout with the same tech file
+(Dec 24, 2026) and writes 1624 resistors and 189 capacitors. The likely fix is `6d316aa` (8.3.712, Magic issue #608),
+which stops the resistance extraction from walking off the plane at a vertical PNP; the versions between 8.3.706 and
+8.3.719 were not tried. The `bandgap` datasheet keeps its capacitance-only view until the pinned image has the fix. On
+`ldo`, 8.3.719 writes 1916 resistors where 8.3.706 writes 2168 (the capacitor count is the same); the cause of that
+difference is not known.
 
 Repro, from a folder with `bandgap.gds` and `bandgap.spice`, `magic -dnull -noconsole -rcfile $PDK_ROOT/sky130A/libs.tech/magic/sky130A.magicrc < in.tcl`:
 

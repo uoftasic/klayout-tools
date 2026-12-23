@@ -13,6 +13,6 @@
  <depends>
   <name>klayout-magic-pcells</name>
   <url>https://github.com/uoftasic/klayout-magic-pcells.git</url>
-  <version>0.6.4</version>
+  <version>0.6.5</version>
  </depends>
 </salt-grain>
