@@ -88,7 +88,7 @@ RTE-10: Drag a run of a routed wire sideways, its neighbours stretching
 
 Phase A of RTE-10: the Drag Segment tool moves a run between two bends and redraws it
 through the router's clean-up; one undo step. Guide section in routing.md, roadmap row
-and Effort table updated, layout-xl.md §7 kept for phases B and C.
+and Effort table updated, layout-features.md §7 kept for phases B and C.
 
 Checked: fast tier and tests/route pass (gui: 0 skipped); ota5t and ota_miller clean in
 KLayout and Magic DRC on sky130A and gf180mcuD, netgen and KLayout LVS match.

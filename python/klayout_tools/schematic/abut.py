@@ -1,4 +1,4 @@
-"""Abutment of Magic's MOS cells (roadmap PLC-3, stage A; docs/design/layout-xl.md section 1).
+"""Abutment of Magic's MOS cells (roadmap PLC-3, stage A; docs/design/layout-features.md section 1).
 
 Two linked MOS devices that share a net on an end source/drain strip are placed so the strips coincide: one
 diffusion, the two cells' contact columns on top of each other, as CC_ARRAY's shared sources do (MAT-2, clean in

@@ -1,6 +1,6 @@
 # Roadmap
 
-The goal is a Virtuoso-style IC layout flow built on KLayout for the open PDKs: sky130A, gf180mcuD and IHP
+The goal is a schematic-driven custom IC layout flow built on KLayout for the open PDKs: sky130A, gf180mcuD and IHP
 SG13G2. It should carry a whole analog, mixed-signal or power block from an xschem schematic to a clean,
 signed-off GDS, reusing mature tools where they exist. New work goes where existing open tools leave gaps: power
 devices and power-aware signoff, matching and constraints, schematic-driven layout and routing, RTL blocks inside
@@ -79,7 +79,7 @@ the pinned iic-osic-tools 2026.11 image.
 - **HW_FET is ported with full functionality** to every PDK, including the rotated 45° waffle that gf180mcuD and
   IHP allow. The finding that HW_FET loses 2.2–3.6× on Ron·area (metal and contacts counted on both devices) is
   provisional until `ron` is validated (PWR-1).
-- **Gaps against Virtuoso Layout XL** ([design/layout-xl.md](design/layout-xl.md)): wells and taps for a
+- **Further layout-editor features** ([design/layout-features.md](design/layout-features.md)): wells and taps for a
   group and standard cells in SDL are done, MOS abutment (stage A) partly; per-net router rules, the rest of
   dragging route segments (RTE-10) and updating the schematic's device parameters from the layout (SCH-8) are
   planned. Live R and C while routing
@@ -133,7 +133,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SCH-5 | Room follow-ups: native Move and Undo of a room selection (also with the room layer hidden), Reconnect room for the wires crossing its edge, Route branch tags kept by Copy room and Make block from room | Done | Should | — | — | [schematic.md](guide/schematic.md#rooms) |
 | SCH-6 | CDL import | Done | Could | — | — | [schematic.md](guide/schematic.md#pieces) |
 | SCH-7 | Flight lines labelled with their net name (in the view, readable at any zoom) | Done | Should | — | — | [schematic.md](guide/schematic.md#in-klayout-the-klayout-tools-menu) |
-| SCH-8 | Update schematic from layout: the devices whose W, L, nf or copies (m) differ from the link, as a checklist; the accepted values written into the open schematic through xschem's Tcl server (undoable there), never over an expression, copies of an m > 1 device as one change | Planned | Should | 2 | SCH-1 | [layout-xl.md §8](design/layout-xl.md#update-schematic-from-layout-sch-8) |
+| SCH-8 | Update schematic from layout: the devices whose W, L, nf or copies (m) differ from the link, as a checklist; the accepted values written into the open schematic through xschem's Tcl server (undoable there), never over an expression, copies of an m > 1 device as one change | Planned | Should | 2 | SCH-1 | [layout-features.md §8](design/layout-features.md#update-schematic-from-layout-sch-8) |
 | SCH-9 | xschem-tools to KLayout: a listener on 127.0.0.1 (`KT_LAYOUT_PORT`, 2023) for the xschem contract's newline-delimited JSON messages; ping/pong, and select_instances answered with ack (found, missing), next to the polled Follow xschem selection | Done | Should | — | SCH-1 | [schematic.md](guide/schematic.md#from-xschem-show-in-layout-and-push-to-layout), [contract](contracts/xschem/messages.md) |
 | SCH-10 | Push to layout from xschem: push_to_layout runs Update from schematic on the layout linked to that schematic, without the file dialog, as one undo step; not_linked, ambiguous and busy answered as errors | Done | Should | — | SCH-9 | [schematic.md](guide/schematic.md#from-xschem-show-in-layout-and-push-to-layout), [contract](contracts/xschem/messages.md) |
 | SCH-11 | Testbench sources left out of an import: `lvs_ignore 1` when a schematic is netlisted, so stimulus symbols with `lvs_ignore=open` are not reported as unmapped | Done | Should | — | — | [schematic.md](guide/schematic.md#pieces), [contract](contracts/xschem/symbols.md) |
@@ -143,8 +143,8 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
 | PLC-1 | Initial placement on import, and Place again for a selection or room: `park`, `schematic` (flat and hierarchical xschem sheets) and `connectivity` (springs, annealing, a constraint-graph legaliser), on sky130A and gf180mcuD. Connectivity gives the shortest wiring on all seven reference designs. Matched groups and pairs (constraint file, or detected) placed as one row; edited in Schematic > Device setup…; Rooms > Fit room to devices after an overflow. Left: connectivity for an ECO's new devices | Partial | Should | 1 | — | [placement.md](design/placement.md#whats-left) |
-| PLC-2 | Shared wells, implant fill and a contacted tap ring for linked core MOS groups. Supports a selection, a room or opt-in import on sky130A and gf180mcuD. Member changes are flagged for regeneration | Done | Should | — | — | [layout-xl.md §2](design/layout-xl.md#2-wells-implants-and-taps-for-a-group) |
-| PLC-3 | Abutment of Magic's MOS cells (stage A): Abut and Chain for linked transistors on sky130A and gf180mcuD, with broken abutments in the check ([guide](guide/schematic.md#abutment-plc-3)). Left: Fold (choose `nf` for a row height), snap when dragged next to another device, offer to move a chain with one of its devices | Partial | Should | 0.5 | — | [layout-xl.md §1](design/layout-xl.md#1-abutment-chaining-and-folding) |
+| PLC-2 | Shared wells, implant fill and a contacted tap ring for linked core MOS groups. Supports a selection, a room or opt-in import on sky130A and gf180mcuD. Member changes are flagged for regeneration | Done | Should | — | — | [layout-features.md §2](design/layout-features.md#2-wells-implants-and-taps-for-a-group) |
+| PLC-3 | Abutment of Magic's MOS cells (stage A): Abut and Chain for linked transistors on sky130A and gf180mcuD, with broken abutments in the check ([guide](guide/schematic.md#abutment-plc-3)). Left: Fold (choose `nf` for a row height), snap when dragged next to another device, offer to move a chain with one of its devices | Partial | Should | 0.5 | — | [layout-features.md §1](design/layout-features.md#1-abutment-chaining-and-folding) |
 | PLC-4 | Symmetric editing: edits on one side mirrored about an axis (from the constraint file) | Planned | Should | 1 | MAT-1 | — |
 | PLC-5 | Floorplanning aids: place by hierarchy or constraint group, rows, regions | Planned | Could | 1 | MAT-1 | — |
 
@@ -158,10 +158,10 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-4 | Keep routing after a PCell's contacts change: reconnect affected branches to valid contacts on the same net, flag what needs manual repair | Planned | Should | 1 | RTE-3 | — |
 | RTE-5 | Whole-net unroute and ECO rip-up | Done | Should | — | — | [routing.md](guide/routing.md#unroute-a-whole-net-and-the-rip-up-after-an-eco) |
 | RTE-6 | VIA_STACK arrays for wide wires; a faster grid for long connections | Planned | Should | 1–2 | — | — |
-| RTE-7 | Per-net router rules: width, spacing, via count, pin-to-trunk; shields partly | Planned | Should | 4 | MAT-1, RTE-11 | [layout-xl.md §6](design/layout-xl.md#6-router-rules-per-net-and-pin-to-trunk-routing) |
+| RTE-7 | Per-net router rules: width, spacing, via count, pin-to-trunk; shields partly | Planned | Should | 4 | MAT-1, RTE-11 | [layout-features.md §6](design/layout-features.md#6-router-rules-per-net-and-pin-to-trunk-routing) |
 | RTE-8 | Minimum area on unrouted gate pads | Done | Should | — | — | [routing.md](guide/routing.md#small-metal) |
 | RTE-9 | Paired and differential routing with length matching | Planned | Could | 1–2 | RTE-7 | — |
-| RTE-10 | Drag route segments: move a run perpendicular to itself with its neighbours stretching, end jogs, snap and merge with a parallel run, corner flip, split a run to add a bend; centrelines recorded per leg and redrawn through the router's clean-up and checks (done, phase A: every routed leg records its centreline, the Drag Segment tool moves a run between two bends with its neighbours stretching and redraws it through the router's clean-up, checked for width, spacing, area, cut spacing, shorts and the connections it made; a drag that lines a run up with the next one merges them; one undo step; headless tests and a GUI drag with Undo. Left: the drag sweep over a routed 5T OTA on both PDKs in KLayout and Magic DRC and LVS, phases B and C, and wires routed before the record (the reference designs) | Partial | Should | 1.75–2.5 | — | [layout-xl.md §7](design/layout-xl.md#proposed-dragging-route-segments-rte-10), [routing.md](guide/routing.md#drag-segment) |
+| RTE-10 | Drag route segments: move a run perpendicular to itself with its neighbours stretching, end jogs, snap and merge with a parallel run, corner flip, split a run to add a bend; centrelines recorded per leg and redrawn through the router's clean-up and checks (done, phase A: every routed leg records its centreline, the Drag Segment tool moves a run between two bends with its neighbours stretching and redraws it through the router's clean-up, checked for width, spacing, area, cut spacing, shorts and the connections it made; a drag that lines a run up with the next one merges them; one undo step; headless tests and a GUI drag with Undo. Left: the drag sweep over a routed 5T OTA on both PDKs in KLayout and Magic DRC and LVS, phases B and C, and wires routed before the record (the reference designs) | Partial | Should | 1.75–2.5 | — | [layout-features.md §7](design/layout-features.md#proposed-dragging-route-segments-rte-10), [routing.md](guide/routing.md#drag-segment) |
 | RTE-11 | Wire width per route (first step before RTE-7): a width for the leg being drawn in the Route tool (`[` / `]` or a width field, snapped to the grid, never below the minimum) and a `width` argument to the maze router and Route all; clearances, dressing and checks sized from that width instead of the layer's minimum; a layer change on a wide wire gets a via array sized to the wire (the VIA_STACK cut rules); the width kept in the branch record so Move Routed, Unroute and RTE-10 keep it (done: the engine, `[` `]` and Route width in the Route tool, via arrays with gf180mcuD's array spacing, the width kept on the branch, clean in both decks on both PDKs; the keys checked under Xvfb, every route suite passing; left: Move with routing on a wide branch of a reference design, where 1 um routes refuse to move while thinner ones do, see TO_TEST.md) | Partial | Should | 0.25 | — | [routing.md](guide/routing.md#wire-width) |
 | RTE-12 | Unroute connection: click a wire and remove only the stretch between the two nearest junctions (a tee, a via stack to other routing, or a device or block pin), whatever order the branches were drawn in; Unroute branch refuses or takes too much when a later branch landed on the one clicked. Junctions from the routed metal's connectivity, not from branch tags; what is left dangling goes the way Remove stubs takes it; one undo step | Done | Should | — | — | [routing.md](guide/routing.md#unroute-a-connection) |
 | RTE-13 | Faster editing on mid-size designs: lag in the Route tool and while routing on designs as small as the Miller OTA. The fixes S-17 points to (likely: incremental extraction after a route instead of the whole cell, connectivity re-checked only around what changed, previews built on a cached grid) (done: bounded searches with a shared budget, byte-sized grid masks and an exact 3D heuristic, the hover grid no longer rebuilt on every move, capped Ctrl-hover previews, Remove stubs on cached cell abstracts (V. Prajapati); a hover over a spot no wire can reach fails at once: on the Miller OTA such previews took 63 ms on average and up to 272 ms, now 1 ms and 6 ms; Move Routed previews wait for the cursor to rest (twice the last plan's time, up to 0.8 s) and are kept per offset, so a drag no longer stalls on a plan per grid step (0.22 s per plan on the Miller OTA, 0.51 s with 2 um wires). the router's extraction now runs on the placed cells' cached abstracts (Move Routed plans share them with their scratch copy): a plan on the buck 5.0 s on average to 1.2 s, on the Miller OTA with 2 um wires 0.51 s to 0.34 s. Left: the maze search and grid build per reconnecting wire, which now dominate) | Partial | Should | 0.75–1.5 | S-17 | — |
@@ -192,8 +192,8 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | MAT-3 | CC_ARRAY routing for MIM capacitors and poly resistors. Capacitors support common-plate routing, dummies and a parasitic report. Resistor units support series strings or parallel banks per device with a shared body connection. Both PDKs have KLayout and Magic DRC and Netgen LVS coverage | Done | Should | — | — | [Resistor routing](guide/centroid.md#routing-poly-resistor-arrays-mat-3), [MIM routing](guide/centroid.md#routing-mim-capacitor-arrays-mat-3), [capacitor routing design](archive/cap-routing-prior-art.md) |
 | MAT-4 | Analog building blocks (diff pair, ratioed mirror, cascode, cross-coupled pair) with their own constraint entries; shielding and isolation structures | Planned | Should | 2 | MAT-2 | — |
 | MAT-5 | Mismatch estimates in the constraint checker, with variation statistics: tolerance factors, yield confidence intervals, RSS budgets, and a Pelgrom fit from a CACE Monte Carlo run where a PDK publishes no coefficients (S-11) | Partial | Should | 0.75 | MAT-2 | [centroid.md](guide/centroid.md#local-process-mismatch) |
-| MAT-6 | Bandgap BJT array: 1:N PNPs in common centroid with dummies and balanced routing | Planned | Should | 2 | — | [layout-xl.md](design/layout-xl.md#preliminary-to-check) |
-| MAT-7 | Tapped resistor string: unit resistors, end dummies, a tap per unit, optionally common centroid | Planned | Should | 2 | MAT-3 | [layout-xl.md](design/layout-xl.md#preliminary-to-check) |
+| MAT-6 | Bandgap BJT array: 1:N PNPs in common centroid with dummies and balanced routing | Planned | Should | 2 | — | [layout-features.md](design/layout-features.md#preliminary-to-check) |
+| MAT-7 | Tapped resistor string: unit resistors, end dummies, a tap per unit, optionally common centroid | Planned | Should | 2 | MAT-3 | [layout-features.md](design/layout-features.md#preliminary-to-check) |
 | MAT-8 | CC_ARRAY polish: trunks over the FET area as an option, readable multi-line errors, labels on every PDK | Done | Could | — | PLT-4 | [centroid.md](guide/centroid.md#routing) |
 | MAT-9 | Matched arrays from the schematic: imported transistors (selection, or the constraint file's common-centroid groups; a multiplied device, m > 1, as one letter with all its copies) replaced by one routed CC_ARRAY that the check, router, Move and LVS (dummies filtered) take as one device; split back; kept through schematic updates. sky130A, where CC_ARRAY routes; left: gf180mcuD and IHP once CC_ARRAY routes there | Done | Must | — | — | [centroid.md](guide/centroid.md#in-a-schematic-driven-layout-matched-arrays) |
 
@@ -202,8 +202,8 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
 | GEN-1 | METAL_MESH: staggered slits inside a single metal polygon with edge and via connections preserved, or strips joined by vias across metals. The selection tool saves editable settings in the GDS. KLayout and Magic metal checks and net extraction cover both PDKs | Done | Should | — | — | [generators.md](guide/generators.md#metal_mesh) |
-| GEN-2 | VIA_WALL along an outline (done: the PCell in both libraries on a p-tap or n-tap ring or none, one or two rows, openings per metal, Generators > Via wall around selection; DRC-clean in both decks on both PDKs; left: measuring the coupling it removes with kpex, and openings offered by the Route tool) | Partial | Should | 0.5 | — | [layout-xl.md](design/layout-xl.md#via-wall-via_wall) |
-| GEN-3 | DECAP_FILL as one block, with its equivalent device written back to the schematic | Planned | Should | 4 | — | [layout-xl.md](design/layout-xl.md#decoupling-capacitor-filler-decap_fill) |
+| GEN-2 | VIA_WALL along an outline (done: the PCell in both libraries on a p-tap or n-tap ring or none, one or two rows, openings per metal, Generators > Via wall around selection; DRC-clean in both decks on both PDKs; left: measuring the coupling it removes with kpex, and openings offered by the Route tool) | Partial | Should | 0.5 | — | [layout-features.md](design/layout-features.md#via-wall-via_wall) |
+| GEN-3 | DECAP_FILL as one block, with its equivalent device written back to the schematic | Planned | Should | 4 | — | [layout-features.md](design/layout-features.md#decoupling-capacitor-filler-decap_fill) |
 
 ### PWR: Power devices and analysis
 
@@ -344,12 +344,12 @@ program would use it, it is here.
 
 Not scheduled. An item moves into a workstream when it is needed.
 
-- **Editing:** live R and C while routing ([§3](design/layout-xl.md#3-electrically-aware-editing-ead)), a native multi-gate
-  MOS row with folding ([§1 stage B](design/layout-xl.md#1-abutment-chaining-and-folding)), a dedicated
+- **Editing:** live R and C while routing ([§3](design/layout-features.md#3-electrically-aware-editing)), a native multi-gate
+  MOS row with folding ([§1 stage B](design/layout-features.md#1-abutment-chaining-and-folding)), a dedicated
   room-pick mode, a translucent room fill (shelved).
 - **Devices and generators:** a sense FET in HW_FET (PWR_FINGER's is PWR-11) and segmented FET (HW_FET and PWR_FINGER), capacitor DAC generator,
   custom MOM capacitor, series and stacked unit devices, spiral inductors and transformers, and the preliminary
-  generators in [layout-xl.md](design/layout-xl.md#preliminary-to-check) (metal shunt with Kelvin taps,
+  generators in [layout-features.md](design/layout-features.md#preliminary-to-check) (metal shunt with Kelvin taps,
   temperature-sense diode, driver output stage, edge dummies, matched-length bus, test structures, probe pads).
 - **Analysis:** layout-dependent effects in extraction (after S-10), substrate-injection rules near switching
   nodes, Elmer thermal and self-heating.
@@ -358,11 +358,11 @@ Not scheduled. An item moves into a workstream when it is needed.
 
 ## Not planned
 
-- **Parasitics and operating points on the schematic** ([layout-xl.md §5](design/layout-xl.md#5-parasitics-and-operating-points-on-the-schematic)).
+- **Parasitics and operating points on the schematic** ([layout-features.md §5](design/layout-features.md#5-parasitics-and-operating-points-on-the-schematic)).
 - **Moving a layout to another PDK** shape by shape: it needs a general compactor
-  ([§4](design/layout-xl.md#4-moving-a-layout-to-another-pdk)). Re-placing and re-routing on another PDK is
+  ([§4](design/layout-features.md#4-moving-a-layout-to-another-pdk)). Re-placing and re-routing on another PDK is
   covered by PDK-2 and the generators.
-- **PCell stretch handles and layout-to-schematic parameter sync** ([§8](design/layout-xl.md#8-smaller-items)).
+- **PCell stretch handles and layout-to-schematic parameter sync** ([§8](design/layout-features.md#8-smaller-items)).
   DECAP_FILL's write-back of its equivalent device (GEN-3) is the one exception.
 - **Foundry-grade EM signoff:** the open PDKs publish no EM limits. PWR-4 reports against limits given as
   inputs.
@@ -395,7 +395,7 @@ Summed from the item rows above (backlog and investigations not included):
 | **Total** | **about 65.1–79.6** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
-workstream, the Layout XL gaps, the new generators and the TPO workstream). Besides the coding, the pace is set by
+workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by
 checks that need a person: hand testing in KLayout ([TO_TEST.md](../TO_TEST.md)), a new user trying the tutorial
 (M6), and upstream blockers (kpex on the buck, REF-1; Elmer, PWR-1). The open Must items alone are 1.25–1.75 weeks.
 

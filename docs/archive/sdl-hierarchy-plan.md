@@ -215,8 +215,7 @@ Implemented and tested on sky130A with `importer.block_rule`, kind `block` termi
 and the import report gives the reason. Make block from room requires devices that match the block's own
 parameters. Follow-ups include a GUI chooser for per-instance flattening and the gf180mcuD end-to-end test.
 
-Once a block has its own layout, the level above places that cell instead of flattening the block, as Virtuoso
-places a layout view.
+Once a block has its own layout, the level above places that cell instead of flattening the block.
 
 1. **Blocks in the same layout file.** A block is a cell named like its subcircuit (`inv`), imported and laid out
    from its own schematic like any top. The sidecar becomes per cell: `cells: {"inv": {source, ports,
