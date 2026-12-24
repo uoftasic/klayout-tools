@@ -9,6 +9,7 @@ import pya
 
 from klayout_tools import pdk as pdk_rules
 from klayout_tools.core import actions
+from klayout_tools.core import pdk as core_pdk
 from klayout_tools.schematic import template
 
 ACTION = "schematic.template"
@@ -36,7 +37,7 @@ def new_layout(path):
     TemplateError for a file with mistakes, before anything is opened."""
     t = template.load(path)
     mw = pya.Application.instance().main_window()
-    cv = mw.create_layout(t.pdk, 1)
+    cv = mw.create_layout(core_pdk.technology(t.pdk, pya.Technology.technology_names()), 1)
     cell = template.draw(cv.layout(), t)
     cv.cell = cell
     # through the session, which then writes them to the sidecar when the layout is first saved

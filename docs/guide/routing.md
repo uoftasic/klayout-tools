@@ -43,7 +43,7 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Make wiring editable | Give wiring the Route tool didn't draw (a design script's, or drawn by hand) branch tags, so moves and unrouting work on it |
 | Reconnect floating rings | Route every guard ring the connectivity check finds floating back to the body net of the devices inside it ([generators.md](generators.md#guard_ring)) |
 | Move with routing | Enter Move Routed mode to nudge or drag a linked device and reconnect its routing |
-| Label ports | A label (and pin) for each schematic port on its net's metal, so LVS sees the ports |
+| Label ports | A label (and pin) for each schematic port on its net's metal, so LVS sees the ports. A port that already has its label on metal (a cell template's pin) gets no second one; if that metal is not connected to the net, the message names the port |
 
 `tests/gui` checks the Route keys against KLayout's default shortcuts. Completed wires and automatic routes
 refresh SDL connectivity. The router reports residual rule-table violations, and the full PDK decks cover

@@ -574,7 +574,7 @@ def label(view):
         view.commit()
     missing = [p for p in sidecar.get("ports", []) if p not in got]
     pya.Application.instance().main_window().message(
-        "Route: %d ports labelled%s" % (len(got), "; no metal yet for " + ", ".join(missing) if missing else ""), 8000)
+        "Route: %d ports labelled%s" % (len(got), "; not connected to a labelled pin, or no metal yet: " + ", ".join(missing) if missing else ""), 8000)
     return got
 
 
