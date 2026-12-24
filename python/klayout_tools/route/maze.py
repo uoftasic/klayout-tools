@@ -915,17 +915,37 @@ def net_terminals(layout, top, sidecar, table):
     return terminals.by_net(layout, top, sidecar, table)
 
 
+def _net_or_none(router, terminal):
+    """The extracted net under ``terminal`` (a label), None beside any metal."""
+    try:
+        return router._net(terminal)
+    except NoRoute:
+        return None
+
+
 def label_ports(router, terms, ports, layers=None):
     """A label (and pin) for each port net on its metal, so LVS sees the ports: on the highest of ``layers``
     (the router's metals) where the net has metal, at a point inside it. ``terms``: ``net_terminals``.
-    Returns {net: layer name}."""
+    A net that already has its label on metal at the top (a cell template's pin, an earlier run) keeps it and gets no
+    second one: LVS joins pieces labelled alike, so a second label would hide that the net is open.
+    Returns {net: layer name}, without the nets whose label is on metal the devices are not connected to."""
+    from klayout_tools.schematic import check
     ly, top, T = router.ly, router.top, router.T
+    have = {}
+    for t in check.port_terminals(ly, top, ports, T):
+        have.setdefault(t.name, []).append(t)
     names = [n for n in (layers or [l_.name for l_ in router.layers]) if n in T.label][::-1]
     out = {}
     for net in ports:
         if net not in terms:
             continue
         n = router._net(terms[net][0])
+        labelled = [(t.layer, at) for t in have.get(net, ()) for at in [_net_or_none(router, t)] if at is not None]
+        if labelled:
+            joined = [layer for layer, at in labelled if at.cluster_id == n.cluster_id]
+            if joined:
+                out[net] = joined[0]
+            continue
         for name in names:
             metal = router._own([n], name)
             if metal.is_empty():

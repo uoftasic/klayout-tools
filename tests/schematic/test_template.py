@@ -17,7 +17,7 @@ from tests.power._util import HAVE_MAGIC, REPO
 
 from klayout_tools import pdk as pdk_rules
 from klayout_tools.core import limits
-from klayout_tools.schematic import check, importer, template, xschem
+from klayout_tools.schematic import check, importer, template, terminals, xschem
 
 HERE = os.path.join(REPO, "tests", "schematic", "templates")
 FILES = {"sky130A": os.path.join(HERE, "example_sky130.yaml"), "gf180mcuD": os.path.join(HERE, "example_gf180.yaml")}
@@ -124,6 +124,41 @@ class TestLayout(unittest.TestCase):
                 self.assertEqual(limits.get(ly), t.limits)
                 with self.assertRaisesRegex(ValueError, "already has a cell"):
                     template.draw(ly, t)
+
+    def test_klayouts_technology_names(self):
+        from klayout_tools.core import pdk as core_pdk
+        self.assertEqual(core_pdk.technology("gf180mcuD", ["", "gf180mcu"]), "gf180mcu")
+        self.assertEqual(core_pdk.technology("sky130A", ["", "sky130"]), "sky130")
+        self.assertEqual(core_pdk.technology("sky130A", ["", "sky130A"]), "sky130A")
+        self.assertEqual(core_pdk.technology("sky130A", ["", "sg13g2"]), "sky130A")
+
+    def test_label_ports_keeps_the_pins_labels(self):
+        from klayout_tools.route import maze
+        table = pdk_rules.get("sky130A")
+        ly = db.Layout()
+        cell = template.draw(ly, template.load(FILES["sky130A"]))
+        cell.shapes(ly.layer(*table.layer("met3"))).insert(db.DBox(30, 20, 40, 21))        # a net without a label
+        terms = {t.name: [t] for t in check.port_terminals(ly, cell, PORTS, table)}
+        at = db.DPoint(35, 20.5)
+        terms["OUT2"] = [terminals.Terminal(None, "OUT2", "met3", at, db.DBox(at, at))]
+        for _ in range(2):
+            out = maze.label_ports(maze.Router(ly, cell, table), terms, PORTS + ["OUT2"])
+            self.assertEqual(sorted(out), sorted(PORTS + ["OUT2"]))
+            texts = [s.text.string for m in table.label.values() for s in cell.shapes(ly.layer(*m)).each() if s.is_text()]
+            self.assertEqual(sorted(texts), sorted(PORTS + ["OUT2"]))
+
+    def test_label_ports_does_not_hide_an_open(self):
+        """A pin and its device on separate metal: a second label would make LVS join them by name."""
+        from klayout_tools.route import maze
+        table = pdk_rules.get("sky130A")
+        ly = db.Layout()
+        cell = template.draw(ly, template.load(FILES["sky130A"]))
+        cell.shapes(ly.layer(*table.layer("met2"))).insert(db.DBox(30, 20, 40, 21))
+        at = db.DPoint(35, 20.5)
+        terms = {"VOUT": [terminals.Terminal("XM1", "D", "met2", at, db.DBox(at, at))]}
+        self.assertEqual(maze.label_ports(maze.Router(ly, cell, table), terms, ["VOUT"]), {})
+        texts = [s.text.string for s in cell.shapes(ly.layer(*table.label["met2"])).each() if s.is_text()]
+        self.assertEqual(texts.count("VOUT"), 1)
 
     def test_command_line(self):
         with tempfile.TemporaryDirectory() as work:
