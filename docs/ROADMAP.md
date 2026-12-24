@@ -47,7 +47,7 @@ the pinned iic-osic-tools 2026.11 image.
 
 | Area | What exists | PDKs | Guide |
 |---|---|---|---|
-| Device libraries (dependency) | Magic-backed PCells for every device; Magic DRC, extraction and netgen LVS from a Magic menu | sky130A, gf180mcuD, IHP | [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells) 0.6.4 |
+| Device libraries (dependency) | Magic-backed PCells for every device; Magic DRC, extraction and netgen LVS from a Magic menu | sky130A, gf180mcuD, IHP | [klayout-magic-pcells](https://github.com/uoftasic/klayout-magic-pcells) 0.6.5 |
 | Shared rule table | `klayout_tools.pdk`: layers, rules, conductor stack, device bodies, gLayout export, probes against the KLayout decks (63/63, 35/35) and Magic | sky130A, gf180mcuD | [rule-table.md](reference/rule-table.md) |
 | Schematic-driven layout | `.sch` or netlist import, hierarchy flattened, rooms and repeated layout, laid-out blocks kept as cells, GDS-safe link, terminals from geometry, opens/shorts/flight lines (live), ECO; MOS, poly resistors, MIM/MOM caps, diodes, BJTs | sky130A, gf180mcuD | [schematic.md](guide/schematic.md) |
 | Routing | Hand wiring that follows the cursor, maze routing by flight line or to a locked destination, Route all, Label ports, Unroute branch, Move Routed, Drag Segment | sky130A, gf180mcuD | [routing.md](guide/routing.md) |
@@ -116,8 +116,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
   widths per route, RTE-11, which its power nets need, are built). RTL on
   gf180mcuD (RTL-9).
 - **Layer options:** sky130A's (PDK-3) before gf180mcuD's metal stacks (PDK-4).
-- **Shared tapeout programs (TPO):** TPO-1, TPO-7 and TPO-8 first (small, and enough for a new user to start
-  safely), then TPO-2 and TPO-3 with ASIC Zoo's cell template as their first real template, TPO-4, then TPO-5
+- **Shared tapeout programs (TPO):** TPO-7 and TPO-8 first (small; TPO-1 and TPO-2 are done), then TPO-3, with ASIC Zoo's cell template as the first real one, TPO-4, then TPO-5
   and TPO-6.
 - **Later:** everything else, in the cut order below.
 
@@ -168,6 +167,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-13 | Faster editing on mid-size designs: lag in the Route tool and while routing on designs as small as the Miller OTA. The fixes S-17 points to (likely: incremental extraction after a route instead of the whole cell, connectivity re-checked only around what changed, previews built on a cached grid) (done: bounded searches with a shared budget, byte-sized grid masks and an exact 3D heuristic, the hover grid no longer rebuilt on every move, capped Ctrl-hover previews, Remove stubs on cached cell abstracts (V. Prajapati); a hover over a spot no wire can reach fails at once: on the Miller OTA such previews took 63 ms on average and up to 272 ms, now 1 ms and 6 ms; Move Routed previews wait for the cursor to rest (twice the last plan's time, up to 0.8 s) and are kept per offset, so a drag no longer stalls on a plan per grid step (0.22 s per plan on the Miller OTA, 0.51 s with 2 um wires). the router's extraction now runs on the placed cells' cached abstracts (Move Routed plans share them with their scratch copy): a plan on the buck 5.0 s on average to 1.2 s, on the Miller OTA with 2 um wires 0.51 s to 0.34 s. Left: the maze search and grid build per reconnecting wire, which now dominate) | Partial | Should | 0.75–1.5 | S-17 | — |
 | RTE-14 | Fix an antenna by hand: on a hand-routed trace (or from a marker of the antenna check, PLT-6), add the PDK's antenna diode at the gate end and wire it to the trace, or break the trace with a jump to a higher metal near the gate; placed through the router so it is DRC clean, one undo step, the antenna check run again on the net | Planned | Should | 0.5–1 | PLT-6 | — |
 | RTE-15 | Routing order: priority groups of nets (set like a layer list in Route > Routing order...) that Route all routes first, group by group, then the rest; stored in the link | Done | Should | — | — | [routing.md](guide/routing.md#routing-order) |
+| RTE-16 | Wiring keeps clear of MIM capacitors: the router, the Route tool, Drag Segment, Move Routed and Grow small metal know the distances of cuts and of the bottom plate's metal to a capacitor, on both PDKs | Done | Must | — | — | [routing.md](guide/routing.md#how-it-routes) |
 
 ### VER: Verification and extraction
 
@@ -302,13 +302,13 @@ program would use it, it is here.
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| TPO-1 | Layer and device limits: a per-layout setting in the sidecar, the highest metal and any forbidden devices (sky130 MIM puts its top plate on met4); the Route tool, the router, VIA_STACK and the device list obey it, live DRC flags any shape outside it | Planned | Should | 0.25 | — | — |
-| TPO-2 | Cell templates: a YAML format for a cell's outline, pins (name, edge, layer, size), power pads and limits (TPO-1); New layout from template draws the outline, pins and pads, and the same file writes a matching xschem symbol so the schematic import links to the pins. The pads take the strap-to-pad stacks of VIA_STACK and RTL-6 | Planned | Should | 0.5–1 | TPO-1 | — |
-| TPO-3 | Check against a template: under Verify, everything inside the outline, only allowed layers and devices, each pin present by name on its edge, power pads clear and connected, optionally each matched pair a CC_ARRAY; results in the marker browser and the signoff receipt (VER-8) | Planned | Should | 0.25 | TPO-2 | — |
-| TPO-4 | Tiny Tapeout analog export: any tile size, a pin map file (template pin to ua / ui_in / uo_out), unused outputs tied low, met4 power stripes onto the template's pads; writes `gds/<top>.gds`, `lef/<top>.lef` (Magic `lef write -pinonly`), `src/project.v` as a black box and the `info.yaml` fields | Planned | Should | 0.5–1 | TPO-2 | — |
-| TPO-5 | Testbenches from a template's ports: pins carry a role (supply, ground, bias current, enable, input, output, unused); a CACE file with the stimulus for each, schematic and kpex views, the corners (SIM-7), Monte Carlo, and supply-current checks whose limits the template sets | Planned | Should | 1.5–2 | TPO-2, SIM-2 | — |
+| TPO-1 | Layer and device limits: a per-layout setting in the sidecar, the highest metal and any forbidden devices (sky130 MIM puts its top plate on met4); the routing tools stop at that metal, the generators' forms, Place cell and the import report follow it, live DRC marks any shape or device outside it | Done | Should | — | — | [live-drc.md](guide/live-drc.md#layout-limits) |
+| TPO-2 | Cell templates: a YAML file with a cell's outline, pins (name, edge, layer, size, role), power pads and limits (TPO-1); New layout from template draws them, and an xschem symbol with the same pins is written, so an imported schematic links to them | Done | Should | — | — | [schematic.md](guide/schematic.md#cell-templates) |
+| TPO-3 | Check against a template: under Verify, everything inside the outline, only allowed layers and devices, each pin present by name on its edge, power pads clear and connected, optionally each matched pair a CC_ARRAY; results in the marker browser and the signoff receipt (VER-8) | Planned | Should | 0.25 | — | — |
+| TPO-4 | Tiny Tapeout analog export: any tile size, a pin map file (template pin to ua / ui_in / uo_out), unused outputs tied low, met4 power stripes onto the template's pads; writes `gds/<top>.gds`, `lef/<top>.lef` (Magic `lef write -pinonly`), `src/project.v` as a black box and the `info.yaml` fields | Planned | Should | 0.5–1 | — | — |
+| TPO-5 | Testbenches from a template's ports: pins carry a role (supply, ground, bias current, enable, input, output, unused); a CACE file with the stimulus for each, schematic and kpex views, the corners (SIM-7), Monte Carlo, and supply-current checks whose limits the template sets | Planned | Should | 1.5–2 | SIM-2 | — |
 | TPO-6 | Run a target: one command running a list of steps from a file (DRC, LVS, template check, extraction, CACE, export). PLT-6's `verify.tapeout` is the fixed foundry-GDS sequence it generalises | Planned | Should | 0.25 | PLT-6 | — |
-| TPO-7 | Fix the install: publish klayout-tools at `uoftasic/klayout-tools`, beside klayout-magic-pcells, and point the README, `grain.xml` and the power-library guide there (done: published with tag v0.12.0; both grain URLs end in `.git` so Salt fetches them with git; `doctor` checks numpy, SciPy, Matplotlib and PyYAML; klayout-magic-pcells' grain names its `<url>` from its commit 89c7b55, after v0.6.4; left: a klayout-magic-pcells release that carries it); then DOC-2 (Salt Mine, IIC-OSIC-TOOLS) | Partial | Should | 0.1 | — | [README](../README.md#install) |
+| TPO-7 | Fix the install: publish klayout-tools at `uoftasic/klayout-tools`, beside klayout-magic-pcells, and point the README, `grain.xml` and the power-library guide there (done: published with tag v0.12.0; both grain URLs end in `.git` so Salt fetches them with git; `doctor` checks numpy, SciPy, Matplotlib and PyYAML; klayout-magic-pcells' grain names its `<url>` from v0.6.5); then DOC-2 (Salt Mine, IIC-OSIC-TOOLS) | Partial | Should | 0.1 | — | [README](../README.md#install) |
 | TPO-8 | Check Tiny Tapeout accepts klayout-tools' GDS: run Tiny Tapeout's gds and precheck actions on a saved tapeout GDS of the 5T OTA; confirm the hierarchy stays as Magic wants it | Planned | Should | 0.25 | — | — |
 
 ### DOC: Documentation and adoption
@@ -390,9 +390,9 @@ Summed from the item rows above (backlog and investigations not included):
 | PDK | 6.5–9.5 | — |
 | PLT | 1 | — |
 | REF | 3.75 | REF-1 |
-| TPO | 3.6–5.1 | — |
+| TPO | 2.85–3.85 | — |
 | DOC | 2 | — |
-| **Total** | **about 65.85–80.85** | **1.25–1.75** |
+| **Total** | **about 65.1–79.6** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

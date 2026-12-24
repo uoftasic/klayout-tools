@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 
 import klayout.db as db
 
+from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS
 
 from .terminals import Terminal, inside_point, terminals as find_terminals
@@ -278,11 +279,12 @@ def ring_net(layout, top, sidecar, inst):
 
 
 
-def routing_layers(sidecar, table):
+def routing_layers(sidecar, table, layout=None):
     """The metals the router and the flight lines use: the PDK's ``ROUTING_LAYERS``, then up the stack to the
     highest metal a linked device's terminal needs: the next metal up when the link holds an RTL block, whose
     supply pins and power straps are on it (met4 on sky130A, RTL-6), and a MIM capacitor's top-plate metal
-    (the table's ``mim_top``: met4 for sky130A's cap_mim_m3_1)."""
+    (the table's ``mim_top``: met4 for sky130A's cap_mim_m3_1). With ``layout``, only up to its highest allowed
+    metal (``core.limits``); the router applies that limit itself."""
     layers = list(ROUTING_LAYERS.get(table.name, ()))
     if not layers:
         return layers
@@ -297,7 +299,8 @@ def routing_layers(sidecar, table):
         metal = table.mim_top.get(spec.get("cell"))
         if metal in metals:
             top = max(top, metals.index(metal))
-    return layers + metals[metals.index(layers[-1]) + 1:top + 1]
+    layers += metals[metals.index(layers[-1]) + 1:top + 1]
+    return layers if layout is None else limits.allowed(layout, table, layers)
 
 
 def check(layout, top, sidecar, table, constraints=None):
@@ -338,7 +341,7 @@ def check(layout, top, sidecar, table, constraints=None):
     res.nets = len(by_net)
     dbu = layout.dbu
     routing_widths = {layer: round(table.width_space(layer)[0] / dbu)
-                      for layer in routing_layers(sidecar, table) if layer in regions}
+                      for layer in routing_layers(sidecar, table, layout) if layer in regions}
     top_regions = {}
     cluster_metals = {}
 

@@ -43,7 +43,7 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Make wiring editable | Give wiring the Route tool didn't draw (a design script's, or drawn by hand) branch tags, so moves and unrouting work on it |
 | Reconnect floating rings | Route every guard ring the connectivity check finds floating back to the body net of the devices inside it ([generators.md](generators.md#guard_ring)) |
 | Move with routing | Enter Move Routed mode to nudge or drag a linked device and reconnect its routing |
-| Label ports | A label (and pin) for each schematic port on its net's metal, so LVS sees the ports |
+| Label ports | A label (and pin) for each schematic port on its net's metal, so LVS sees the ports. A port that already has its label on metal (a cell template's pin) gets no second one; if that metal is not connected to the net, the message names the port |
 
 `tests/gui` checks the Route keys against KLayout's default shortcuts. Completed wires and automatic routes
 refresh SDL connectivity. The router reports residual rule-table violations, and the full PDK decks cover
@@ -141,7 +141,7 @@ two pieces is where the route may start and end, and every other shape on a rout
   capacitor adds the metals up to its top-plate terminal (met4 for sky130A's `cap_mim_m3_1`, met5 for
   `cap_mim_m3_2`, metal4 and metal5 for gf180mcuD's `cap_mim_2p0fF`; the rule table's `MIM_TOP`), and a link with an
   RTL block the next metal up for its supply pins. Check connectivity, the Route tool and Route all use the same
-  metals.
+  metals, up to the layout's highest one when it has [limits](live-drc.md#layout-limits).
 * **Legal nodes.** A wire is a square of its layer's minimum width moved from node to node. A node is free when it
   is outside every obstacle grown by half the wire and then by the spacing (the wide-metal spacing next to shapes
   wider than the rule's threshold) with round corners: the distance is Euclidean, as the decks measure it, so a
@@ -151,6 +151,14 @@ two pieces is where the route may start and end, and every other shape on a rout
   enclosure on all sides) to keep spacing on both layers, and its cut the cut spacing. Two free neighbours are
   joined safely: the pitch is smaller than every grown obstacle, and the wire's squares overlap from node to
   node.
+* **MIM capacitors.** Near a MIM capacitor the metal of its bottom plate and the cuts have larger spacings than
+  elsewhere (`MIM_KEEPOUT` in the rule table: capm.2b, capm.5, capm.8 and capm.11 and the same for cap2m on sky130A,
+  MIMTM.1 to MIMTM.3 and MIMTM.5 on gf180mcuD). Another net's wire on that metal passes 1.34 um from the capacitor on
+  sky130A and 2.26 um on gf180mcuD, and no cut lands on or beside a capacitor. The capacitor's own net is routed to
+  the contact strip on the metal above the plate, and lands on the plate's own metal only when there is no other way.
+  By hand, a wire of that net may pass close to its plate on the way; the leg that finishes the wire has to join the
+  plate or keep away, and the Route tool names the rule otherwise. Leave the plate straight, not along its edge. Grow
+  small metal, Drag Segment and Move Routed check the same distances.
 * **Search.** A* from the start piece to the goal piece. Cost per um: 1 in a layer's preferred direction (met2
   vertical, met3 horizontal), 3 across it, 1.5 on met1 either way; 1 per via.
 * **Landing.** A route starts and ends where its wire fits inside the metal it lands on, so the two meet without

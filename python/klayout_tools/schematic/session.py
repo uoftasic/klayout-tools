@@ -21,7 +21,7 @@ import os
 import stat
 
 from klayout_tools import pdk as pdk_rules
-from klayout_tools.core import overlay_store
+from klayout_tools.core import limits, overlay_store
 from klayout_tools.core import pdk as core_pdk
 from klayout_tools.core import sidecar
 
@@ -52,6 +52,8 @@ class Session:
                 cells = importer.read_link(sc)
                 pdk = next(iter(cells.values())).get("pdk") if cells else None
                 got = self.links[id(layout)] = {"cells": cells, "path": sc, "layout": layout_path, "pdk": pdk}
+                if not limits.get(layout):
+                    limits.put(layout, importer.read_limits(sc))
                 # hardened RTL blocks kept as their own files: their libraries, so the layout binds to them
                 try:
                     from . import extensions
@@ -72,7 +74,22 @@ class Session:
         overlay = overlay_store.dump(layout)
         if top is not None and overlay:
             cells[top] = dict(cells[top], overlay=overlay)
-        importer.write_link(cells, got["path"])
+        importer.write_link(cells, got["path"], limits.get(layout))
+
+    def file_link(self, layout, layout_path=None):
+        """What the layout's sidecar holds ({"cells", "path", "layout", "pdk"}), also when it has limits only and
+        no cell is linked to a schematic; None without a sidecar."""
+        return self._load(layout, layout_path)
+
+    def set_limits(self, layout, table, top_metal=None, forbid=(), path=None):
+        """Set the layout's layer and device limits (``core.limits``), kept in its sidecar whether or not it has a
+        schematic link."""
+        got = self._load(layout, path) or {"cells": {}, "path": sidecar.path(path) if path else None, "layout": path,
+                                           "pdk": table.name}
+        limits.set(layout, table, top_metal, forbid)
+        self.links[id(layout)] = got
+        if got["path"] and self.write_on_change:
+            self._write(layout, got)
 
     def link(self, layout, layout_path=None, cell=None):
         """The link of ``cell`` (a Cell or a name; default: the link's top): {"sidecar", "pdk", "path", "layout",
@@ -148,7 +165,16 @@ class Session:
                                             blocks=self.blocks(layout, cell, path), flatten=flatten,
                                             previous=before, placement=placement, grouped_taps=grouped_taps)
         self._store(layout, cell.name, data, path, pdk)
+        report["outside_limits"] = self._outside_limits(layout, data, pdk)
         return report
+
+    @staticmethod
+    def _outside_limits(layout, data, pdk):
+        """{device: why} of the link's devices the layout's limits do not allow."""
+        table = pdk_rules.get(pdk)
+        found = {n: limits.device_reason(layout, table, spec.get("cell") or "")
+                 for n, spec in data["instances"].items()}
+        return {n: why for n, why in found.items() if why}
 
     def check(self, layout, cell, path=None, _seen=None):
         """Opens, shorts and floating terminals of ``cell`` against its schematic (sdl.check.Result), and the
@@ -192,6 +218,7 @@ class Session:
                                     work=sidecar.work_dir(ln.get("layout") or path),
                                     blocks=self.blocks(layout, cell, path), flatten=flatten)
         self._store(layout, cell.name, data, ln.get("layout") or path, ln["pdk"])
+        report["outside_limits"] = self._outside_limits(layout, data, ln["pdk"])
         return report
 
     def circuit(self, layout, cell, path=None):
@@ -350,6 +377,9 @@ def report_text(rep):
             "%s: %s" % kv for kv in sorted(rep["arrays_broken"].items())))
     if rep.get("unmapped"):
         lines.append("not placed (no device map entry): " + ", ".join(rep["unmapped"]))
+    if rep.get("outside_limits"):
+        lines.append("outside the layout's limits (placed; Live DRC marks them): " + "; ".join(
+            "%s: %s" % kv for kv in sorted(rep["outside_limits"].items())))
     if rep.get("replaced"):
         lines.append("replaced (another cell, placed where it was): " + ", ".join(rep["replaced"]))
     if rep.get("replaced_parked"):

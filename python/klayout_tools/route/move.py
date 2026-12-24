@@ -229,6 +229,24 @@ def _check_spacing(before, after, old_box, affected, delta):
             raise NoRoute("the placement would introduce a %s spacing violation (at %s)"
                           % (layer.name, bad[0].bbox().center().to_dtype(after.ly.dbu)))
 
+    def mim(router, box):
+        """{rule and place: (rule, box)} of the wiring too close to a MIM capacitor around ``box``."""
+        near = db.Region(box)
+        shapes = {}
+        for m in router.mims:
+            for name in (m.metal, *m.cuts):
+                shapes[name] = router._region(name).interacting(near).merged()
+        return {(rule, str(b.to_itype(router.ly.dbu))): (rule, b) for rule, b in router.mim_errors(shapes, shapes)}
+
+    if after.mims and not after.no_capacitors():
+        box = affected.enlarged(*[max(m.space for m in after.mims)] * 2)
+        errors = mim(before, box)
+        known = set(errors)
+        known.update((rule, str(b.to_itype(before.ly.dbu).transformed(shift))) for rule, b in errors.values())
+        for key, (rule, b) in mim(after, box).items():
+            if key not in known:
+                raise NoRoute("the placement would bring %s (at %s)" % (rule, b.center()))
+
 
 IMPLANTS = {"sky130A": ("nsdm", "psdm"), "gf180mcuD": ("nplus", "pplus")}
 

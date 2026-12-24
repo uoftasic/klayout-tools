@@ -12,6 +12,7 @@ it describes. Status per item is in the [roadmap](../ROADMAP.md); things waiting
 | Import from xschem (`.sch`, SPICE, CDL), flight lines, ECO, rooms | yes | yes | [schematic.md](schematic.md) |
 | Route tool, Route all, Unroute, Move with routing, Drag Segment | yes | yes | [routing.md](routing.md) |
 | Live DRC (in-process width and spacing, then the PDK deck) | yes | yes | [live-drc.md](live-drc.md) |
+| Layout limits (highest metal, devices not allowed) | yes | yes | [live-drc.md](live-drc.md#layout-limits) |
 | LVS (KLayout deck from the menu; Magic and netgen from the Magic menu) | yes | yes | [lvs.md](lvs.md) |
 | Parasitic extraction (kpex) | yes | yes (kpex) | [extraction.md](extraction.md) |
 | CC_ARRAY: MOS with track routing | yes | spacing only | [centroid.md](centroid.md) |
@@ -31,7 +32,7 @@ it describes. Status per item is in the [roadmap](../ROADMAP.md); things waiting
 | After an RTL block is hardened again, its dashed pin-plan outlines can show the pins' old places | Cosmetic: the block is hardened with the pins where they were placed; only the outlines lag |
 | **Sign off** (Magic and netgen) reports an LVS mismatch on a layout with a matched array's dummy units: netgen keeps them | Use **Run LVS** (the KLayout deck), which leaves out dummies (source, gate and drain on one net); Magic DRC from Sign off still applies |
 | A gf180mcuD transistor at the minimum L (0.28 um) fails M1.2a in both DRC decks: Magic's gate pad is 0.21 um from the source and drain metal | Use L 0.35 um or more ([schematic.md](schematic.md#limits)) |
-| On sky130A, a route next to a MIM capacitor can break the capacitor's rules (capm.2b, capm.8, capm.11) or met3's wide-metal spacing (met3.3d): the router does not yet keep away from the plates | Keep other nets' met3 and via2 about 1.4 um from the capacitor's bottom plate; run **DRC visible area** after routing near a capacitor and reroute what it marks |
+| On sky130A, a route can leave a gap of 0.3 to 0.4 um in its own net's metal at wide metal, a MIM capacitor's bottom plate for example (a via pad beside the plate, or two wires next to each other there): the router fills gaps in a net's own metal only up to the normal spacing, and the decks want 0.4 um there (m3.3cd, m4.5ab; met3.3c, met3.3d, met4.5a in Magic) | Run **DRC visible area** after routing near a capacitor or a wide plate, and fill or reroute the gap it marks |
 | **Copy room** onto a room of another shape can overlap the next room or device and short nets (the status bar lists the overlap, the check marks the short) | Undo, move the rooms apart (or place them with Place again, mode park), then copy again |
 | Show in layout from xschem does nothing and xschem says KLayout is not listening | Another KLayout already holds the port: close it, or start both programs with the same `KT_LAYOUT_PORT`. `python3 -m klayout_tools doctor` says which |
 

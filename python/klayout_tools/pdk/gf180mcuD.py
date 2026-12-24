@@ -19,6 +19,7 @@ LAYERS = {
 }
 PIN = {"metal1": (34, 10), "metal2": (36, 10), "metal3": (42, 10), "metal4": (46, 10), "metal5": (81, 10)}
 LABEL = dict(PIN)
+OUTLINE = (0, 0)            # a cell's outline: PR_bndry
 
 STACK = [("metal1", "via1", "via1_enc", "via1_enc"), ("metal2", "via2", "via2_enc", "via2_enc"),
          ("metal3", "via3", "via3_enc", "via3_enc"), ("metal4", "via4", "via4_enc", "via4_enc"),
@@ -38,6 +39,11 @@ CUT_OUT = [("poly2", "res_mk"), ("via4", "fusetop")]
 # on the plate), by Magic cell: the router and the flight lines reach up to it when the link has one
 # (``schematic.check.routing_layers``). Magic's cap_mim_2p0fF is MIM option B, between metal4 and metal5.
 MIM_TOP = {"cap_mim_2p0fF": "metal5"}
+
+# What wiring keeps away from a MIM capacitor (see sky130A.py). MIMTM.1 also holds for metal4 joined to the virtual
+# bottom plate (KLayout) and is measured from all the metal4 drawn in one piece with the plate (Magic).
+MIM_KEEPOUT = {"fusetop": ("metal4", "fusetop_met4_s", {"via3": "fusetop_via3_s", "via4": "fusetop_via4_s"},
+                           "fusetop_plate_grow", "fusetop_plate_s")}
 
 RULES = {
     "comp_w": R(0.22, "DF.1a", "drm", kind="width", on="comp"),
@@ -120,6 +126,11 @@ RULES = {
     "fusetop_via3_s": R(0.66, "MIMTM.3", "mg", note="via3 in a bottom plate to the MIM cap: Magic counts only "
                         "plain metal4, not a via3 contact, as the plate's 0.6 um enclosure of FuseTop; 0.6 plus a "
                         "margin for the contact"),
+    "fusetop_plate_grow": R(1.06, "MIMTM.1", "drm", note="the virtual bottom plate: FuseTop grown by this, corners "
+                            "square"),
+    "fusetop_plate_s": R(1.2, "MIMTM.1", "drm", note="metal4 to the bottom plate, virtual or drawn"),
+    "fusetop_via4_s": R(1.06, "MIMTM.2", "drm", note="via4 on the bottom plate to the MIM cap: MIMTM.5 needs 0.4, but "
+                        "within 1.06 um of FuseTop a via4 also needs metal4 0.4 um round it, more than a wire has"),
     "fusetop_met4_s": R(2.26, "MIMTM.1", "drm", note="the bottom plate (FuseTop grown by 1.06 um) to other metal4 "
                         "1.2 um: 2.26 um from FuseTop"),
     "fusetop_bottom_s": R(1.66, "MIMTM.1", "drm", note="between two units' metal4 bottom plates: 1.2 um from the "

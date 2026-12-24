@@ -45,6 +45,7 @@ from math import ceil
 import klayout.db as db
 import numpy as np
 
+from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS as DEFAULT_LAYERS
 
 from .branches import Branch
@@ -100,6 +101,16 @@ class _Via:
 
 
 @dataclass
+class _Mim:
+    cap: str            # the capacitor layer
+    metal: str          # its bottom plate's metal
+    space: int          # that metal, on another net, to the capacitor (dbu)
+    cuts: dict          # cut layer -> distance to the capacitor (dbu)
+    grow: int           # the bottom plate the decks measure from, past the capacitor (dbu)
+    plate_space: int    # that plate to metal joined to it, and the drawn plate to other metal (dbu; 0: no rule)
+
+
+@dataclass
 class Route:
     net: str
     shapes: dict = field(default_factory=dict)       # layer name -> Region (dbu)
@@ -132,7 +143,8 @@ class Router:
         self.grid = max(int(round(table.grid / dbu)), 1)
         self.margin = int(round(margin / dbu))
         self.square_metals = set(square_metals)
-        names = layers or DEFAULT_LAYERS[table.name]
+        # the layout's highest metal (core.limits) holds for every tool that routes
+        names = limits.allowed(layout, table, layers or DEFAULT_LAYERS[table.name])
         self.layers = []
         for n in names:
             w, s = table.width_space(n)
@@ -154,6 +166,15 @@ class Router:
                                   (int(arr.wide), int(round(arr.value / dbu))) if arr else None))
         self.width = None
         self.set_width(width)
+        self.mims = [_Mim(cap, metal, int(round(table.um(rule) / dbu)),
+                          {cut: int(round(table.um(key) / dbu)) for cut, key in cuts.items()},
+                          int(round(table.um(grow) / dbu)), int(round(table.um(joined) / dbu)) if joined else 0)
+                     for cap, (metal, rule, cuts, grow, joined) in table.mim_keepout.items()]
+        # The capacitors whose bottom plate is on the net being wired: a wire in progress may pass them, as it can
+        # still join the plate. Empty for finished wiring, which has to touch the plate or keep away.
+        self.own_plates = db.Region()
+        self._net_plates = []
+        self._plates_off = True            # keep the net's wires off its own plates too (``route_to``)
         self._cut_names = {c for _, c, _ in table.connect if c in table.layers}
         self.extract()
 
@@ -190,6 +211,17 @@ class Router:
         from klayout_tools.schematic import abstract
         self.l2n, self.regions = abstract.extract(self.ly, self.top, self.T)
         self._cuts = {}
+        self._caps = {}
+
+    def _capacitors(self, mim):
+        """The MIM capacitors on layer ``mim.cap``, as a Region."""
+        if mim.cap not in self._caps:
+            li = self.ly.find_layer(*self.T.layer(mim.cap))
+            self._caps[mim.cap] = db.Region(self.top.begin_shapes_rec(li)).merged() if li is not None else db.Region()
+        return self._caps[mim.cap]
+
+    def no_capacitors(self):
+        return all(self._capacitors(mim).is_empty() for mim in self.mims)
 
     def _net(self, term):
         reg = self.regions.get(term.layer)
@@ -331,13 +363,20 @@ class Router:
         best = None
         last = None
         budget = [limit]
-        for span, k in ((focus_span, 1), (expanded_span, 3), (expanded_span, 8)):
+        spans = ((focus_span, 1), (expanded_span, 3), (expanded_span, 8))
+        # A net reaches its own MIM bottom plate by the capacitor cell's contacts, on another layer, where a landing
+        # cannot leave a jog at the plate; on the plate's own metal only when there is no such route.
+        passes = [True] if self.no_capacitors() else [True, False]
+        for plates_off, (span, k) in ((off, s) for off in passes for s in spans):
+            if best is not None and not plates_off:
+                break
+            self._plates_off = plates_off
             window = span.enlarged(self.margin * k, self.margin * k)
             _, _, nx, ny = self._grid(window)
             if nx * ny * len(self.layers) > max_cells:
                 # the smaller windows' failure says what blocks the route; the budget only when none ran
                 last = last or NoRoute("route search window too large")
-                break
+                continue
             if budget[0] <= 0:
                 last = last or NoRoute("search limit reached")
                 break
@@ -368,6 +407,8 @@ class Router:
         self.x0, self.y0, nx, ny = self._grid(window)
         nz = len(L)
         grow_max = max(max(l_.s_wide for l_ in L) + max([max(v.pad) for v in V] + [l_.w // 2 for l_ in L]), 0) + self.p
+        if not self.no_capacitors():
+            grow_max += max(mim.space for mim in self.mims)
         clip = db.Region(window.enlarged(grow_max, grow_max))
         wire = np.zeros((nz, ny, nx), bool)
         start = np.zeros((nz, ny, nx), bool)
@@ -388,11 +429,114 @@ class Router:
             self._obstacles(L[k + 1], others[k + 1], v.pad[1], via[k])
             for bx in self._boxes(self._region(v.cut) & clip):
                 self._keep_away(via[k], bx, v.half, v.space)
+        self._mim_obstacles(window, own, wire, via)
         return wire, via, start, goal, own, others
+
+    def _mim_obstacles(self, window, own, wire, via):
+        """Keep the bottom-plate metal away from the capacitors of other nets, and cuts away from every capacitor."""
+        L, V = self.layers, self.vias
+        index = {layer.name: z for z, layer in enumerate(L)}
+        self.own_plates = db.Region()
+        self._net_plates = []          # (layer index, _Mim, capacitors) of the net's own, for ``_route``
+        for mim in self.mims:
+            reach = max([mim.space, *mim.cuts.values()]) + max([max(v.pad) for v in V] + [l_.w for l_ in L])
+            caps = self._capacitors(mim).interacting(db.Region(window.enlarged(reach, reach)))
+            if caps.is_empty():
+                continue
+            z = index.get(mim.metal)
+            if z is not None:
+                mine = caps.interacting(own[z])
+                self.own_plates += mine
+                if not mine.is_empty():
+                    self._net_plates.append((z, mim, mine))
+                self._off_plate(z, mim, caps.not_interacting(mine), wire, via)
+            for k, v in enumerate(V):
+                if v.cut in mim.cuts:
+                    for bx in self._boxes(caps):
+                        self._mark(via[k], bx, v.half + mim.cuts[v.cut])
+
+    def _off_plate(self, z, mim, caps, wire, via):
+        """Keep the wires and via pads of layer ``z`` away from the capacitors ``caps`` (Region)."""
+        L, V = self.layers, self.vias
+        for bx in self._boxes(caps):
+            bx, space = bx.enlarged(mim.grow, mim.grow), mim.space - mim.grow
+            self._keep_away(wire[z], bx, L[z].w // 2, space)
+            if z < len(V):
+                self._keep_away(via[z], bx, V[z].pad[0], space)
+            if z > 0:
+                self._keep_away(via[z - 1], bx, V[z - 1].pad[1], space)
+        if mim.plate_space and not caps.is_empty():
+            # Magic grows the drawn plate square
+            for bx in self._boxes(self._region(mim.metal).interacting(caps)):
+                self._mark(wire[z], bx, L[z].w // 2 + mim.plate_space)
+                if z < len(V):
+                    self._mark(via[z], bx, V[z].pad[0] + mim.plate_space)
+                if z > 0:
+                    self._mark(via[z - 1], bx, V[z - 1].pad[1] + mim.plate_space)
+
+    def mim_errors(self, shapes, metal=None):
+        """[(rule text, DBox)]: pieces of ``shapes`` ({layer name: Region}) too close to a MIM capacitor: metal of its
+        bottom plate's layer that is not joined to the plate (``metal``: that layer with the shapes in it, by layer
+        name; default the layout's and the shapes), and cuts on or next to it."""
+        dbu = self.ly.dbu
+        out = []
+
+        def close(pieces, caps, space, metric=db.Metrics.Euclidian):
+            zone = pieces.bbox().enlarged(space, space)
+            near = caps.interacting(db.Region(zone))
+            hit = db.Region([(ep.first.bbox() + ep.second.bbox()).enlarged(1, 1) for ep in
+                             pieces.separation_check(near, space, False, metric).each()])
+            return hit + (pieces & near)
+
+        for mim in self.mims:
+            caps = self._capacitors(mim)
+            if caps.is_empty():
+                continue
+            r = shapes.get(mim.metal)
+            if r is not None and not r.is_empty():
+                other = caps if metal is not None else caps.not_interacting(self.own_plates)
+                if metal is not None:
+                    whole = metal[mim.metal].dup()     # a Region interacting with itself comes out empty
+                else:
+                    near = db.Region(r.bbox().enlarged(mim.space, mim.space))
+                    whole = (self._region(mim.metal).interacting(near) + r).merged()
+                for piece in whole.interacting(r).each():
+                    joined = db.Region(piece)
+                    rest = other.not_interacting(joined)
+                    for poly in close((r & joined).merged(), rest.sized(mim.grow),
+                                      mim.space - mim.grow).merged().each():
+                        out.append(("%s to a MIM capacitor < %g" % (mim.metal, mim.space * dbu),
+                                    poly.bbox().to_dtype(dbu)))
+                    if mim.plate_space:
+                        # the drawn plate, new or old, to the metal beside it (Magic)
+                        beside = whole.interacting(other) if joined.interacting(caps).is_empty() \
+                            else whole.not_interacting(joined)
+                        for poly in close((r & joined).merged(), beside, mim.plate_space,
+                                          db.Metrics.Square).merged().each():
+                            out.append(("%s to a MIM bottom plate < %g" % (mim.metal, mim.plate_space * dbu),
+                                        poly.bbox().to_dtype(dbu)))
+                        # KLayout's deck: the metal, joined or not, to the part of it within the virtual plate
+                        plate = caps.interacting(joined).sized(mim.grow) & joined
+                        new = r.sized(1)
+                        for ep in joined.separation_check(plate, mim.plate_space, False, db.Metrics.Euclidian,
+                                                          None, None, None, False).each():
+                            if not (new & db.Region(ep.first.bbox().enlarged(1, 1))).is_empty():
+                                out.append(("%s to its MIM bottom plate < %g" % (mim.metal, mim.plate_space * dbu),
+                                            ep.bbox().to_dtype(dbu)))
+            for cut, space in mim.cuts.items():
+                r = shapes.get(cut)
+                if r is not None and not r.is_empty():
+                    for poly in close(r.merged(), caps, space, db.Metrics.Square).merged().each():
+                        out.append(("%s to a MIM capacitor < %g" % (cut, space * dbu), poly.bbox().to_dtype(dbu)))
+        return out
 
     def _route(self, na, nbs, window, net_name, budget=None):
         L, V = self.layers, self.vias
         wire, via, start, goal, own, others = self._prepare([na], nbs, window)
+        self.own_plates = db.Region()
+        if self._plates_off:
+            for z, mim, caps in self._net_plates:
+                self._off_plate(z, mim, caps, wire, via)
         best = None
         index = {l_.name: z for z, l_ in enumerate(L)}
         for _ in range(RETRIES + 1):
@@ -735,7 +879,7 @@ class Router:
             for ep in (before + r).space_check(v.space).each():
                 if str(ep) not in old:
                     out.append(("%s space < %g" % (v.cut, v.space * dbu), ep.to_dtype(dbu)))
-        return out
+        return out + self.mim_errors(shapes)
 
 
 def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, limit=MAX_EXPAND, priority=None, **kw):
@@ -771,17 +915,37 @@ def net_terminals(layout, top, sidecar, table):
     return terminals.by_net(layout, top, sidecar, table)
 
 
+def _net_or_none(router, terminal):
+    """The extracted net under ``terminal`` (a label), None beside any metal."""
+    try:
+        return router._net(terminal)
+    except NoRoute:
+        return None
+
+
 def label_ports(router, terms, ports, layers=None):
     """A label (and pin) for each port net on its metal, so LVS sees the ports: on the highest of ``layers``
     (the router's metals) where the net has metal, at a point inside it. ``terms``: ``net_terminals``.
-    Returns {net: layer name}."""
+    A net that already has its label on metal at the top (a cell template's pin, an earlier run) keeps it and gets no
+    second one: LVS joins pieces labelled alike, so a second label would hide that the net is open.
+    Returns {net: layer name}, without the nets whose label is on metal the devices are not connected to."""
+    from klayout_tools.schematic import check
     ly, top, T = router.ly, router.top, router.T
+    have = {}
+    for t in check.port_terminals(ly, top, ports, T):
+        have.setdefault(t.name, []).append(t)
     names = [n for n in (layers or [l_.name for l_ in router.layers]) if n in T.label][::-1]
     out = {}
     for net in ports:
         if net not in terms:
             continue
         n = router._net(terms[net][0])
+        labelled = [(t.layer, at) for t in have.get(net, ()) for at in [_net_or_none(router, t)] if at is not None]
+        if labelled:
+            joined = [layer for layer, at in labelled if at.cluster_id == n.cluster_id]
+            if joined:
+                out[net] = joined[0]
+            continue
         for name in names:
             metal = router._own([n], name)
             if metal.is_empty():
@@ -865,8 +1029,14 @@ def fix_min_area(router, insert=True, near=None):
                 found = {str(e) for e in rest.separation_check(shape, layer.s, False, db.Metrics.Euclidian).each()}
                 found |= {str(e) for e in shape.width_check(layer.w_min, False, db.Metrics.Euclidian).each()}
                 found |= {str(e) for e in shape.space_check(layer.s, False, db.Metrics.Euclidian).each()}
+                if not router.no_capacitors():
+                    found |= {str(e) for e in router.mim_errors({layer.name: shape},
+                                                                {layer.name: (beside + shape).merged()})}
                 return found
 
+            if not router.no_capacitors():
+                reach = max(m.space for m in router.mims) + ceil(need_area / layer.w_min)
+                beside = rest.interacting(db.Region(b.enlarged(reach, reach)))
             before = errors(pad)
             done = None
             fits_wire = poly.is_box() and min(b.width(), b.height()) >= layer.w_min

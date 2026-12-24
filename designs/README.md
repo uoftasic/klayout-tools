@@ -446,8 +446,9 @@ Monte Carlo parameters run 20 iterations on the schematic and 5 on the layout; t
 
 What does not run on the layout:
 
-- `bandgap --source rcx`: Magic segfaults in `extract do resistance` on the bandgap (upstream finding 38). The layout
-  column is `--source pex`, Magic's extraction with capacitance only.
+- `bandgap --source rcx`: Magic segfaults in `extract do resistance` on the bandgap (upstream finding 38; fixed in
+  Magic 8.3.719, which the pinned image does not have yet). The layout column is `--source pex`, Magic's extraction
+  with capacitance only.
 - The Magic-extracted `mixed_top` lists its ports with `AIN` last where the schematic has it first, and CACE's
   testbench connects them by position, so it ran with the clock and the input swapped (15 errors). After CACE's first
   extraction, `tools/sim/subckt_order.py designs/rtl_box/sky130A/cace_netlist/rcx/mixed_top.spice

@@ -488,9 +488,10 @@ def _sidecar_for_disk(data, folder):
     return data
 
 
-def write_sidecar(data, path):
+def write_sidecar(data, path, limits=None):
     """Write the sidecar with schematic and Verilog paths relative to its folder."""
-    sidecar_file.write(path, _sidecar_for_disk(data, os.path.dirname(os.path.abspath(path))))
+    out = _sidecar_for_disk(data, os.path.dirname(os.path.abspath(path)))
+    sidecar_file.write(path, dict(out, limits=limits) if limits else out)
 
 
 FORMAT2 = "sdl2"
@@ -501,6 +502,7 @@ def read_link(path):
     a top and the block cells it uses, each imported from its own schematic). Schematic and Verilog paths come
     back absolute (they are stored relative to the link file's folder)."""
     data = sidecar_file.read(path)
+    data.pop("limits", None)              # the layout's, not a cell's: ``read_limits``
     if data.get("format") == FORMAT:
         cells = {data["top"]: data}
     elif data.get("format") == FORMAT2:
@@ -516,6 +518,11 @@ def read_link(path):
             if spec.get("rtl"):
                 spec["rtl"]["source"] = os.path.abspath(os.path.join(folder, spec["rtl"]["source"]))
     return cells
+
+
+def read_limits(path):
+    """The layout's layer and device limits in a link file (``core.limits``), {} without any."""
+    return sidecar_file.read(path).get("limits") or {}
 
 
 def default_cell(cells):
@@ -534,16 +541,18 @@ def read_sidecar(path, cell=None):
     return cells[name]
 
 
-def write_link(cells, path):
-    """Write {cell name: sidecar}, using sdl1 when its top name is sufficient."""
+def write_link(cells, path, limits=None):
+    """Write {cell name: sidecar}, using sdl1 when its top name is sufficient, and the layout's ``limits``
+    (``core.limits``). A layout with limits and no schematic has a file without cells."""
     if len(cells) == 1:
         name, data = next(iter(cells.items()))
         if name == data.get("top"):
-            write_sidecar(data, path)
+            write_sidecar(data, path, limits)
             return
     folder = os.path.dirname(os.path.abspath(path))
     out = {name: _sidecar_for_disk(data, folder) for name, data in cells.items()}
-    sidecar_file.write(path, {"format": FORMAT2, "cells": out})
+    whole = {"format": FORMAT2, "cells": out}
+    sidecar_file.write(path, dict(whole, limits=limits) if limits else whole)
 
 
 def _read(path, pdk, subckt, work, keep=None, *, symbol_positions=None):

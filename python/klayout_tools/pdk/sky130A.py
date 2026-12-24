@@ -28,6 +28,7 @@ LAYERS = {
     "met4_res": (71, 13), "met5_res": (72, 13),
 }
 PIN = {"li": (67, 16), "met1": (68, 16), "met2": (69, 16), "met3": (70, 16), "met4": (71, 16), "met5": (72, 16)}
+OUTLINE = (235, 4)          # a cell's outline: prBoundary.boundary
 LABEL = {"li": (67, 5), "met1": (68, 5), "met2": (69, 5), "met3": (70, 5), "met4": (71, 5), "met5": (72, 5)}
 
 # Metal stack bottom to top: (metal, cut to the next metal or None, rule key of
@@ -57,6 +58,15 @@ CUT_OUT = [("poly", "poly_res"), ("diff", "diff_res"), ("li", "li_res"), ("met1"
 # on the plate), by Magic cell: the router and the flight lines reach up to it when the link has one
 # (``schematic.check.routing_layers``).
 MIM_TOP = {"sky130_fd_pr__cap_mim_m3_1": "met4", "sky130_fd_pr__cap_mim_m3_2": "met5"}
+
+# What wiring keeps away from a MIM capacitor (``route.maze``), by capacitor layer: (bottom-plate metal, rule of that
+# metal on another net, {cut: rule}, growth, joined). The cuts keep away on every net: they would land on the capacitor.
+# growth: the bottom plate the decks measure from, past the capacitor with square corners; the rest of the metal's rule
+# is counted from there. joined: the rule for metal in one piece with the plate, or None.
+MIM_KEEPOUT = {"capm": ("met3", "capm_met3_s", {"via2": "capm_via2_s", "via3": "capm_via3_s"},
+                        "capm_plate_grow", None),
+               "cap2m": ("met4", "cap2m_met4_s", {"via3": "cap2m_via3_s", "via4": "cap2m_via4_s"},
+                         "cap2m_plate_grow", None)}
 
 RULES = {
     # ---- diffusion and tap
@@ -181,10 +191,14 @@ RULES = {
     "capm_bottom_s": R(1.2, "capm.2b", note="met3 bottom plates of MIM caps"),
     "capm_via2_s": R(0.14, "capm.8", "mg", note="via2 cut to capm, and no via2 under it: Magic checks 0.1 from its "
                      "via2 contact, the 0.2 cut grown by 0.04 (sky130A.tech m3cbase)"),
+    "capm_plate_grow": R(0.14, "capm.3", note="the bottom plate past capm, as capm.2b takes it"),
+    "capm_via3_s": R(0.14, "capm.5", note="a via3 on the bottom plate to capm"),
     "capm_met3_s": R(1.34, "capm.11", "mg", note="capm to unrelated met3"),
     "cap2m_bottom_s": R(1.2, "cap2m.2b", note="met4 bottom plates"),
     "cap2m_via3_s": R(0.14, "cap2m.8", "mg", note="via3 cut to cap2m, and no via3 under it: Magic checks 0.08 from "
                       "its via3 contact; taken as for via2 (capm.8), the cut grown by 0.06 at most"),
+    "cap2m_plate_grow": R(0.14, "cap2m.3", note="the bottom plate past cap2m"),
+    "cap2m_via4_s": R(0.20, "cap2m.5", note="a via4 on the bottom plate to cap2m"),
     "cap2m_met4_s": R(1.34, "cap2m.11", "mg", note="cap2m to unrelated met4"),
     "lu_max": R(15.0, "LU.2", "mg", note="diffusion within 15 um of a tap (LU.2/LU.3)"),
     # ---- extended-drain (LDMOS) devices, as Magic draws (sky130A.tcl draw_ldnmos_drain /
