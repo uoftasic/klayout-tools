@@ -28,6 +28,7 @@ LAYERS = {
     "met4_res": (71, 13), "met5_res": (72, 13),
 }
 PIN = {"li": (67, 16), "met1": (68, 16), "met2": (69, 16), "met3": (70, 16), "met4": (71, 16), "met5": (72, 16)}
+OUTLINE = (235, 4)          # a cell's outline: prBoundary.boundary
 LABEL = {"li": (67, 5), "met1": (68, 5), "met2": (69, 5), "met3": (70, 5), "met4": (71, 5), "met5": (72, 5)}
 
 # Metal stack bottom to top: (metal, cut to the next metal or None, rule key of

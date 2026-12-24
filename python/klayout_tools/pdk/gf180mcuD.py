@@ -19,6 +19,7 @@ LAYERS = {
 }
 PIN = {"metal1": (34, 10), "metal2": (36, 10), "metal3": (42, 10), "metal4": (46, 10), "metal5": (81, 10)}
 LABEL = dict(PIN)
+OUTLINE = (0, 0)            # a cell's outline: PR_bndry
 
 STACK = [("metal1", "via1", "via1_enc", "via1_enc"), ("metal2", "via2", "via2_enc", "via2_enc"),
          ("metal3", "via3", "via3_enc", "via3_enc"), ("metal4", "via4", "via4_enc", "via4_enc"),

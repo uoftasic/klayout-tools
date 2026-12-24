@@ -43,7 +43,7 @@ MANUAL_CONFIG = "klayout-tools-manual-mode"
 
 # (folder name, title, [action IDs]): the "More tools" submenus and the sidebar's tree
 FOLDERS = [
-    ("schematic", "Schematic", ["schematic.import", "schematic.eco", "schematic.check", "schematic.live",
+    ("schematic", "Schematic", ["schematic.template", "schematic.import", "schematic.eco", "schematic.check", "schematic.live",
                                 "schematic.show", "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup",
                                 "schematic.names"]),
     ("matching", "Matched arrays", ["matching.make_array", "matching.from_constraints", "matching.split_array"]),
@@ -196,7 +196,7 @@ def install():
         from klayout_tools.schematic import ui as schematic_ui
         from klayout_tools.verify import engine as verify_engine
         from klayout_tools.verify import ui as verify_ui
-        from klayout_tools.workbench import doctor, erc, generators, layer_panel, limits, lvs, overlay_view, pex, sidebar, signoff, tapeout_checks
+        from klayout_tools.workbench import doctor, erc, generators, layer_panel, limits, lvs, overlay_view, pex, sidebar, signoff, tapeout_checks, template
         from klayout_tools.workbench import rust_verify
         sdl = schematic_ui.install()
         if sdl.rtl is None:
@@ -215,6 +215,7 @@ def install():
         erc.install()
         tapeout_checks.install()
         limits.install(sdl)
+        template.install(sdl)
         generators.install()
         doctor.install()
         _install_manual_actions(mw)

@@ -42,6 +42,7 @@ class Table:
         self.layers = dict(mod.LAYERS)
         self.pin = dict(mod.PIN)
         self.label = dict(mod.LABEL)
+        self.outline = tuple(mod.OUTLINE)                      # (layer, datatype) of a cell's outline
         self.stack = list(mod.STACK)
         self.rules = dict(mod.RULES)
         self.devices = dict(mod.DEVICES)

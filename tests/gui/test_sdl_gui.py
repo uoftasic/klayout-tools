@@ -62,7 +62,8 @@ class TestSdlGui(unittest.TestCase):
                      "Move with routing", "Drag route segment", "Label ports",
                      "Grow small metal to minimum area"]
             folders = [
-                ["Schematic", ["Import schematic...", "Update from schematic (ECO)...", "Check connectivity",
+                ["Schematic", ["New layout from template...", "Import schematic...",
+                               "Update from schematic (ECO)...", "Check connectivity",
                                "Live connectivity", "Show connectivity", "Clear flight lines", "Show selection in xschem", "Follow xschem selection",
                                "Device setup…", "Show device names"]],
                 ["Matched arrays", ["Make matched array from selection", "Make matched arrays from constraints",
@@ -99,7 +100,7 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(notes["old_menus"], [])
             # every menu action is registered by ID (core.actions); the sidebar and this test use the IDs
             self.assertEqual(notes["actions"], sorted([
-                "schematic.import", "schematic.check", "schematic.locate_short", "schematic.locate_open", "schematic.live", "schematic.eco",
+                "schematic.template", "schematic.import", "schematic.check", "schematic.locate_short", "schematic.locate_open", "schematic.live", "schematic.eco",
                 "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup", "schematic.names", "schematic.show", "rooms.outlines", "rooms.select", "rooms.reconnect", "rooms.copy", "rooms.make_block",
                 "rooms.well_group", "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.place_in_row",
                 "matching.make_array", "matching.from_constraints", "matching.split_array",

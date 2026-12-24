@@ -26,7 +26,60 @@ check.to_rdb(res, "ota5t")    # open/short/floating categories with flight-line 
 | `devmap.py` + `maps/<pdk>.json` | Netlist model → library and PCell, with **expressions** (`"w": "W / nf"`) and **units**: lengths are turned into um first (`W=4u`, or a bare `W=4` in the PDK's netlist scale, 1e-6 on sky130A). Maps are generated from klayout-magic-pcells' manifests by `tools/schematic/build_maps.py` |
 | `importer.py` | Places new devices below existing geometry, in rows (p, n, other) or by xschem symbol position. Tags each instance with **user property 1 = `sdl:<name>`**, writes the sidecar `<layout>.kt.json` (schematic path and SHA-256, ports, per instance: model, PCell, parameters, net per terminal). On update: changed parameters are applied in place, new devices parked, removed ones reported and kept |
 | `terminals.py` | MOS terminals from geometry: S/D strips = diffusion − poly touching a gate, numbered from the left/bottom, D on even strips (Magic's convention, checked against the sky130A labels); G = each poly shape over diffusion, probed on the channel; B = the cell's tap when it has one |
+| `template.py` | Reads and checks a cell template, draws its outline, pins and pads, and writes the matching xschem symbol ([Cell templates](#cell-templates)) |
 | `check.py` | `LayoutToNetlist` over the conductors and cuts in `klayout_tools.pdk` (`CONDUCTORS`, `CONNECT`, `TOUCH`; diffusion cut by poly), each terminal probed; open = a net in several clusters (MST flight lines), short = a cluster holding several nets, floating = on no conductor. Top-level texts naming a port, on a metal's label layer, are terminals too |
+
+## Cell templates
+
+A shared chip gives every cell the same outline, pins, power pads and limits. A template puts them in one YAML file, and
+**klayout-tools > More tools > Schematic > New layout from template...** opens a new layout with them drawn. Mistakes
+in the file (a pin outside the outline, metal under its minimum width or closer than its spacing) are listed together
+before anything is opened.
+
+```yaml
+format: 1
+name: example_analog_cell
+pdk: sky130A
+size: [80, 50]                 # um; the outline's lower left corner is (0, 0)
+
+limits:                        # as Verify > Layout limits
+  top_metal: met3              # met4 and met5 belong to the chip
+  forbid: ["*cap_mim*"]
+
+# at: the pin's centre along its edge, from the lower left corner; size: [along the edge, into the cell] (um)
+pins:
+  - {name: VINP,  edge: left,   at: 35, layer: met2, size: [1, 2], role: input}
+  - {name: VINN,  edge: left,   at: 25, layer: met2, size: [1, 2], role: input}
+  - {name: EN,    edge: left,   at: 10, layer: met2, size: [1, 2], role: enable}
+  - {name: IBIAS, edge: bottom, at: 40, layer: met2, size: [1, 2], role: bias}
+  - {name: VOUT,  edge: right,  at: 30, layer: met2, size: [1, 2], role: output}
+
+# box: [left, bottom, right, top] (um)
+power:
+  - {name: VDD, layer: met3, box: [5, 45, 75, 48], role: supply}
+  - {name: VSS, layer: met3, box: [5, 2, 75, 5],   role: ground}
+```
+
+| Key | Meaning |
+|---|---|
+| `format` | The version of this format, 1 |
+| `name`, `pdk`, `size` | The cell's name, `sky130A` or `gf180mcuD`, and [width, height] in um from (0, 0) |
+| `limits` | Optional: `top_metal` and `forbid`, set as the layout's [limits](live-drc.md#layout-limits). Pins and pads have to be within them |
+| `pins` | On an `edge` (`left`, `right`, `bottom`, `top`); `role` is `input`, `enable`, `bias`, `output`, `inout` (the default) or `unused` |
+| `power` | Pads anywhere inside the outline, for the chip's straps to land on; `role` is `supply` or `ground`. A net may have several |
+
+The outline is drawn on the PDK's boundary layer (`prBoundary` on sky130A, `PR_bndry` on gf180mcuD). Every pin and pad
+has its metal, pin shape and label, so once a schematic whose ports have the same names is imported into the cell,
+flight lines run to them. **Import schematic...** places the devices below the outline; move them inside.
+
+The xschem symbol `<name>.sym` is written next to the template with the same pins in the same order; an existing symbol
+that differs is replaced only after asking. xschem's **Symbol > Make schematic from symbol** starts a schematic with
+those ports. The limits are saved in the layout's sidecar with its first save. Without KLayout's window:
+
+```sh
+python3 -m klayout_tools.schematic.template cell.yaml                                   # check the file
+python3 -m klayout_tools.schematic.template cell.yaml --gds cell.gds --sym cell.sym     # and write both
+```
 
 ## The routed 5T OTA
 
