@@ -140,11 +140,22 @@ class Wiring:
         self.window = window if window is not None else db.Box(centre, centre).enlarged(half, half)
         self.wire, self.via, _, _, self.own, self.others = r._prepare([na], nbs, self.window)
         self.x0, self.y0 = r.x0, r.y0
+        self.own_plates = r.own_plates
         self.wire_free = ~self.wire
 
     def _use(self):
         """The router's grid origin set to this wire's (another route may have moved it)."""
         self.r.x0, self.r.y0 = self.x0, self.y0
+        self.r.own_plates = self.own_plates
+
+    def _violations(self, shapes, finish):
+        """The router's findings for a leg; a finishing one has to join the net's own MIM plate or keep away."""
+        r = self.r
+        kept, r.own_plates = r.own_plates, db.Region() if finish else self.own_plates
+        try:
+            return r._new_violations(shapes)
+        finally:
+            r.own_plates = kept
 
     def _index(self, p):
         """(y, x) of the node nearest a DPoint or Point."""
@@ -481,7 +492,7 @@ class Wiring:
         combined = dict(prefix or {})
         for name, region in shapes.items():
             combined[name] = combined[name] + region if name in combined else region
-        violations = r._new_violations(combined)
+        violations = self._violations(combined, finish)
         if violations:
             raise NoRoute(violations[0][0])
         leg.shapes = shapes
@@ -655,7 +666,7 @@ class Wiring:
         if not shapes:
             shapes, _ = r._draw(leg.path)
             r._clean(shapes, self.own, self.others)
-        self.violations = r._new_violations(shapes)
+        self.violations = self._violations(shapes, leg.finish)
         if self.branch is None:
             self.branch = Branch(r.ly, r.top, r.T)
         handles = self.branch.insert(shapes, r.width, r.centreline(leg.path))

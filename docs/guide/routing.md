@@ -151,6 +151,14 @@ two pieces is where the route may start and end, and every other shape on a rout
   enclosure on all sides) to keep spacing on both layers, and its cut the cut spacing. Two free neighbours are
   joined safely: the pitch is smaller than every grown obstacle, and the wire's squares overlap from node to
   node.
+* **MIM capacitors.** Near a MIM capacitor the metal of its bottom plate and the cuts have larger spacings than
+  elsewhere (`MIM_KEEPOUT` in the rule table: capm.2b, capm.5, capm.8 and capm.11 and the same for cap2m on sky130A,
+  MIMTM.1 to MIMTM.3 and MIMTM.5 on gf180mcuD). Another net's wire on that metal passes 1.34 um from the capacitor on
+  sky130A and 2.26 um on gf180mcuD, and no cut lands on or beside a capacitor. The capacitor's own net is routed to
+  the contact strip on the metal above the plate, and lands on the plate's own metal only when there is no other way.
+  By hand, a wire of that net may pass close to its plate on the way; the leg that finishes the wire has to join the
+  plate or keep away, and the Route tool names the rule otherwise. Leave the plate straight, not along its edge. Grow
+  small metal, Drag Segment and Move Routed check the same distances.
 * **Search.** A* from the start piece to the goal piece. Cost per um: 1 in a layer's preferred direction (met2
   vertical, met3 horizontal), 3 across it, 1.5 on met1 either way; 1 per via.
 * **Landing.** A route starts and ends where its wire fits inside the metal it lands on, so the two meet without
