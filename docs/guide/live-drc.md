@@ -31,6 +31,38 @@ contain the selected violation, the sidebar keeps it selected without changing t
 
 ![live DRC catching a 0.08 um met1 gap](../img/live_drc.png)
 
+## Layout limits
+
+A shared tapeout often keeps the top metals for itself or rules out some devices. **klayout-tools > More tools >
+Verify > Layout limits...** sets both for the open layout: the highest metal it may use, and cell names that are not
+allowed (separated by commas, `*` and `?` as wildcards, any case: `*cap_mim*, HW_FET`). A MIM capacitor whose top plate
+is contacted above the highest metal is outside the limits too: with met3 as the highest metal, sky130A's
+`cap_mim_m3_1`, which needs met4.
+
+| Tool | With limits set |
+|---|---|
+| Route tool, Route all, Move with routing and the other routing tools | Stop at the highest metal |
+| Flight lines | End on metals up to the highest one; a terminal only above it is listed as having no routing access |
+| VIA_STACK, VIA_WALL | The form shows the error icon on a top metal above the limit. The cell is still drawn |
+| Via wall around selection, Metal mesh | The wall goes up to the highest metal or its usual top, whichever is lower; a mesh layer above the limit is refused |
+| Place cell | Leaves out generator cells that are not allowed |
+| Import, Update from schematic | Place a device that is not allowed, and list it in the report |
+| Live DRC, DRC visible area | Mark shapes above the highest metal, the cuts leading to them, and devices that are not allowed (`T0 limits: ...`) |
+
+The limits are one undo step and are saved with the layout, under `limits` in its sidecar (`<layout>.kt.json`), which is
+also written for a layout without a schematic. RTL hardening does not read them: the straps of a hardened block above
+the highest metal are marked like any other shape. From Python:
+
+```python
+from klayout_tools import pdk
+from klayout_tools.schematic.session import Session
+from klayout_tools.verify import limits
+
+table = pdk.get("sky130A")
+Session().set_limits(layout, table, "met3", ["*cap_mim*"], path="top.gds")     # writes top.gds.kt.json
+limits.check(layout, cell, table)                                              # [(rule, shape)], the whole cell
+```
+
 ## How a check works
 
 1. **Clip.** `clip.py` flattens the area plus the halo into a temporary

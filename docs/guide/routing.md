@@ -141,7 +141,7 @@ two pieces is where the route may start and end, and every other shape on a rout
   capacitor adds the metals up to its top-plate terminal (met4 for sky130A's `cap_mim_m3_1`, met5 for
   `cap_mim_m3_2`, metal4 and metal5 for gf180mcuD's `cap_mim_2p0fF`; the rule table's `MIM_TOP`), and a link with an
   RTL block the next metal up for its supply pins. Check connectivity, the Route tool and Route all use the same
-  metals.
+  metals, up to the layout's highest one when it has [limits](live-drc.md#layout-limits).
 * **Legal nodes.** A wire is a square of its layer's minimum width moved from node to node. A node is free when it
   is outside every obstacle grown by half the wire and then by the spacing (the wide-metal spacing next to shapes
   wider than the rule's threshold) with round corners: the distance is Euclidean, as the decks measure it, so a

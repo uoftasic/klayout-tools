@@ -116,8 +116,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
   widths per route, RTE-11, which its power nets need, are built). RTL on
   gf180mcuD (RTL-9).
 - **Layer options:** sky130A's (PDK-3) before gf180mcuD's metal stacks (PDK-4).
-- **Shared tapeout programs (TPO):** TPO-1, TPO-7 and TPO-8 first (small, and enough for a new user to start
-  safely), then TPO-2 and TPO-3 with ASIC Zoo's cell template as their first real template, TPO-4, then TPO-5
+- **Shared tapeout programs (TPO):** TPO-7 and TPO-8 first (small; TPO-1 is done), then TPO-2 and TPO-3 with ASIC Zoo's cell template as their first real template, TPO-4, then TPO-5
   and TPO-6.
 - **Later:** everything else, in the cut order below.
 
@@ -302,8 +301,8 @@ program would use it, it is here.
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| TPO-1 | Layer and device limits: a per-layout setting in the sidecar, the highest metal and any forbidden devices (sky130 MIM puts its top plate on met4); the Route tool, the router, VIA_STACK and the device list obey it, live DRC flags any shape outside it | Planned | Should | 0.25 | — | — |
-| TPO-2 | Cell templates: a YAML format for a cell's outline, pins (name, edge, layer, size), power pads and limits (TPO-1); New layout from template draws the outline, pins and pads, and the same file writes a matching xschem symbol so the schematic import links to the pins. The pads take the strap-to-pad stacks of VIA_STACK and RTL-6 | Planned | Should | 0.5–1 | TPO-1 | — |
+| TPO-1 | Layer and device limits: a per-layout setting in the sidecar, the highest metal and any forbidden devices (sky130 MIM puts its top plate on met4); the routing tools stop at that metal, the generators' forms, Place cell and the import report follow it, live DRC marks any shape or device outside it | Done | Should | — | — | [live-drc.md](guide/live-drc.md#layout-limits) |
+| TPO-2 | Cell templates: a YAML format for a cell's outline, pins (name, edge, layer, size), power pads and limits (TPO-1); New layout from template draws the outline, pins and pads, and the same file writes a matching xschem symbol so the schematic import links to the pins. The pads take the strap-to-pad stacks of VIA_STACK and RTL-6 | Planned | Should | 0.5–1 | — | — |
 | TPO-3 | Check against a template: under Verify, everything inside the outline, only allowed layers and devices, each pin present by name on its edge, power pads clear and connected, optionally each matched pair a CC_ARRAY; results in the marker browser and the signoff receipt (VER-8) | Planned | Should | 0.25 | TPO-2 | — |
 | TPO-4 | Tiny Tapeout analog export: any tile size, a pin map file (template pin to ua / ui_in / uo_out), unused outputs tied low, met4 power stripes onto the template's pads; writes `gds/<top>.gds`, `lef/<top>.lef` (Magic `lef write -pinonly`), `src/project.v` as a black box and the `info.yaml` fields | Planned | Should | 0.5–1 | TPO-2 | — |
 | TPO-5 | Testbenches from a template's ports: pins carry a role (supply, ground, bias current, enable, input, output, unused); a CACE file with the stimulus for each, schematic and kpex views, the corners (SIM-7), Monte Carlo, and supply-current checks whose limits the template sets | Planned | Should | 1.5–2 | TPO-2, SIM-2 | — |
@@ -390,9 +389,9 @@ Summed from the item rows above (backlog and investigations not included):
 | PDK | 6.5–9.5 | — |
 | PLT | 1 | — |
 | REF | 3.75 | REF-1 |
-| TPO | 3.6–5.1 | — |
+| TPO | 3.35–4.85 | — |
 | DOC | 2 | — |
-| **Total** | **about 65.85–80.85** | **1.25–1.75** |
+| **Total** | **about 65.6–80.6** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the Layout XL gaps, the new generators and the TPO workstream). Besides the coding, the pace is set by

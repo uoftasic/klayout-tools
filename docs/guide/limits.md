@@ -12,6 +12,7 @@ it describes. Status per item is in the [roadmap](../ROADMAP.md); things waiting
 | Import from xschem (`.sch`, SPICE, CDL), flight lines, ECO, rooms | yes | yes | [schematic.md](schematic.md) |
 | Route tool, Route all, Unroute, Move with routing, Drag Segment | yes | yes | [routing.md](routing.md) |
 | Live DRC (in-process width and spacing, then the PDK deck) | yes | yes | [live-drc.md](live-drc.md) |
+| Layout limits (highest metal, devices not allowed) | yes | yes | [live-drc.md](live-drc.md#layout-limits) |
 | LVS (KLayout deck from the menu; Magic and netgen from the Magic menu) | yes | yes | [lvs.md](lvs.md) |
 | Parasitic extraction (kpex) | yes | yes (kpex) | [extraction.md](extraction.md) |
 | CC_ARRAY: MOS with track routing | yes | spacing only | [centroid.md](centroid.md) |

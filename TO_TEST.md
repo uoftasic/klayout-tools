@@ -100,8 +100,11 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   `rtl/blocks.py` `accept_run` (instance origin vs room origin), `core/overlay_store.py` `sync_instances`.
 - [ ] **Compare library fit** on a gf180mcuD layout (RTL-9): one row per installed library.
 
-## Tapeout (PLT-6)
+## Tapeout (PLT-6, TPO-1)
 
+- [ ] **Verify > Layout limits...** (TPO-1): on a sky130A layout set met3 and `*cap_mim*`. The Route tool refuses key `4`,
+  Live DRC marks a met4 box drawn by hand, and the `Q` form of a VIA_STACK shows the error icon for a top metal of met4.
+  Undo takes the limits back; saving and opening the layout again keeps them.
 - [ ] **Fill on a chip-sized layout:**
   `python3 -m klayout_tools.verify.fill chip.gds --fill chip_fill.gds --merge chip_filled.gds` and the same with `--pdk gf180mcuD`; open the merged GDS and look at the fill.
   From Python, a 1000 × 900 µm chip of 48 bucks filled in 305 s within every density limit.

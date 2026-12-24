@@ -45,6 +45,7 @@ from math import ceil
 import klayout.db as db
 import numpy as np
 
+from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS as DEFAULT_LAYERS
 
 from .branches import Branch
@@ -132,7 +133,8 @@ class Router:
         self.grid = max(int(round(table.grid / dbu)), 1)
         self.margin = int(round(margin / dbu))
         self.square_metals = set(square_metals)
-        names = layers or DEFAULT_LAYERS[table.name]
+        # the layout's highest metal (core.limits) holds for every tool that routes
+        names = limits.allowed(layout, table, layers or DEFAULT_LAYERS[table.name])
         self.layers = []
         for n in names:
             w, s = table.width_space(n)

@@ -21,6 +21,7 @@ draws it again over the same outline (``edit_mesh``). One undo step each. The st
 import pya
 
 from klayout_tools.core import actions as core_actions
+from klayout_tools.core import limits
 
 ACTION = "gen.metal_mesh"
 WALL_ACTION = "gen.via_wall"
@@ -88,10 +89,20 @@ def selected_mesh(view):
     return None
 
 
+def _within_limits(layout, pdk, metals):
+    """ValueError when one of the generators' ``metals`` is above the layout's highest metal (``core.limits``)."""
+    from klayout_tools import pdk as pdk_rules
+    for metal in metals:
+        why = limits.metal_reason(layout, pdk_rules.get(pdk), pdk_rules.GENERIC_LAYERS[pdk].get(metal, metal))
+        if why:
+            raise ValueError(why)
+
+
 def _mesh_geometry(top, p, pdk, picked=None):
     """Calculate the mesh before opening an undo transaction."""
     from klayout_tools.gen import metal_mesh as mm
     layout = top.layout()
+    _within_limits(layout, pdk, [l[0] for l in p["layers"]])
     keep = ()
     if p["avoid"]:
         skip = [c.cell_index() for c in layout.each_cell() if c.name.startswith("MESH_")]
@@ -334,7 +345,13 @@ def wall_around(view, net, top_metal=None, tap="ptap", outline=None, **params):
             outline = insts
         if outline is None:
             raise ValueError("select a box, polygon or instances: the wall goes round them")
-    top_metal = top_metal or ("met4" if pdk == "sky130A" else "met3")
+    if top_metal is None:                # the usual top, or the layout's highest metal when that is lower
+        from klayout_tools import pdk as pdk_rules
+        names = pdk_rules.GENERIC_LAYERS[pdk]
+        usual = ("met1", "met2", "met3", "met4") if pdk == "sky130A" else ("met1", "met2", "met3")
+        top_metal = next((m for m in reversed(usual)
+                          if limits.metal_reason(layout, pdk_rules.get(pdk), names[m]) is None), "met1")
+    _within_limits(layout, pdk, [top_metal])
     kw = dict(top=top_metal, tap=tap, pdk=pdk, **params)
     _, rep = vw.wall(outline, layout.dbu, **{k: v for k, v in kw.items() if k != "label"})
     libraries = importlib.import_module("klayout_tools.libraries")
@@ -369,8 +386,10 @@ def ask_wall(view):
 
 def placeable(view):
     """["<library>: <cell>"] of the generator cells for the view's PDK (its link's, else its technology's), or of
-    every klayout-tools library when the PDK is not known."""
+    every klayout-tools library when the PDK is not known. Cells the layout's limits forbid (``core.limits``) are left
+    out."""
     from klayout_tools import libraries
+    from klayout_tools import pdk as pdk_rules
     from klayout_tools.core import pdk as core_pdk
     cv = view.active_cellview() if view is not None else None
     pdk = None
@@ -380,11 +399,13 @@ def placeable(view):
         link = sdl.session.link(cv.layout(), cv.filename() or None, cv.cell) if sdl and cv.cell else None
         pdk = (link or {}).get("pdk") or core_pdk.name(cv.technology)
     names = [libraries.NAMES[pdk]] if pdk in libraries.NAMES else sorted(libraries.NAMES.values())
+    table = pdk_rules.get(pdk) if pdk in pdk_rules.NAMES else None
     out = []
     for lib_name in names:
         lib = pya.Library.library_by_name(lib_name)
         if lib is not None:
-            out += ["%s: %s" % (lib_name, cell) for cell in sorted(lib.layout().pcell_names())]
+            out += ["%s: %s" % (lib_name, cell) for cell in sorted(lib.layout().pcell_names())
+                    if table is None or limits.device_reason(cv.layout(), table, cell) is None]
     return out
 
 

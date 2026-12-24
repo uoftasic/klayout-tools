@@ -79,7 +79,7 @@ class TestSdlGui(unittest.TestCase):
                 ["Route", route],
                 ["Verify", ["DRC visible area", "Live DRC", "Clear live DRC markers", "Locate short", "Locate open",
                             "Run LVS (KLayout deck)", "Sign off (Magic DRC, netgen LVS)", "Power ERC", "Tapeout checks (density, antenna)",
-                            "Draw fill keepout", ["Experimental Rust", ["Run RustDRC", "Live RustDRC", "Run RustLVS..."]]]],
+                            "Draw fill keepout", "Layout limits...", ["Experimental Rust", ["Run RustDRC", "Live RustDRC", "Run RustLVS..."]]]],
                 ["Generators", ["Place cell (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER...)...", "Metal mesh over selection (or edit selected mesh)...", "Via wall around selection..."]],
                 ["Extract and save", ["Extract parasitics (kpex)...", "Save tapeout GDS...",
                                       "Save tapeout GDS with fill..."]],
@@ -110,7 +110,7 @@ class TestSdlGui(unittest.TestCase):
                 "route.label_ports", "route.grow_small_metal",
                 "verify.drc_visible", "verify.drc_live", "verify.drc_clear", "verify.save_tapeout", "verify.lvs",
                 "verify.rust_drc", "verify.rust_lvs", "verify.drc_live_rust",
-                "verify.pex", "verify.erc", "verify.signoff", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
+                "verify.pex", "verify.erc", "verify.signoff", "verify.tapeout_checks", "verify.fill_keepout", "verify.limits", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
                 "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
                 "workbench.manual_mode", "workbench.flatten_instances", "verify.lvs_reference",
             ]))

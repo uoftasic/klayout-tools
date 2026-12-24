@@ -91,7 +91,7 @@ class LayoutSidebar:
     # room picked in the Rooms tab
     NEEDS_CELL = {"schematic.import", "verify.drc_visible", "verify.drc_live", "verify.drc_live_rust", "verify.drc_clear",
                   "verify.save_tapeout", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled",
-                  "verify.pex", "verify.rust_drc", "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
+                  "verify.pex", "verify.rust_drc", "verify.limits", "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
                   "workbench.flatten_instances", "verify.lvs_reference"}
     WHY_DISABLED = {"cell": "Open a layout cell first", "link": "Needs a schematic link: Import schematic first",
                     "rtl": "Pick an RTL room in the Rooms tab first"}

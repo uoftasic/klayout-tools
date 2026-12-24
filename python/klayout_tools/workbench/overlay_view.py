@@ -134,7 +134,7 @@ def _save_on_design_save(view, index):
     was_dirty = _state["dirty"].get(key, False)
     _state["dirty"][key] = was_dirty or cv.is_dirty()
     sdl = _state["sdl"]
-    ln = sdl.session.link(cv.layout(), path) if sdl is not None else None
+    ln = sdl.session.file_link(cv.layout(), path) if sdl is not None else None
     if ln is None or last == stamp:
         return
     # First sight of this file: write the link only when it is not this file's yet (a layout imported into

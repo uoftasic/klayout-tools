@@ -59,7 +59,7 @@ FOLDERS = [
                         "route.grow_small_metal"]),
     ("verify", "Verify", ["verify.drc_visible", "verify.drc_live", "verify.drc_clear", "schematic.locate_short",
                           "schematic.locate_open", "verify.lvs", "verify.signoff", "verify.erc", "verify.tapeout_checks",
-                          "verify.fill_keepout"]),
+                          "verify.fill_keepout", "verify.limits"]),
     ("generators", "Generators", ["gen.place_cell", "gen.metal_mesh", "gen.via_wall"]),
     ("extract", "Extract and save", ["verify.pex", "verify.save_tapeout", "verify.save_filled"]),
 ]
@@ -196,7 +196,7 @@ def install():
         from klayout_tools.schematic import ui as schematic_ui
         from klayout_tools.verify import engine as verify_engine
         from klayout_tools.verify import ui as verify_ui
-        from klayout_tools.workbench import doctor, erc, generators, layer_panel, lvs, overlay_view, pex, sidebar, signoff, tapeout_checks
+        from klayout_tools.workbench import doctor, erc, generators, layer_panel, limits, lvs, overlay_view, pex, sidebar, signoff, tapeout_checks
         from klayout_tools.workbench import rust_verify
         sdl = schematic_ui.install()
         if sdl.rtl is None:
@@ -214,6 +214,7 @@ def install():
         pex.install()
         erc.install()
         tapeout_checks.install()
+        limits.install(sdl)
         generators.install()
         doctor.install()
         _install_manual_actions(mw)
