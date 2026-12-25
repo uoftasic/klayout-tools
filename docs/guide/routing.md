@@ -34,7 +34,7 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Hold Ctrl over a flight line | Shows the wire and via shapes with both chosen landing points marked |
 | Ctrl+click a flight line | Checks and commits the preview as one undo step. If the path changed, shows the new path for another click. |
 | Shift+click a flight line | Routes every flight line of its net, shortest first |
-| Route all flight lines (Ctrl+Alt+R) | Every flight line of every net, shortest first. A net whose search reached its limit is searched further once the others are routed |
+| Route all flight lines (Ctrl+Alt+R) | Every flight line of every net, shortest first. For one that fails, the wires around its ends are taken out and routed again in other orders, and kept when fewer flight lines stay open. A net whose search reached its limit is searched further once the others are routed |
 | Maze to destination | Lock a destination for the active wire and maze-route through cursor waypoints |
 | Unroute branch | Enter Unroute mode, then click a wire or via in the active cell to remove its branch in one undo step; Shift+click removes its whole net |
 | Unroute connection | The same Unroute mode, but a click removes only the stretch between the wire's two nearest junctions, whatever order its branches were drawn in (see [Unroute a connection](#unroute-a-connection)) |
@@ -178,6 +178,27 @@ done, failed = route.route_opens(layout, cell, sidecar, table)    # every flight
 route.label_ports(router, route.net_terminals(layout, cell, sidecar, table), ports)
 ```
 
+### A connection that fails
+
+Route all draws one connection at a time, so a wire drawn early can close in a contact that is still to be routed: next
+to a sky130A transistor with two or more fingers at L up to 0.25 um there is room for one wire beside each gate contact.
+When a connection fails, Route all takes out the wires it drew itself, in the same run, on that net and on the nets
+around the connection's two ends, and routes them again (RTE-17, `maze.route_opens`):
+
+- in up to eight orders, that net first and then shuffled (the same orders every time);
+- with steps that leave no track free beside another net's contact costing more, so wires keep off contacts where there
+  is room;
+- the first order that leaves fewer flight lines open is kept. Without one, every wire goes back as it was, and after
+  three such connections Route all stops trying.
+
+Wires that were there before the run stay, and so do nets of an earlier group of the [routing order](#routing-order).
+Route all without failures draws the same wires as before. Of 144 single sky130A transistors (n- and p-channel, L 0.15
+to 1 um, 2 to 6 fingers) 32 used to end with an open gate or source, and 24 of 72 inverters, with searches of 60,000
+steps; now none does. gf180mcuD has more room and needed none of this.
+
+Where a wire lands on the corner of a narrow gate pad, the joint is widened to the layer's minimum, about its middle or
+to the side away from the source and drain metal. gf180mcuD's gate pads at L 0.28 um need the second (M1.1).
+
 ## Tested on
 
 `tests/route/test_designs.py` builds each reference design from its placement only (its `layout.py`, with the
@@ -236,9 +257,8 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
   every move (the status bar says why while the cursor stays on the line; a preview stopped by the cap says that
   Ctrl+click searches further). Route all tries the flight lines that reached the limit once more at the end, 8 times
   further (`maze.RETRY_FACTOR`), and stops after three such searches in vain (`maze.RETRY_FAILURES`; up to about
-  25 s each on a small sky130A cell). A net still open next to a tight device, such as a two-finger FET with L = 0.15,
-  can route when it and its neighbour nets come first in the [routing order](#routing-order). A plain hover over a
-  spot no wire can reach fails at once. A profile of what else grows with the design (S-17) comes next.
+  25 s each on a small sky130A cell). A plain hover over a spot no wire can reach fails at once. A profile of what
+  else grows with the design (S-17) comes next.
 * One width for every net a route or Route all touches. Next: width per net class from the constraint file
   (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
 * Differential and paired routing, symmetric routes.

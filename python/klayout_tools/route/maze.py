@@ -39,6 +39,7 @@ from it (``RETRIES`` times); what remains is reported in ``Route.violations``.
 """
 
 import heapq
+import random
 from dataclasses import dataclass, field
 from math import ceil
 
@@ -48,7 +49,7 @@ import numpy as np
 from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS as DEFAULT_LAYERS
 
-from .branches import Branch
+from .branches import Branch, ownership
 
 # cost per um along x and along y
 COST = {"li": (4.0, 4.0), "met1": (1.5, 1.5), "met2": (3.0, 1.0), "met3": (1.0, 3.0), "met4": (3.0, 1.0),
@@ -60,6 +61,10 @@ MAX_EXPAND = 250_000   # default A* node-expansion cap across windows and retrie
 LIMIT_REACHED = "search limit reached"
 RETRY_FACTOR = 8       # Route all searches a flight line that reached the cap once more, this much further
 RETRY_FAILURES = 3     # and stops trying again after this many such searches found nothing (some 25 s each)
+RIP_ROUNDS = 8         # Route all takes the wires around a failed flight line out and routes them in this many orders
+RIP_EXPAND = 60_000    # with short searches: another order finds more than a longer search
+RIP_CROWDING = 1.0     # and a step that closes in another net's contact costing this much more per um
+RIP_FAILURES = 3       # and stops after this many flight lines it could not help so
 
 
 class NoRoute(RuntimeError):
@@ -125,8 +130,12 @@ class Route:
     width: float = None   # um, when routed wider than the minimum (RTE-11)
     centreline: list = field(default_factory=list)   # [(layer name, x, y)] dbu: corners and vias (RTE-10)
 
+    branch: tuple = None  # (order, uid) of the shapes inserted last (``branches``)
+
     def insert(self, layout, cell, table):
-        Branch(layout, cell, table).insert(self.shapes, self.width, self.centreline)
+        branch = Branch(layout, cell, table)
+        branch.insert(self.shapes, self.width, self.centreline)
+        self.branch = (branch.order, branch.uid)
 
 
 def _closer(a, b, space):
@@ -179,6 +188,7 @@ class Router:
         self._net_plates = []
         self._plates_off = True            # keep the net's wires off its own plates too (``route_to``)
         self._cut_names = {c for _, c, _ in table.connect if c in table.layers}
+        self.crowding = 0            # what wire next to another net's contact costs more per um (``_near_contacts``)
         self.extract()
 
     def set_width(self, width=None):
@@ -215,6 +225,11 @@ class Router:
         self.l2n, self.regions = abstract.extract(self.ly, self.top, self.T)
         self._cuts = {}
         self._caps = {}
+
+    def reach(self):
+        """How far around a contact the wires count that can close it in, dbu: two wires and their spacings beside a
+        via pad, on the widest layer."""
+        return max(2 * (layer.w + layer.s) for layer in self.layers) + max(max(v.pad) for v in self.vias)
 
     def _capacitors(self, mim):
         """The MIM capacitors on layer ``mim.cap``, as a Region."""
@@ -326,6 +341,21 @@ class Router:
                 self._mark(mask, b, grow_narrow + space)
             else:
                 self._keep_away(mask, b, grow_narrow, space)
+
+    def _near_contacts(self, others, shape):
+        """The nodes (bool, of ``shape``) where a wire leaves no track free between itself and the metal of a placed
+        cell on another net (``others``): it closes that contact in on this side."""
+        mask = np.zeros(shape, bool)
+        for z, layer in enumerate(self.layers):
+            li = self.ly.find_layer(*self.T.layer(layer.name))
+            if li is None:
+                continue
+            it = self.top.begin_shapes_rec_touching(li, others[z].bbox())
+            it.min_depth = 1
+            cells = db.Region(it)
+            for box in self._boxes(others[z] & cells):
+                self._mark(mask[z], box, layer.w // 2 + layer.s + layer.w_min + layer.s)
+        return mask
 
     # ------------------------------------------------------------------ routing
     def route(self, a, b, net_name="", insert=False, focus=None, max_cells=MAX_CELLS, width=None, limit=MAX_EXPAND):
@@ -542,6 +572,7 @@ class Router:
                 self._off_plate(z, mim, caps, wire, via)
         best = None
         index = {l_.name: z for z, l_ in enumerate(L)}
+        near = self._near_contacts(others, wire.shape) if self.crowding else None
         for _ in range(RETRIES + 1):
             start &= ~wire
             goal &= ~wire
@@ -555,7 +586,7 @@ class Router:
                 raise NoRoute(LIMIT_REACHED)
             try:
                 path = self._search(wire, via, start, goal,
-                                    limit=budget[0] if budget is not None else MAX_EXPAND, _budget=budget)
+                                    limit=budget[0] if budget is not None else MAX_EXPAND, _budget=budget, near=near)
             except NoRoute:
                 if best is not None:
                     return best
@@ -582,7 +613,7 @@ class Router:
                     self._mark(via[z - 1], box, L[z].s + V[z - 1].pad[1])
         return best
 
-    def _search(self, wire, via, start, goal, limit=MAX_EXPAND, _budget=None):
+    def _search(self, wire, via, start, goal, limit=MAX_EXPAND, _budget=None, near=None):
         if limit is None:
             limit = MAX_EXPAND
         nz, ny, nx = wire.shape
@@ -594,7 +625,10 @@ class Router:
         cy = [max(1, round(l_.cost[1] * pu * scale)) for l_ in self.layers]
         via_cost = round(VIA_COST * scale)
         # Compact 1-byte-per-cell buffers instead of .ravel().tolist() (8x smaller, avoids multi-GB OOM).
-        free = np.ascontiguousarray(~wire, dtype=np.uint8).tobytes()
+        # 0: no wire here, 1: free, 2: free, but each step here costs ``crowd`` more
+        crowd = round(self.crowding * pu * scale)
+        free = np.ascontiguousarray(~wire * np.uint8(1) if near is None else ~wire * (np.uint8(1) + near),
+                                    dtype=np.uint8).tobytes()
         novia = np.ascontiguousarray(via, dtype=np.uint8).tobytes()
         isgoal = np.ascontiguousarray(goal, dtype=np.uint8).tobytes()
         gz, gy, gx = np.nonzero(goal)
@@ -672,7 +706,7 @@ class Router:
                 if x > 0:
                     j = i - 1
                     if free[j]:
-                        gj = gi + cxz
+                        gj = gi + cxz if free[j] == 1 else gi + cxz + crowd
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
@@ -682,7 +716,7 @@ class Router:
                 if x < nx - 1:
                     j = i + 1
                     if free[j]:
-                        gj = gi + cxz
+                        gj = gi + cxz if free[j] == 1 else gi + cxz + crowd
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
@@ -692,7 +726,7 @@ class Router:
                 if y > 0:
                     j = i - nx
                     if free[j]:
-                        gj = gi + cyz
+                        gj = gi + cyz if free[j] == 1 else gi + cyz + crowd
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
@@ -702,7 +736,7 @@ class Router:
                 if y < ny - 1:
                     j = i + nx
                     if free[j]:
-                        gj = gi + cyz
+                        gj = gi + cyz if free[j] == 1 else gi + cyz + crowd
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
@@ -831,15 +865,17 @@ class Router:
                     b = ep.bbox()
                     gx, gy = max(layer.w_min - b.width(), 0), max(layer.w_min - b.height(), 0)
                     g = self.grid                          # outwards onto the manufacturing grid
-                    cand = db.Region(db.Box((b.left - gx // 2) // g * g, (b.bottom - gy // 2) // g * g,
-                                            -(-(b.right + gx - gx // 2) // g) * g,
-                                            -(-(b.top + gy - gy // 2) // g) * g))
-                    if cand.interacting(r).is_empty():
-                        continue
-                    if (not (cand & others[z]).is_empty()
-                            or not cand.separation_check(others[z], keep_s, False, metric).is_empty()):
-                        continue
-                    patch += cand
+                    # about the middle of the neck, else to one side of it, away from metal of another net
+                    for fx, fy in ((1, 1), (1, 0), (1, 2), (0, 1), (2, 1), (0, 0), (0, 2), (2, 0), (2, 2)):
+                        x, y = gx * fx // 2, gy * fy // 2
+                        cand = db.Region(db.Box((b.left - x) // g * g, (b.bottom - y) // g * g,
+                                                -(-(b.right + gx - x) // g) * g, -(-(b.top + gy - y) // g) * g))
+                        if cand.interacting(r).is_empty():
+                            break
+                        if ((cand & others[z]).is_empty()
+                                and cand.separation_check(others[z], keep_s, False, metric).is_empty()):
+                            patch += cand
+                            break
                 if patch.is_empty():
                     break
                 r = (r + patch).merged()
@@ -888,43 +924,105 @@ class Router:
 def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, limit=MAX_EXPAND, priority=None, **kw):
     """Route the flight lines of ``sdl.check`` (of ``nets``, or all) one at a time, inserting each and checking
     again: by priority group (``priority`` [[net, ...], ...], else the link's ``route_priority``; nets in no
-    group last), and within a group the shortest first. The nets with a flight line whose search reached ``limit``
-    are tried once more at the end, ``RETRY_FACTOR`` times further, until ``RETRY_FAILURES`` of these searches have
-    failed. ``width=`` (um) routes them all at that wire
-    width (``Router``). Returns ([Route], [(net, reason)]), the reasons of the nets still open."""
+    group last), and within a group the shortest first.
+
+    A flight line that failed may be closed in by wires drawn before it. The wires of this run on its net and on the
+    nets around its ends are then taken out and routed again in up to ``RIP_ROUNDS`` other orders (its net first, then
+    shuffled), away from the contacts of other nets where there is room. The first order that leaves fewer flight
+    lines open is kept, else the wires go back as they were. A net of an earlier priority group is not taken out.
+    Last, the flight lines whose search reached ``limit`` are searched ``RETRY_FACTOR`` times further, until
+    ``RETRY_FAILURES`` of these searches have failed.
+
+    ``width=`` (um) routes them all at that wire width (``Router``). Returns ([Route], [(net, reason)]), the reasons
+    of the nets still open."""
     from klayout_tools.schematic import check
     from . import priority as prio
     order = prio.rank(prio.groups(sidecar) if priority is None else priority)
     router = Router(layout, top, table, **kw)
-    misses = 0
-    done, failed = [], {}               # failed: {flight line: reason}
-    again = None                        # the failures being tried again, once every flight line had its turn
-    while True:
-        res = check.check(layout, top, sidecar, table)
-        todo = sorted(((order(net), p.distance(q), net, a, b, p, q)
-                       for net, pairs in res.pairs.items()
-                       if nets is None or net in nets
-                       for (a, b), (p, q) in zip(pairs, res.opens[net])
-                       if (net, str(a.at), str(b.at)) not in failed), key=lambda t: t[:3])
-        if again is not None and misses >= RETRY_FAILURES:
-            failed = {**again, **failed}
-            todo = []
-        if not todo:
-            if again is None:
-                again = {line: why for line, why in failed.items() if why == LIMIT_REACHED and line[0] in res.pairs}
-                if again:
-                    nets = {line[0] for line in again}
-                    limit = (MAX_EXPAND if limit is None else limit) * RETRY_FACTOR
-                    failed = {line: why for line, why in failed.items() if line not in again}
-                    continue
-            return done, [(line[0], why) for line, why in failed.items() if line[0] in res.pairs]
-        _, _, net, a, b, p, q = todo[0]
-        try:
-            done.append(router.route(a, b, net, insert=True, focus=(p, q), max_cells=max_cells, limit=limit))
-        except NoRoute as e:
-            failed[(net, str(a.at), str(b.at))] = str(e)
-            if again is not None:
-                misses += 1
+    limit = MAX_EXPAND if limit is None else limit
+
+    def lines(res, some):
+        """[(sort key, net, a, b, p, q, name of the line)] of the flight lines of nets ``some``."""
+        return [((order(net), p.distance(q), net), net, a, b, p, q, (net, str(a.at), str(b.at)))
+                for net, pairs in res.pairs.items() if some is None or net in some
+                for (a, b), (p, q) in zip(pairs, res.opens[net])]
+
+    def run(some, limit, key=lambda t: t[0], skip=(), most=None):
+        """Route the flight lines of nets ``some`` that are not in ``skip``, in the order of ``key``, until ``most``
+        have failed. Returns ([Route], {line: reason}, the last check)."""
+        got, missed = [], {}
+        while True:
+            res = check.check(layout, top, sidecar, table)
+            todo = [t for t in lines(res, some) if t[-1] not in missed and t[-1] not in skip]
+            if not todo or (most is not None and len(missed) >= most):
+                return got, missed, res
+            _, net, a, b, p, q, line = min(todo, key=key)
+            try:
+                got.append(router.route(a, b, net, insert=True, focus=(p, q), max_cells=max_cells, limit=limit))
+            except NoRoute as e:
+                missed[line] = str(e)
+
+    def rip_up(net, a, b, done, res):
+        """Route ``net`` and the nets around the ends ``a`` and ``b`` of its open flight line in other orders: (all
+        routes, {line: reason}, the last check), or None with the wires as they were when none leaves fewer open."""
+        near = db.Region([t.box.to_itype(layout.dbu) for t in (a, b)]).sized(router.reach())
+        victims = {r.net for r in done if r.net != net and order(r.net) >= order(net) and
+                   any(not reg.interacting(near).is_empty() for reg in r.shapes.values())}
+        if not victims:
+            return None
+        victims.add(net)
+        out = [r for r in done if r.net in victims]
+        before = len(lines(res, victims))
+        _take_out(layout, top, out)
+        router.extract()
+        router.crowding = RIP_CROWDING
+        for k in range(RIP_ROUNDS):
+            shuffled = random.Random(k)             # the same orders every time
+            got, missed, now = run(victims, min(limit, RIP_EXPAND), most=before, key=lambda t: (
+                order(t[1]), t[1] != net if k == 0 else shuffled.random(), t[0]))
+            if len(lines(now, victims)) < before:
+                router.crowding = 0
+                return [r for r in done if r.net not in victims] + got, missed, now
+            _take_out(layout, top, got)
+            router.extract()
+        router.crowding = 0
+        for r in out:
+            r.insert(layout, top, table)
+        router.extract()
+        return None
+
+    done, failed, res = run(nets, limit)
+    tried, misses = set(), 0
+    while misses < RIP_FAILURES:
+        t = next((t for t in sorted(lines(res, nets), key=lambda t: t[0]) if t[-1] in failed and t[-1] not in tried),
+                 None)
+        if t is None:
+            break
+        tried.add(t[-1])
+        got = rip_up(t[1], t[2], t[3], done, res)
+        if got is None:
+            misses += 1
+            continue
+        done, missed, res = got
+        failed.update(missed)
+        now = {t[-1] for t in lines(res, nets)}
+        failed = {line: why for line, why in failed.items() if line in now}
+
+    again = {line: why for line, why in failed.items() if why == LIMIT_REACHED and line[0] in res.pairs}
+    if again:
+        others = {line: why for line, why in failed.items() if line not in again}
+        got, missed, res = run({line[0] for line in again}, limit * RETRY_FACTOR, skip=others, most=RETRY_FAILURES)
+        done += got
+        failed = {**others, **again, **missed}
+    return done, [(line[0], why) for line, why in failed.items() if line[0] in res.pairs]
+
+
+def _take_out(layout, top, routes):
+    """Delete the shapes of ``routes`` (inserted Routes) from ``top``."""
+    branches = {r.branch for r in routes}
+    for li in layout.layer_indexes() if branches else ():
+        for shape in [s for s in top.shapes(li).each() if (tag := ownership(s)) is not None and tag[0] in branches]:
+            shape.delete()
 
 
 def net_terminals(layout, top, sidecar, table):

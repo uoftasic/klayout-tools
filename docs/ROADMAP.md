@@ -168,6 +168,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-14 | Fix antennas: a jump to the metal above next to each gate whose antenna ratio is too high, in the wires the router drew, DRC-checked, in one undo step; every gate of a net measured, in the antenna check too (Magic checks one). Where no jump fits, the PDK's antenna diode goes in through the schematic | Done | Should | — | — | [routing.md](guide/routing.md#fix-antennas) |
 | RTE-15 | Routing order: priority groups of nets (set like a layer list in Route > Routing order...) that Route all routes first, group by group, then the rest; stored in the link | Done | Should | — | — | [routing.md](guide/routing.md#routing-order) |
 | RTE-16 | Wiring keeps clear of MIM capacitors: the router, the Route tool, Drag Segment, Move Routed and Grow small metal know the distances of cuts and of the bottom plate's metal to a capacitor, on both PDKs | Done | Must | — | — | [routing.md](guide/routing.md#how-it-routes) |
+| RTE-17 | Route all finishes what a wire drawn earlier closed in: the wires around a failed connection taken out and routed again in other orders, away from other nets' contacts, kept only when fewer connections stay open; joints at narrow gate pads widened away from the metal beside them. Every sky130A transistor and inverter of a sweep over L and number of fingers routes, on which 56 of 216 ended with an open | Done | Must | — | — | [routing.md](guide/routing.md#a-connection-that-fails) |
 
 ### VER: Verification and extraction
 

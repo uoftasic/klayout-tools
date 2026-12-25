@@ -22,8 +22,8 @@ import unittest
 from tests.power._util import HAVE_MAGIC
 
 # beside what the same cells show before abutment (no taps, guard=0: LU.2, nwell.4 ...; gf180mcuD at L 0.28:
-# metal1 corners closer than 0.23 um, M1.2a), what the routes to the bare gate pads show
-ROUTED = {"sky130A": {"m1.6", "met1.6"}, "gf180mcuD": {"M1.1"}}
+# metal1 corners closer than 0.23 um, M1.2a), the gate pads with no room to grow to the minimum area
+ROUTED = {"sky130A": {"m1.6", "met1.6"}, "gf180mcuD": set()}
 
 STACK = """.subckt t Y G VSS
 XM1 X G VSS SUB sky130_fd_pr__nfet_01v8 L=0.35 W=1 nf=1

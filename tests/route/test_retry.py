@@ -5,6 +5,7 @@ the others are routed. The connectivity check and the router are stand-ins: what
 """
 
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import klayout.db as db
@@ -16,6 +17,7 @@ from klayout_tools.schematic import check
 class _End:
     def __init__(self, x, y):
         self.at = db.DPoint(x, y)
+        self.box = db.DBox(x, y, x, y)
 
 
 class TestRetry(unittest.TestCase):
@@ -39,12 +41,13 @@ class TestRetry(unittest.TestCase):
             if (maze.MAX_EXPAND if limit is None else limit) < need:
                 raise maze.NoRoute(maze.LIMIT_REACHED)
             del still_open[net]
-            return net
+            return SimpleNamespace(net=net, shapes={})        # nothing around any end: no net to route again
 
         with mock.patch.object(check, "check", checked), mock.patch.object(maze, "Router") as router:
             router.return_value.route = route
-            done, failed = maze.route_opens(None, None, {}, None, **kw)
-        return done, failed, tried
+            router.return_value.reach.return_value = 0
+            done, failed = maze.route_opens(SimpleNamespace(dbu=0.001), None, {}, None, **kw)
+        return [r.net for r in done], failed, tried
 
     def test_searches_further_after_the_others(self):
         far = 100 * maze.RETRY_FACTOR
