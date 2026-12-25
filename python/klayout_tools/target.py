@@ -263,7 +263,8 @@ def _step_problems(k, entry, data):
     _, opts = _step(entry)
     out = ["%s: %s has no option %r%s" % (where, name, o, " (have: %s)" % ", ".join(known) if known else "")
            for o in opts if o not in known]
-    out += ["%s: %s: %s is not %s" % (where, name, o, {str: "text", list: "a list", dict: "a mapping", bool: "true or false"}[known[o]])
+    kinds = {str: "text", list: "a list", dict: "a mapping", bool: "true or false"}
+    out += ["%s: %s: %s is not %s" % (where, name, o, kinds[known[o]])
             for o, v in opts.items() if o in known and not isinstance(v, known[o])]
     if name in _REQUIRED and _REQUIRED[name] not in opts:
         out.append("%s: %s needs %s" % (where, name, _REQUIRED[name]))

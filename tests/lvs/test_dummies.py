@@ -61,7 +61,8 @@ class TestDrop(unittest.TestCase):
 
 
 @unittest.skipUnless(all(map(shutil.which, ("klayout", "magic", "netgen")))
-                     and os.path.isdir(os.path.join(signoff.PDK_ROOT, "gf180mcuD")), "needs KLayout, Magic, netgen and gf180mcuD")
+                     and os.path.isdir(os.path.join(signoff.PDK_ROOT, "gf180mcuD")),
+                     "needs KLayout, Magic, netgen and gf180mcuD")
 class TestEngines(unittest.TestCase):
     def matched(self, tied):
         """(KLayout, netgen) for the 5T OTA with an nfet next to it: off when ``tied`` by a metal1 plate, else live."""

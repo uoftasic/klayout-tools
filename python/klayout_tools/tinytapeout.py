@@ -145,7 +145,8 @@ def from_dict(data, path):
     if not isinstance(project, dict):
         bad.append("project: title, author and description, for info.yaml")
     else:
-        bad += ["project: unknown key %r (have: %s)" % (k, ", ".join(sorted(_PROJECT))) for k in project if k not in _PROJECT]
+        bad += ["project: unknown key %r (have: %s)" % (k, ", ".join(sorted(_PROJECT)))
+                for k in project if k not in _PROJECT]
         bad += ["project: %s is missing" % k for k in _NEEDED if not isinstance(project.get(k), str) or not project[k]]
         if not isinstance(project.get("clock_hz", 0), int):
             bad.append("project: clock_hz is a whole number")

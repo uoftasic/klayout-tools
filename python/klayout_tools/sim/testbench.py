@@ -7,8 +7,8 @@ A pin's role says what drives it: a ``supply`` the PDK's supply, ``ground`` 0 V,
 ``bias`` its current, an ``input`` a DC voltage (half the supply unless given); an ``output`` gets the load, and an
 ``inout`` without a voltage and an ``unused`` pin 1 Gohm to ground. The template's ``testbench`` section holds the
 values and limits. The datasheet has the operating point over the PDK's corners, supplies and temperatures (each
-supply's current, each output's voltage, and the supply currents with every enable off) and its supply current in Monte Carlo.
-Described in docs/guide/simulation.md, Testbenches from a cell template.
+supply's current, each output's voltage, and the supply currents with every enable off) and its supply
+current in Monte Carlo. Described in docs/guide/simulation.md, Testbenches from a cell template.
 
 ``kpex_view`` hands CACE a kpex netlist where it keeps its own extracted one (``cace --source pex``).
 """
@@ -77,7 +77,8 @@ class Bench:
         if not self.supplies:
             problems.append("no pin has the role supply")
         ids = [_id(n) for n, _ in t.ports]
-        problems += ["the pins called %s differ only in punctuation or case" % i for i in sorted(set(ids)) if ids.count(i) > 1]
+        problems += ["the pins called %s differ only in punctuation or case" % i
+                     for i in sorted(set(ids)) if ids.count(i) > 1]
         if problems:
             raise BenchError("%s: %s" % (t.name, "; ".join(problems)))
         low, self.nominal, high = pvt.table(t.pdk)["supply"]
@@ -178,7 +179,8 @@ def schematic(bench, pins, monte_carlo=False):
         extra = {"vsource": " savecurrent=false", "isource": "", "capa": ' m=1 footprint=1206 device="ceramic capacitor"',
                  "res": " m=1 footprint=1206 device=resistor"}[kind]
         out += ["C {devices/%s.sym} %d %d 0 0 {name=%s value=\"%s\"%s}" % (kind, x, y, name, value, extra),
-                _label(count + 1, x, y - 30, net), "C {devices/gnd.sym} %d %d 0 0 {name=l%d lab=GND}" % (x, y + 30, count + 2)]
+                _label(count + 1, x, y - 30, net),
+                "C {devices/gnd.sym} %d %d 0 0 {name=l%d lab=GND}" % (x, y + 30, count + 2)]
         count += 2
     setup = list(models["mc" if monte_carlo else "libs"]) + [".include CACE\\{DUT_path\\}", ".temp CACE\\{temperature\\}"]
     if monte_carlo:
@@ -215,8 +217,10 @@ def datasheet(bench):
     for n in bench.outputs:
         spec["v_" + _id(n)] = _entry("Voltage of %s" % n, "V", *limits["outputs"].get(n, (None, None)))
     spec = {k: spec[k] for k in bench.variables}
-    ngspice = lambda sheet, names, **more: {"ngspice": dict({"template": sheet}, format="ascii", suffix=".data",  # noqa: E731
-                                                            variables=names, **more)}
+
+    def ngspice(sheet, names, **more):
+        return {"ngspice": dict({"template": sheet}, format="ascii", suffix=".data", variables=names, **more)}
+
     return {
         "name": t.name, "description": "%s, characterized from its cell template" % t.name, "PDK": t.pdk,
         "cace_format": 5.2,
@@ -235,7 +239,8 @@ def datasheet(bench):
                                "temperature": {"minimum": min(temps), "typical": typical, "maximum": max(temps)}}},
             "supply_current_mc": {
                 "display": "Supply current MC", "description": "Supply current, Monte Carlo (mismatch and process)",
-                "spec": {k: _entry(spec[k]["description"], "µA", None, limits.get("supply_current")) for k in bench.currents},
+                "spec": {k: _entry(spec[k]["description"], "µA", None, limits.get("supply_current"))
+                         for k in bench.currents},
                 "tool": ngspice("mc.sch", bench.currents, collate="iterations"),
                 "conditions": {"iterations": {"description": "Monte Carlo iterations", "display": "Iterations", "minimum": 1,
                                               "maximum": ITERATIONS, "step": "linear", "stepsize": 1},
@@ -293,8 +298,8 @@ def ground_pin(sheet):
 
 def kpex_view(sheet, netlist, ports, substrate=None):
     """Write ``netlist`` (kpex's) where ``cace <sheet> --source pex`` looks for its extracted netlist, with the
-    schematic's ``ports`` in their order and the substrate on ``substrate`` (the ground pin). CACE uses it as it is newer than
-    the layout. Returns the path."""
+    schematic's ``ports`` in their order and the substrate on ``substrate`` (the ground pin). CACE uses it,
+    as it is newer than the layout. Returns the path."""
     from . import datasheet as sheets
     data = sheets.load(sheet)
     name = data["name"]

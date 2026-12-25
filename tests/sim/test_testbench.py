@@ -96,7 +96,8 @@ class TestFiles(unittest.TestCase):
         with open(self.path("cace", "templates", "op.sch")) as f:
             text = f.read()
         for name, (x, y) in testbench.symbol_pins(self.path(t.name + ".sym")).items():
-            self.assertRegex(text, r"lab_pin\.sym\} %g %g 0 0 \{name=l\d+ sig_type=std_logic lab=n_%s\}" % (x, y, name.lower()))
+            self.assertRegex(text, r"lab_pin\.sym\} %g %g 0 0 \{name=l\d+ sig_type=std_logic lab=n_%s\}"
+                             % (x, y, name.lower()))
 
     def test_another_cells_symbol_is_refused(self):
         t = example()
@@ -136,10 +137,12 @@ class TestFiles(unittest.TestCase):
             target.from_dict(data, self.path("t.yaml"))
 
 
-@unittest.skipUnless(all(map(shutil.which, ("ngspice", "xschem", "xvfb-run"))) and os.path.isdir(os.path.join(PDK_ROOT, "gf180mcuD")),
+@unittest.skipUnless(all(map(shutil.which, ("ngspice", "xschem", "xvfb-run")))
+                     and os.path.isdir(os.path.join(PDK_ROOT, "gf180mcuD")),
                      "needs ngspice, xschem and gf180mcuD")
 class TestSimulation(unittest.TestCase):
-    """The testbench as xschem netlists it, in ngspice, around a cell with known currents (gf180mcuD, whose models load fast)."""
+    """The testbench as xschem netlists it, in ngspice, around a cell with known currents (gf180mcuD, whose
+    models load fast)."""
 
     def test_operating_point(self):
         t = example("gf180mcuD", dict(BENCH, limits={}))
@@ -161,7 +164,8 @@ class TestSimulation(unittest.TestCase):
                 f.write(".subckt %s %s\nG1 VDD VSS EN VSS %.9g\nR1 IBIAS VSS 50k\nE1 VOUT VSS IBIAS VSS 1\n.ends\n" % (
                     t.name, " ".join(n for n, _ in t.ports), 1e-3 / 3.3))
             env = dict(os.environ, PDK="gf180mcuD", PDK_ROOT=PDK_ROOT)
-            p = subprocess.run(["xvfb-run", "-a", "xschem", "--rcfile", os.path.join(folder, "cace", "templates", "xschemrc"),
+            p = subprocess.run(["xvfb-run", "-a", "xschem", "--rcfile",
+                                os.path.join(folder, "cace", "templates", "xschemrc"),
                                 "-n", "-s", "-q", "-x", "-o", folder, "-N", "op.spice", sch], env=env, cwd=folder,
                                capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
             self.assertTrue(os.path.isfile(folder + "/op.spice"), p.stdout + p.stderr)

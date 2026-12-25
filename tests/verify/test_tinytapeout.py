@@ -87,7 +87,8 @@ class TestExport(unittest.TestCase):
         T = pdk.get("sky130A")
         self.assertEqual(top.dbbox(), db.DBox(0, 0, 161, 225.76))
         l2n, regions = connectivity.extract(layout, top, T)
-        net = lambda n: l2n.probe_net(regions["met4"], dict(p.tile.pins, **p.tile.stripes)[n].center()).cluster_id  # noqa: E731
+        boxes = dict(p.tile.pins, **p.tile.stripes)
+        net = lambda n: l2n.probe_net(regions["met4"], boxes[n].center()).cluster_id  # noqa: E731
         self.assertEqual(net("ua[3]"), net("uio_out[2]"))
         self.assertEqual(net("uio_oe[2]"), net("VDPWR"))
         self.assertEqual(net("uo_out[5]"), net("VGND"))
@@ -102,7 +103,8 @@ class TestExport(unittest.TestCase):
         met4 = top.shapes(layout.layer(*T.layer("met4")))
         a, b = p.tile.pins["ua[4]"], p.tile.pins["ua[5]"]
         bar = met4.insert(db.DBox(b.left, 0.2, a.right, 0.8))
-        self.assertIn("ua[4] and ua[5] are connected", "\n".join(tt.verify(p, layout, top, T, {n: [] for n in p.pins}, ties)))
+        problems = tt.verify(p, layout, top, T, {n: [] for n in p.pins}, ties)
+        self.assertIn("ua[4] and ua[5] are connected", "\n".join(problems))
         met4.erase(bar)
         label = tt._terminal("VINP", "met4", p.tile.pins["ua[5]"])
         ports = dict({n: [] for n in p.pins}, VINP=[label])
@@ -134,7 +136,8 @@ class TestExport(unittest.TestCase):
         self.assertEqual(lef.count("\n  PIN "), 53)
         with open(paths["info"]) as f:
             info = yaml.safe_load(f)
-        self.assertEqual((info["project"]["analog_pins"], info["pinout"]["ua[0]"], info["pinout"]["uio[2]"]), (4, "VINP", "VOUT"))
+        self.assertEqual(info["project"]["analog_pins"], 4)
+        self.assertEqual((info["pinout"]["ua[0]"], info["pinout"]["uio[2]"]), ("VINP", "VOUT"))
         with open(paths["info"], "a") as f:
             f.write("# mine\n")
         tt.export(p, self.log.append)
