@@ -43,6 +43,7 @@ class TestOverlayGui(unittest.TestCase):
             self.assertEqual(notes["dirty_saved"], [False, False])
             self.assertEqual(notes["sidecar_room"][0]["box"], [-1, -1, 78, 76])
             self.assertEqual(notes["gds_255"], [])
+            self.assertEqual((notes["early_cellviews"], notes["early_undone"]), (2, True))
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
