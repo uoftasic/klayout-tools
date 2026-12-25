@@ -34,7 +34,7 @@ file has mistakes, which are listed together before anything runs.
 | `lvs` | KLayout LVS and netgen; a `.sch` is netlisted by xschem first | `blackboxes`: macros compared by their pins; `skip`: `{netgen: reason}` |
 | `template` | [The check against a cell template](schematic.md#check-a-cell-against-its-template) | `file` |
 | `density` | Metal density. The limits are for a whole chip, so for a block smaller than one window, and on gf180mcuD, the result is shown but does not fail the step | `chip: true`: it does |
-| `antenna` | Magic's antenna check | |
+| `antenna` | The antenna check: Magic's, and every gate measured | |
 | `extract` | [Parasitic extraction](extraction.md) with kpex, checked against the schematic when there is one | `mode`: `RC` (default), `CC`, `C`, `R`; `reduce`: `floating` or `ticer` |
 | `cace` | A CACE datasheet; every result has to pass | `datasheet`; `source`: `schematic` by default; `kpex`, the netlist of the `extract` step before it; or CACE's own `layout`, `pex`, `rcx` and `best`, which read the layout the datasheet names, not the exported file; `parameters`: a list of names |
 

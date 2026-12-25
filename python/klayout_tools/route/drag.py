@@ -230,12 +230,21 @@ def moved(chain, run, offset):
 def plan_drag(layout, cell, table, chain, run, offset, square_metals=None):
     """A DragPlan: run ``run`` of ``chain`` moved by ``offset`` (a Vector, dbu, made perpendicular and snapped
     to the grid), drawn and checked on a copy of the layout. The live layout is not changed."""
-    dbu = layout.dbu
-    pitch = int(round(PITCH / dbu))
+    pitch = int(round(PITCH / layout.dbu))
     offset = perpendicular(chain, run, offset, pitch)
     nodes = moved(chain, run, offset)
     if offset == db.Vector():
         nodes = list(chain.nodes)
+    shapes, violations = redraw(layout, cell, table, chain, nodes, square_metals)
+    return DragPlan(chain, run, offset, nodes, shapes, violations)
+
+
+def redraw(layout, cell, table, chain, nodes, square_metals=None, layers=None):
+    """({layer name: Region}, [(rule text, where)]) of ``chain`` drawn along the centreline ``nodes`` instead of its
+    own, on a copy of the layout; the live layout is not changed. ``layers``: the metals the router may use, when not
+    its usual ones."""
+    dbu = layout.dbu
+    pitch = int(round(PITCH / dbu))
     if any(p.x % pitch or p.y % pitch for _, p in nodes):
         raise DragError("this wire is off the routing grid")
     if square_metals is None:
@@ -254,7 +263,7 @@ def plan_drag(layout, cell, table, chain, run, offset, square_metals=None):
                 raise DragError("the wire changed. Pick it again")
             old.setdefault(li, db.Region()).insert(shape.polygon)
             twin.delete()
-        router = Router(scratch, top, table, pitch=PITCH, square_metals=square_metals, width=chain.width)
+        router = Router(scratch, top, table, layers=layers, pitch=PITCH, square_metals=square_metals, width=chain.width)
         index = {layer.name: z for z, layer in enumerate(router.layers)}
         if any(name not in index for name, _ in nodes):
             raise DragError("this wire is on a layer the router does not use")
@@ -310,7 +319,7 @@ def plan_drag(layout, cell, table, chain, run, offset, square_metals=None):
                 box += s.bbox()
             violations.append(("the wire would no longer join what it joined (another wire lands on it?)",
                                box.to_dtype(dbu)))
-    return DragPlan(chain, run, offset, nodes, shapes, violations)
+    return shapes, violations
 
 
 def commit(layout, cell, table, plan):

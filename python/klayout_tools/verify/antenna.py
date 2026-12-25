@@ -1,4 +1,4 @@
-"""Antenna check for tapeout (roadmap PLT-6), with Magic's ``antennacheck``.
+"""Antenna check for tapeout (roadmap PLT-6): Magic's ``antennacheck``, and every gate measured here.
 
 Magic extracts the layout (``extract do local``, ``extract all``) and checks each gate against the PDK's
 antenna rules in its tech file, as the PDK's own ``libs.tech/magic/check_antenna.py`` does, but in debug mode:
@@ -7,6 +7,12 @@ markers a plain run adds are counted first (extraction leaves markers of its own
 from the log, or the reverse, is an error. Each violation is read from the log: the plane (the routing layer whose area is too large for the gate it reaches), the effective
 ratio and its limit, the gate and the offending antenna, converted from Magic's internal units to um with
 ``cif scale out``.
+
+Magic checks a net once, from one of its gates, so a second gate that only a higher metal joins to the first is left
+out. ``schematic.antennas`` measures every gate with the same limits, and a violation either of them finds counts;
+``Violation.by`` says which ("magic", "gates" or "both"). Magic alone also reports some that are none: it counts the
+metal above a stacked via (sky130A li, gf180mcuD metal3) and above every gf180mcuD metal4, and on sky130A it reports
+each gate that reaches met5 through a via4 (docs/reference/upstream-findings.md, entry 41).
 
     from klayout_tools.verify import antenna
     a = antenna.check("chip.gds", "chip", work, pdk="sky130A")
@@ -54,7 +60,7 @@ puts stdout "ANT_DONE"
 quit -noprompt
 '''
 
-_START = re.compile(r"Antenna violation detected at plane (\S+)")
+_START = re.compile(r"Antenna violation detected at plane (\S+(?: contact)?)")
 _RATIO = re.compile(r"Effective antenna ratio ([\d.eE+-]+) > limit ([\d.eE+-]+)")
 _RECT = re.compile(r"(Gate|Antenna) rect \((-?\d+) (-?\d+)\) to \((-?\d+) (-?\d+)\)")
 _CELL = re.compile(r"^Cell: (\S+)")
@@ -68,10 +74,13 @@ class Violation:
     gate: db.DBox         # um, top coordinates
     antenna: db.DBox
     cell: str = ""
+    by: str = "magic"     # who found it: "magic", "gates" (schematic.antennas) or "both"
 
     def describe(self):
         g = self.gate.center()
-        return "%s: ratio %.0f > %.0f at the gate at (%.2f, %.2f) um" % (self.plane, self.ratio, self.limit, g.x, g.y)
+        note = {"magic": " (only Magic reports it)", "gates": " (Magic skips this gate)"}.get(self.by, "")
+        return "%s: ratio %.0f > %.0f at the gate at (%.2f, %.2f) um%s" % (self.plane, self.ratio, self.limit, g.x, g.y,
+                                                                          note)
 
 
 @dataclass
@@ -108,7 +117,7 @@ class Antenna:
             item = report.create_item(cell.rdb_id(), categories[name].rdb_id())
             item.add_value(v.gate)
             item.add_value(v.antenna)
-            item.add_value("effective ratio %.1f" % v.ratio)
+            item.add_value(v.describe())
         report.save(path)
         return path
 
@@ -139,6 +148,43 @@ def parse(log):
     return out
 
 
+def layer_of(table, plane):
+    """The rule table's layer for Magic's plane name (``locali``, ``metal1``, ``metal1 contact``: the cut above), or
+    None."""
+    name, _, contact = plane.partition(" ")
+    name = "li" if name == "locali" else name
+    for metal, cut, _, _ in table.stack:
+        if name in (metal, metal.replace("met", "metal")):
+            return cut if contact else metal
+    return None
+
+
+def plane_of(table, layer):
+    """Magic's plane name for a layer of the rule table: the reverse of ``layer_of``."""
+    for metal, cut, _, _ in table.stack:
+        plane = "locali" if metal == "li" else metal if metal.startswith("metal") else metal.replace("met", "metal")
+        if layer in (metal, cut):
+            return plane if layer == metal else plane + " contact"
+    return "poly" if layer == table.gate[1] else "poly contact"
+
+
+def add_gates(found, gds, top, pdk):
+    """``found`` (Magic's violations) with those of ``schematic.antennas``: one entry for what both report."""
+    from klayout_tools import pdk as rules
+    from klayout_tools.schematic import antennas
+    table = rules.get(pdk)
+    ly = db.Layout()
+    ly.read(gds)
+    out = list(found)
+    for a in antennas.violations(ly, ly.cell(top), table):
+        same = [v for v in found if layer_of(table, v.plane) == a.layer and any(g.touches(v.gate) for g in a.gates)]
+        for v in same:
+            v.by, v.antenna = "both", a.box          # Magic's rectangle is only the last tile it visited
+        if not same:
+            out.append(Violation(plane_of(table, a.layer), a.ratio, a.limit, a.gates[0], a.box, top, "gates"))
+    return out
+
+
 def job(gds, top, work, pdk="sky130A"):
     """{"cmd", "cwd"}: the Magic run for ``top`` in ``gds`` (for a QProcess; ``check`` runs it here)."""
     work = os.path.abspath(work)
@@ -151,7 +197,8 @@ def job(gds, top, work, pdk="sky130A"):
 
 
 def read(log, top, pdk="sky130A", gds=""):
-    """The Antenna from a run's output (stdout and stderr: Magic prints the violations on stderr)."""
+    """The Antenna from a run's output (stdout and stderr: Magic prints the violations on stderr) and, when ``gds``
+    is given, from the measurement of every gate in it."""
     line = magic_failure(log)
     if line:
         raise RuntimeError("Magic antenna check did not read %s (%s): Magic reported %r" % (top, gds, line))
@@ -164,7 +211,7 @@ def read(log, top, pdk="sky130A", gds=""):
     if m is None or (int(m.group(1)) > 0) != bool(found):
         raise RuntimeError("Magic antenna check: %s feedback markers but %d violations read from the log"
                            % (m.group(1) if m else "no count of", len(found)))
-    return Antenna(top, pdk, found, log)
+    return Antenna(top, pdk, add_gates(found, gds, top, pdk) if gds else found, log)
 
 
 def check(gds, top, work=None, pdk="sky130A", timeout=3600):

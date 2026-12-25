@@ -115,6 +115,9 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Verify > Check against template...** (TPO-3): on that new layout it lists the seven unconnected pins and pads
   without asking for a file. Click a finding: KLayout zooms to it. Move a device over the outline's edge and run it again:
   the device is listed; undo and run it once more: it is gone.
+- [ ] **Route > Fix antennas with jumps** (RTE-14): on a cell with a long hand-routed met1 wire on a gate, run Verify >
+  Tapeout checks, then this; the jump appears next to the gate and the status bar names it, one Undo takes it back. Select
+  another wire first: only its net changes.
 - [ ] **Fill on a chip-sized layout:**
   `python3 -m klayout_tools.verify.fill chip.gds --fill chip_fill.gds --merge chip_filled.gds` and the same with `--pdk gf180mcuD`; open the merged GDS and look at the fill.
   From Python, a 1000 × 900 µm chip of 48 bucks filled in 305 s within every density limit.

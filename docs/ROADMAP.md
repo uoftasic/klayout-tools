@@ -165,7 +165,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-11 | Wire width per route (first step before RTE-7): a width for the leg being drawn in the Route tool (`[` / `]` or a width field, snapped to the grid, never below the minimum) and a `width` argument to the maze router and Route all; clearances, dressing and checks sized from that width instead of the layer's minimum; a layer change on a wide wire gets a via array sized to the wire (the VIA_STACK cut rules); the width kept in the branch record so Move Routed, Unroute and RTE-10 keep it (done: the engine, `[` `]` and Route width in the Route tool, via arrays with gf180mcuD's array spacing, the width kept on the branch, clean in both decks on both PDKs; the keys checked under Xvfb, every route suite passing; left: Move with routing on a wide branch of a reference design, where 1 um routes refuse to move while thinner ones do, see TO_TEST.md) | Partial | Should | 0.25 | — | [routing.md](guide/routing.md#wire-width) |
 | RTE-12 | Unroute connection: click a wire and remove only the stretch between the two nearest junctions (a tee, a via stack to other routing, or a device or block pin), whatever order the branches were drawn in; Unroute branch refuses or takes too much when a later branch landed on the one clicked. Junctions from the routed metal's connectivity, not from branch tags; what is left dangling goes the way Remove stubs takes it; one undo step | Done | Should | — | — | [routing.md](guide/routing.md#unroute-a-connection) |
 | RTE-13 | Faster editing on mid-size designs: lag in the Route tool and while routing on designs as small as the Miller OTA. The fixes S-17 points to (likely: incremental extraction after a route instead of the whole cell, connectivity re-checked only around what changed, previews built on a cached grid) (done: bounded searches with a shared budget, byte-sized grid masks and an exact 3D heuristic, a second, longer search in Route all for the nets that reached the limit, the hover grid no longer rebuilt on every move, capped Ctrl-hover previews, Remove stubs on cached cell abstracts (V. Prajapati); a hover over a spot no wire can reach fails at once: on the Miller OTA such previews took 63 ms on average and up to 272 ms, now 1 ms and 6 ms; Move Routed previews wait for the cursor to rest (twice the last plan's time, up to 0.8 s) and are kept per offset, so a drag no longer stalls on a plan per grid step (0.22 s per plan on the Miller OTA, 0.51 s with 2 um wires). the router's extraction now runs on the placed cells' cached abstracts (Move Routed plans share them with their scratch copy): a plan on the buck 5.0 s on average to 1.2 s, on the Miller OTA with 2 um wires 0.51 s to 0.34 s. Left: the maze search and grid build per reconnecting wire, which now dominate) | Partial | Should | 0.75–1.5 | S-17 | — |
-| RTE-14 | Fix an antenna by hand: on a hand-routed trace (or from a marker of the antenna check, PLT-6), add the PDK's antenna diode at the gate end and wire it to the trace, or break the trace with a jump to a higher metal near the gate; placed through the router so it is DRC clean, one undo step, the antenna check run again on the net | Planned | Should | 0.5–1 | PLT-6 | — |
+| RTE-14 | Fix antennas: a jump to the metal above next to each gate whose antenna ratio is too high, in the wires the router drew, DRC-checked, in one undo step; every gate of a net measured, in the antenna check too (Magic checks one). Where no jump fits, the PDK's antenna diode goes in through the schematic | Done | Should | — | — | [routing.md](guide/routing.md#fix-antennas) |
 | RTE-15 | Routing order: priority groups of nets (set like a layer list in Route > Routing order...) that Route all routes first, group by group, then the rest; stored in the link | Done | Should | — | — | [routing.md](guide/routing.md#routing-order) |
 | RTE-16 | Wiring keeps clear of MIM capacitors: the router, the Route tool, Drag Segment, Move Routed and Grow small metal know the distances of cuts and of the bottom plate's metal to a capacitor, on both PDKs | Done | Must | — | — | [routing.md](guide/routing.md#how-it-routes) |
 
@@ -380,7 +380,7 @@ Summed from the item rows above (backlog and investigations not included):
 |---|---|---|
 | SCH | 3.25–3.75 | — |
 | PLC | 3.5 | — |
-| RTE | 11.75–15.75 | — |
+| RTE | 11.25–14.75 | — |
 | VER | 2.5–4 | — |
 | MAT | 6.75 | — |
 | GEN | 4.5 | — |
@@ -392,7 +392,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 62.35–75.85** | **1.25–1.75** |
+| **Total** | **about 61.85–74.85** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

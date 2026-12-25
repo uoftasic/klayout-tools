@@ -130,6 +130,42 @@ def _report(view, routes, failed, note=""):
     return msg
 
 
+def show_layers(view):
+    """Add the metals and cuts that hold shapes in the view's cell but have no entry in its layer panel: a wire on a
+    metal the layout did not use before would be there and not be seen (a view opened without the PDK's layer file).
+    Called inside an edit's transaction: changed outside one, the layer list makes KLayout drop the undo history."""
+    from klayout_tools import pdk as pdk_rules
+    from klayout_tools.core import pdk as core_pdk
+    cv = view.active_cellview()
+    pdk = core_pdk.current(cv)
+    if pdk not in pdk_rules.NAMES:
+        return []
+    table, layout = pdk_rules.get(pdk), cv.layout()
+    shown = set()
+    it = view.begin_layers()
+    while not it.at_end():
+        node = it.current()
+        if not node.has_children() and node.cellview() in (-1, cv.index()):
+            shown.add((node.source_layer, node.source_datatype))
+        it.next()
+    added = []
+    if (-1, -1) in shown:                    # an entry for every layer (*/*)
+        return added
+    for name in (n for metal, cut, _, _ in table.stack for n in (metal, cut) if n):
+        layer = tuple(table.layer(name))
+        li = layout.find_layer(*layer)
+        if li is None or layer in shown or cv.cell.bbox_per_layer(li).empty():
+            continue
+        node = pya.LayerPropertiesNode()
+        node.source = "%d/%d@%d" % (layer + (cv.index() + 1,))
+        node.name = name
+        node.frame_color = node.fill_color = COLOURS.get(name, 0x808080)
+        node.dither_pattern = 5
+        view.insert_layer(view.end_layers(), node)
+        added.append(name)
+    return added
+
+
 def _run(view, title, work, note=lambda: ""):
     """``work(layout, cell, sidecar, table)`` -> ([Route], failed) as one undo step, then the check; ``note()``
     is added to the report."""
@@ -140,6 +176,7 @@ def _run(view, title, work, note=lambda: ""):
     try:
         with working(title):
             routes, failed = work(*ctx)
+        show_layers(view)
     finally:
         view.commit()
     _sdl().check(show_browser=False)
@@ -542,6 +579,41 @@ def unroute_shorted(view):
     return _unroute(view, "Unroute shorted nets", nets_of)
 
 
+def fix_antennas(view):
+    """Draw a jump to the metal above next to every gate whose antenna ratio is too high (``route.jumps``), in one
+    undo step; with wires selected, only on their nets. Returns (jumps, failed) as ``jumps.repair`` does."""
+    from . import jumps
+    mw = pya.Application.instance().main_window()
+    ctx = _context(view)
+    if ctx is None:
+        return None
+    layout, cell, _, table = ctx
+    within = {}
+    for o in view.object_selection:
+        if o.is_cell_inst() or o.cv_index != view.active_cellview().index():
+            continue
+        info = layout.get_info(o.layer)
+        name = table.layer_name((info.layer, info.datatype))
+        if name is not None and not o.shape.is_text():
+            within.setdefault(name, pya.Region()).insert(o.shape.polygon.transformed(o.trans()))
+    view.transaction("Fix antennas")
+    try:
+        view.object_selection = []
+        done, failed = jumps.repair(layout, cell, table, within or None)
+        show_layers(view)
+    finally:
+        view.commit()
+    _recheck()
+    if not done and not failed:
+        msg = "every gate is within its antenna limits" + (" on the selected wires" if within else "")
+    else:
+        msg = "; ".join((["%d jump%s drawn (%s)" % (len(done), "" if len(done) == 1 else "s", ", ".join(
+            "%s over %s at (%.1f, %.1f) um" % (p.over, p.metal, p.at.x, p.at.y) for p in done[:3]))] if done else [])
+            + ["%s: %s" % (a.describe(), why) for a, why in failed[:3]])
+    mw.message("Fix antennas: " + msg, 15000)
+    return done, failed
+
+
 def grow_small(view):
     """Metal pieces under the minimum area grown to it (``maze.fix_min_area``), one undo step."""
     ctx = _context(view)
@@ -763,6 +835,7 @@ class RoutePlugin(pya.Plugin):
             self.view.transaction("Place maze leg")
             try:
                 w.commit_leg(leg)
+                show_layers(self.view)
             finally:
                 self.view.commit()
             if not leg.finish:
@@ -803,6 +876,7 @@ class RoutePlugin(pya.Plugin):
         failed = None
         try:
             leg = self.wiring.commit(p, maze=self.maze_cursor)
+            show_layers(self.view)
         except maze.NoRoute as e:
             failed = e
         finally:
@@ -1098,6 +1172,7 @@ ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "maze_destin
               "move_routed": "route.move_routed", "drag_segment": "route.drag_segment", "remove_stubs": "route.remove_stubs",
               "reconnect_rings": "route.reconnect_rings", "adopt_wiring": "route.adopt_wiring",
               "route_ports": "route.label_ports", "route_area": "route.grow_small_metal",
+              "fix_antennas": "route.fix_antennas",
               "route_width": "route.width", "routing_order": "route.order"}
 
 
@@ -1133,7 +1208,8 @@ def install(schematic_ui):
                                       ("drag_segment", "Drag route segment", None,
                                        lambda view: view.switch_mode(DRAG_TOOL)),
                                       ("route_ports", "Label ports", None, label),
-                                      ("route_area", "Grow small metal to minimum area", None, grow_small)):
+                                      ("route_area", "Grow small metal to minimum area", None, grow_small),
+                                      ("fix_antennas", "Fix antennas with jumps", None, fix_antennas)):
         action_id = ACTION_IDS[name]
         a = pya.Action()
         a.title = title

@@ -84,15 +84,8 @@ class Result:
         return text
 
 
-def extract(layout, top, table):
-    """(LayoutToNetlist, {layer name: Region}) over the PDK's conductor stack, flat.
-
-    The regions are not merged up front: LayoutToNetlist joins overlapping shapes itself, booleans merge their
-    operands, and merging the device cells' contact and via arrays was a third of the check. Callers that walk
-    a region's polygons merge first (``each_merged``, ``.merged()``).
-
-    Flat on purpose: hierarchical (deep) extraction would be faster, but ``probe_net`` then returns the net of
-    the device cell, the same one for every copy of that cell, so unconnected copies would look connected."""
+def conductors(layout, top, table):
+    """{layer name: Region} of the PDK's conductors and cuts, flat, without the device bodies that are not wires."""
     def region(name):
         li = layout.find_layer(*table.layer(name))
         return db.Region(top.begin_shapes_rec(li)) if li is not None else db.Region()
@@ -102,6 +95,19 @@ def extract(layout, top, table):
     for layer, marker in table.cut_out:          # resistor bodies, cuts on a MIM top plate
         if layer in regions and marker in table.layers:
             regions[layer] = regions[layer] - region(marker)
+    return regions
+
+
+def extract(layout, top, table):
+    """(LayoutToNetlist, {layer name: Region}) over the PDK's conductor stack, flat.
+
+    The regions are not merged up front: LayoutToNetlist joins overlapping shapes itself, booleans merge their
+    operands, and merging the device cells' contact and via arrays was a third of the check. Callers that walk
+    a region's polygons merge first (``each_merged``, ``.merged()``).
+
+    Flat on purpose: hierarchical (deep) extraction would be faster, but ``probe_net`` then returns the net of
+    the device cell, the same one for every copy of that cell, so unconnected copies would look connected."""
+    regions = conductors(layout, top, table)
     diff, poly = table.gate
     regions["sd"] = regions[diff] - regions[poly]
     del regions[diff]

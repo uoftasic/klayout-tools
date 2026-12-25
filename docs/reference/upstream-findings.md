@@ -271,3 +271,22 @@ and the overlay layout klayout-tools adds to each view (`view.create_layout` mak
 top cell is set). In these runs the warning was the only effect: the panel refreshed without error once the active
 cellview had a cell. Suggested fix:
 treat `cv.cell is None` in `_view` like no layout.
+
+## Found while repairing antennas (roadmap RTE-14, `tests/designs/test_antenna.py`)
+
+### 41. Magic: `antennacheck` skips gates and counts metal above the layer being checked
+
+Kind: bug (a violation passes; others are reported that are none). Status: not filed. Magic 8.3.706,
+`extflat/EFantenna.c`, unchanged on `master` when it was read (2026-12-25).
+
+* `antennacheckVisit` marks the gate's net visited and measures from that gate only. Two gates joined by met2, with a
+  long met1 wire on one of them: when the devices are visited in the wrong order, the met1 pass starts at the other
+  gate, finds little metal, and the violation is not reported. Suggested fix: keep the visited mark per gate and plane,
+  set on all the gates the connectivity search of that plane reached.
+* To stop at the plane being checked, only the first contact type found on it has its connections cut (`break` after
+  it; the comment says more may exist). gf180mcuD's `mimcc` comes before `via4` on metal4, so metal4 always includes
+  metal5. Stacked contact types are missed too: a via3 on top of a via2 makes gf180mcuD metal3 include metal4, and an
+  mcon over a licon makes sky130A li include met1. Suggested fix: cut the connections of every contact type on the plane.
+* On sky130A a gate net that reaches met5 through one via4 is reported at metal4 with a ratio of 948 (limit 400),
+  with 1.6 µm square pads and nothing else on the net. The same net up to met4 passes. The likely cause is the cut
+  area added to the metal's sidewall area in `antennaAccumFunc`; not confirmed.

@@ -45,6 +45,16 @@ MIM_TOP = {"cap_mim_2p0fF": "metal5"}
 MIM_KEEPOUT = {"fusetop": ("metal4", "fusetop_met4_s", {"via3": "fusetop_via3_s", "via4": "fusetop_via4_s"},
                            "fusetop_plate_grow", "fusetop_plate_s")}
 
+# Antenna rules (see sky130A.py), from libs.tech/magic/gf180mcuD.tech
+ANTENNA = {
+    "poly2": ("sidewall", 0.2, 200, None, 0), "contact": ("surface", 0, 10, None, 0),
+    "metal1": ("sidewall", 0.55, 400, None, 0), "via1": ("surface", 0, 20, None, 0),
+    "metal2": ("sidewall", 0.55, 400, None, 0), "via2": ("surface", 0, 20, None, 0),
+    "metal3": ("sidewall", 0.55, 400, None, 0), "via3": ("surface", 0, 20, None, 0),
+    "metal4": ("sidewall", 0.55, 400, None, 0), "via4": ("surface", 0, 20, None, 0),
+    "metal5": ("sidewall", 1.0025, 400, None, 0),
+}
+
 RULES = {
     "comp_w": R(0.22, "DF.1a", "drm", kind="width", on="comp"),
     "comp_s": R(0.28, "DF.3a", "drm", kind="space", on="comp"),

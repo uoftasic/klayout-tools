@@ -43,6 +43,7 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Make wiring editable | Give wiring the Route tool didn't draw (a design script's, or drawn by hand) branch tags, so moves and unrouting work on it |
 | Reconnect floating rings | Route every guard ring the connectivity check finds floating back to the body net of the devices inside it ([generators.md](generators.md#guard_ring)) |
 | Move with routing | Enter Move Routed mode to nudge or drag a linked device and reconnect its routing |
+| Fix antennas with jumps | Next to each gate whose antenna ratio is too high, a jump to the metal above ([Fix antennas](#fix-antennas)) |
 | Label ports | A label (and pin) for each schematic port on its net's metal, so LVS sees the ports. A port that already has its label on metal (a cell template's pin) gets no second one; if that metal is not connected to the net, the message names the port |
 
 `tests/gui` checks the Route keys against KLayout's default shortcuts. Completed wires and automatic routes
@@ -313,6 +314,29 @@ Route tool) is never touched.
 a terminal that moved to another net leaves the old routing joining two nets, which Check connectivity reports as
 a short. It removes the routing of every shorted net, so **Route all flight lines** can route them again
 (`tests/route/test_nets.py`).
+
+### Fix antennas
+
+While a metal is etched, a long wire on it charges every gate it is already joined to. **klayout-tools > More tools >
+Route > Fix antennas with jumps** measures each gate of the cell against the PDK's antenna limits, layer by layer, and
+where a metal's ratio is too high breaks the wire next to the gate and bridges the gap on the metal above. The long part
+is then joined to the gate only once its own metal is finished. The netlist stays the same.
+
+* With wires selected, only their nets are changed; otherwise the whole cell. All jumps are one undo step.
+* A net with gates at both ends of the wire gets a jump at each.
+* A jump goes into wires the router drew, at their width, and is checked for width, spacing, area and shorts like a
+  dragged run. The status bar lists the jumps and, for a gate it could not help, the reason: metal in a device or
+  block, a wire without a centreline record (drawn by hand, or adopted), no room, or no metal above (the
+  layout's highest metal, [layout limits](schematic.md)).
+* Where no jump fits, connect an antenna diode: add it in the schematic between the gate's net and the body (on
+  sky130A `sky130_fd_pr/diode.sym`, model `diode_pw2nd_05v5`), run **Update from schematic (ECO)** and route it on
+  the long wire's metal or below. It has to be in the schematic, or LVS reports it as an extra device.
+
+Then run **Verify > Tapeout checks (density, antenna)**. It uses the same measurement besides Magic's own
+([schematic.md](schematic.md#overlays-and-the-tapeout-gds)). In Python: `route.jumps.repair(layout, cell, table)`, and
+`schematic.antennas.violations(layout, cell, table)` for the measurement. On sky130A (met1,
+met3) and gf180mcuD (metal1, metal3), 219 µm wires from a pad to one or two gates had ratios of 1480 to 3480 (limit 400). The jumps
+bring every gate within the limit, LVS still matches in both engines and neither DRC reports more errors than before.
 
 ### Move Routed
 

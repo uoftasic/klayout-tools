@@ -447,13 +447,15 @@ On sky130A the ring (Magic's `sky130_gen_sealring.py`) sits 6 µm outside the ou
 
 To keep fill out of an area (an inductor, a sensitive node, a pad), draw it on the fill-keepout overlay: **klayout-tools > More tools > Verify > Draw fill keepout** adds that layer (255/40, in the Overlays group), selects it and starts the box tool. Fill leaves out every fill shape touching a keepout, and Save tapeout GDS leaves the keepouts out like the other overlays. In Python, `fill.generate(..., keepouts=[DBox, ...])` adds more. On a 1 × 0.9 mm test chip of 15 % stripes it took 90 s and brought all 175 failing windows within the limits. On gf180mcuD the fill is the PDK's own KLayout script (`fill_all.rb`, run with `--pdk gf180mcuD`); keepouts are also drawn on NDMY (111/5), so the script fills around them and its DCF.1a rule (every gap of 20 µm or more needs dummy COMP) excepts them. On sky130A, check filled layouts with Magic DRC: the PDK's KLayout deck reads only the drawing datatypes, so fill (xx/28) passes it unchecked.
 
-The antenna check, with Magic, on sky130A and gf180mcuD:
+The antenna check, on sky130A and gf180mcuD:
 
 ```sh
 python3 -m klayout_tools.verify.antenna chip.gds [--top CELL] [--pdk sky130A] [--rdb antenna.lyrdb]
 ```
 
-Magic extracts the cell and runs `antennacheck` against the PDK's antenna rules, as the PDK's `check_antenna.py`, and each violation is listed with its layer, effective ratio and limit, and the gate and the antenna it reaches (both as markers with `--rdb`). It exits 1 on a violation. Magic prints the violations only in its debug mode, so a plain run looks clean; the check counts Magic's markers too and stops with an error if they disagree with what it read. Every reference layout passes.
+Magic extracts the cell and runs `antennacheck` against the PDK's antenna rules, as the PDK's `check_antenna.py`, and each violation is listed with its layer, effective ratio and limit, and the gate and the antenna it reaches (both as markers with `--rdb`). It exits 1 on a violation. Magic prints the violations only in its debug mode, so a plain run looks clean; the check counts Magic's markers too and stops with an error if they disagree with what it read.
+
+Magic checks each net from one of its gates. A second gate that only a higher metal joins to the first is left out, whatever hangs on its lower metals. So the check also measures every gate itself, from poly up, against the same limits (`schematic.antennas`; the two agree within 0.1 % on li to met4 and within 0.6 % on met5). A violation that either finds counts, and the list says when only one of them did. Some that only Magic reports are not real, because it includes the metal above: a jump on top of a via stack (sky130A li, gf180mcuD metal3), any gate wire on gf180mcuD metal4 that continues on metal5, and on sky130A a gate that reaches met5 through a via4 ([upstream findings](../reference/upstream-findings.md), entry 41). Every reference layout passes. **Route > Fix antennas with jumps** repairs them ([routing.md](routing.md#fix-antennas)).
 
 While editing, Live DRC and **DRC visible area** mark
 each failed PCell on the canvas ("PCell failed: <its message>"), and the sidebar's Issues tab lists it with the

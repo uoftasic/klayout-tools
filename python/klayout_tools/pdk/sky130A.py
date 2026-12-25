@@ -261,6 +261,21 @@ DRC_DECK = ("libs.tech/klayout/drc/sky130A_mr.drc", "top_cell",
 # EM limits (mA per cut): the open PDK publishes none (x.4 names the guideline only).
 EM_MA_PER_CUT = {}
 
+# Antenna rules, from the ``antenna`` and ``height`` lines of libs.tech/magic/sky130A.tech
+# (``tests/pdk/test_antenna.py`` compares them): layer -> (how the metal is counted, thickness um, limit, then what a
+# net joined to a diffusion adds to the limit: a constant, or None for no limit, and an amount per um2 of diffusion).
+# ``sidewall``: perimeter x thickness of the layer joined to the gate, over the gate area; ``surface``: the area of the
+# cuts over it.
+ANTENNA = {
+    "poly": ("sidewall", 0.18, 50, None, 0), "licon": ("surface", 0, 3, None, 0),
+    "li": ("sidewall", 0.10, 75, 0, 450), "mcon": ("surface", 0, 3, 0, 18),
+    "met1": ("sidewall", 0.36, 400, 2200, 400), "via": ("surface", 0, 3, 0, 18),
+    "met2": ("sidewall", 0.36, 400, 2200, 400), "via2": ("surface", 0, 6, 0, 36),
+    "met3": ("sidewall", 0.845, 400, 2200, 400), "via3": ("surface", 0, 6, 0, 36),
+    "met4": ("sidewall", 0.845, 400, 2200, 400), "via4": ("surface", 0, 6, 0, 36),
+    "met5": ("sidewall", 1.26, 400, 2200, 400),
+}
+
 # Pattern density (roadmap PLT-6), as libs.tech/magic/check_density.py checks it: cover per 70 um tile,
 # averaged over every 700 x 700 um window stepped by 70 um, and over the whole layout. Each layer counts its
 # drawn, pin and fill shapes (Magic's density style: fom_all = alldiff,fomfill and so on; fill layers from

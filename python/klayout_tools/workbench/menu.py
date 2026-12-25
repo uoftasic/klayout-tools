@@ -56,7 +56,7 @@ FOLDERS = [
     ("route", "Route", ["route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection",
                         "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
                         "route.label_ports",
-                        "route.grow_small_metal"]),
+                        "route.grow_small_metal", "route.fix_antennas"]),
     ("verify", "Verify", ["verify.drc_visible", "verify.drc_live", "verify.drc_clear", "schematic.locate_short",
                           "schematic.locate_open", "verify.lvs", "verify.signoff", "verify.erc", "verify.tapeout_checks",
                           "verify.fill_keepout", "verify.limits", "verify.template"]),

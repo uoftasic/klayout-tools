@@ -60,7 +60,7 @@ class TestSdlGui(unittest.TestCase):
             route = ["Route tool", "Route all flight lines", "Route width...", "Routing order...", "Maze to destination", "Unroute branch", "Unroute connection",
                      "Unroute shorted nets", "Remove stubs", "Reconnect floating rings", "Make wiring editable",
                      "Move with routing", "Drag route segment", "Label ports",
-                     "Grow small metal to minimum area"]
+                     "Grow small metal to minimum area", "Fix antennas with jumps"]
             folders = [
                 ["Schematic", ["New layout from template...", "Import schematic...",
                                "Update from schematic (ECO)...", "Check connectivity",
@@ -108,7 +108,7 @@ class TestSdlGui(unittest.TestCase):
                 "rtl.preview_pdn", "rtl.suggest", "rtl.search_size", "rtl.shrink",
                 "rtl.apply_size", "rtl.place_pins", "rtl.check_pins", "rtl.harden", "rtl.status", "rtl.history", "rtl.open_openroad",
                 "route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
-                "route.label_ports", "route.grow_small_metal",
+                "route.label_ports", "route.grow_small_metal", "route.fix_antennas",
                 "verify.drc_visible", "verify.drc_live", "verify.drc_clear", "verify.save_tapeout", "verify.lvs",
                 "verify.rust_drc", "verify.rust_lvs", "verify.drc_live_rust",
                 "verify.pex", "verify.erc", "verify.signoff", "verify.tapeout_checks", "verify.fill_keepout", "verify.limits", "verify.template", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
