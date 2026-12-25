@@ -34,7 +34,7 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Hold Ctrl over a flight line | Shows the wire and via shapes with both chosen landing points marked |
 | Ctrl+click a flight line | Checks and commits the preview as one undo step. If the path changed, shows the new path for another click. |
 | Shift+click a flight line | Routes every flight line of its net, shortest first |
-| Route all flight lines (Ctrl+Alt+R) | Every flight line of every net, shortest first |
+| Route all flight lines (Ctrl+Alt+R) | Every flight line of every net, shortest first. A net whose search reached its limit is searched further once the others are routed |
 | Maze to destination | Lock a destination for the active wire and maze-route through cursor waypoints |
 | Unroute branch | Enter Unroute mode, then click a wire or via in the active cell to remove its branch in one undo step; Shift+click removes its whole net |
 | Unroute connection | The same Unroute mode, but a click removes only the stretch between the wire's two nearest junctions, whatever order its branches were drawn in (see [Unroute a connection](#unroute-a-connection)) |
@@ -233,8 +233,11 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
 * Speed (RTE-13, partly done): searches are bounded (`maze.MAX_CELLS` grid cells, `maze.MAX_EXPAND` steps shared
   across a connection's windows and retries), Ctrl-hover previews are capped and a failed one isn't retried on
   every move (the status bar says why while the cursor stays on the line; a preview stopped by the cap says that
-  Ctrl+click searches further), and a plain hover over a spot no wire can reach fails at once. A profile of what else grows with
-  the design (S-17) comes next.
+  Ctrl+click searches further). Route all tries the flight lines that reached the limit once more at the end, 8 times
+  further (`maze.RETRY_FACTOR`), and stops after three such searches in vain (`maze.RETRY_FAILURES`; up to about
+  25 s each on a small sky130A cell). A net still open next to a tight device, such as a two-finger FET with L = 0.15,
+  can route when it and its neighbour nets come first in the [routing order](#routing-order). A plain hover over a
+  spot no wire can reach fails at once. A profile of what else grows with the design (S-17) comes next.
 * One width for every net a route or Route all touches. Next: width per net class from the constraint file
   (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
 * Differential and paired routing, symmetric routes.

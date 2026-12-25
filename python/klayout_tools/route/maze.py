@@ -57,6 +57,9 @@ VIA_COST = 1.0
 RETRIES = 3            # searches again, around what the last one broke
 MAX_CELLS = 12_000_000  # default 3D grid cap (~72 MB buffers; covers ~85x85 um at 50 nm pitch)
 MAX_EXPAND = 250_000   # default A* node-expansion cap across windows and retries
+LIMIT_REACHED = "search limit reached"
+RETRY_FACTOR = 8       # Route all searches a flight line that reached the cap once more, this much further
+RETRY_FAILURES = 3     # and stops trying again after this many such searches found nothing (some 25 s each)
 
 
 class NoRoute(RuntimeError):
@@ -378,7 +381,7 @@ class Router:
                 last = last or NoRoute("route search window too large")
                 continue
             if budget[0] <= 0:
-                last = last or NoRoute("search limit reached")
+                last = last or NoRoute(LIMIT_REACHED)
                 break
             try:
                 r = self._route(na, nbs, window, net_name, budget=budget)
@@ -549,7 +552,7 @@ class Router:
             if budget is not None and budget[0] <= 0:
                 if best is not None:
                     return best
-                raise NoRoute("search limit reached")
+                raise NoRoute(LIMIT_REACHED)
             try:
                 path = self._search(wire, via, start, goal,
                                     limit=budget[0] if budget is not None else MAX_EXPAND, _budget=budget)
@@ -651,7 +654,7 @@ class Router:
                     continue
                 expanded += 1
                 if expanded > limit:
-                    raise NoRoute("search limit reached")
+                    raise NoRoute(LIMIT_REACHED)
                 if isgoal[i]:
                     path = []
                     while i != -1:
@@ -885,28 +888,43 @@ class Router:
 def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, limit=MAX_EXPAND, priority=None, **kw):
     """Route the flight lines of ``sdl.check`` (of ``nets``, or all) one at a time, inserting each and checking
     again: by priority group (``priority`` [[net, ...], ...], else the link's ``route_priority``; nets in no
-    group last), and within a group the shortest first. ``width=`` (um) routes them all at that wire width
-    (``Router``). Returns ([Route], [(net, reason)])."""
+    group last), and within a group the shortest first. The nets with a flight line whose search reached ``limit``
+    are tried once more at the end, ``RETRY_FACTOR`` times further, until ``RETRY_FAILURES`` of these searches have
+    failed. ``width=`` (um) routes them all at that wire
+    width (``Router``). Returns ([Route], [(net, reason)]), the reasons of the nets still open."""
     from klayout_tools.schematic import check
     from . import priority as prio
     order = prio.rank(prio.groups(sidecar) if priority is None else priority)
     router = Router(layout, top, table, **kw)
-    done, failed, tried = [], [], set()
+    misses = 0
+    done, failed = [], {}               # failed: {flight line: reason}
+    again = None                        # the failures being tried again, once every flight line had its turn
     while True:
         res = check.check(layout, top, sidecar, table)
         todo = sorted(((order(net), p.distance(q), net, a, b, p, q)
                        for net, pairs in res.pairs.items()
                        if nets is None or net in nets
                        for (a, b), (p, q) in zip(pairs, res.opens[net])
-                       if (net, str(a.at), str(b.at)) not in tried), key=lambda t: t[:3])
+                       if (net, str(a.at), str(b.at)) not in failed), key=lambda t: t[:3])
+        if again is not None and misses >= RETRY_FAILURES:
+            failed = {**again, **failed}
+            todo = []
         if not todo:
-            return done, failed
+            if again is None:
+                again = {line: why for line, why in failed.items() if why == LIMIT_REACHED and line[0] in res.pairs}
+                if again:
+                    nets = {line[0] for line in again}
+                    limit = (MAX_EXPAND if limit is None else limit) * RETRY_FACTOR
+                    failed = {line: why for line, why in failed.items() if line not in again}
+                    continue
+            return done, [(line[0], why) for line, why in failed.items() if line[0] in res.pairs]
         _, _, net, a, b, p, q = todo[0]
-        tried.add((net, str(a.at), str(b.at)))
         try:
             done.append(router.route(a, b, net, insert=True, focus=(p, q), max_cells=max_cells, limit=limit))
         except NoRoute as e:
-            failed.append((net, str(e)))
+            failed[(net, str(a.at), str(b.at))] = str(e)
+            if again is not None:
+                misses += 1
 
 
 def net_terminals(layout, top, sidecar, table):
