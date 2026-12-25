@@ -214,7 +214,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | PWR-3 | `ron` and `gate` for any net or device (pad to device), with the same heatmap | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#any-net-pad-to-devices-pwr-3) |
 | PWR-4 | EM/IR from simulated currents (CACE/ngspice branch currents mapped onto nets, `ron.Mesh` for density and IR); limits as inputs flagged unverified | Done | Must | — | — | [power-analysis.md](guide/power-analysis.md#em-and-ir-from-simulated-currents-pwr-4) |
 | PWR-5 | Power and general ERC: voltage-aware spacing, latch-up for any layout, SOA, ESD clamp path, floating gates and wells, missing taps (left: ESD clamp paths) | Partial | Should | 0.25 | — | [erc.md](guide/erc.md) |
-| PWR-6 | Average power and power density from a transient simulation, mapped onto the layout | Planned | Should | 1 | PWR-4 | — |
+| PWR-6 | Average power and power density from a transient simulation, mapped onto the layout | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#where-the-power-goes-loss-pwr-6) |
 | PWR-7 | PWR_FINGER on gf180mcuD (`nfet_03v3`, `pfet_03v3`, `nfet_05v0`, `pfet_05v0`; metal2 or metal2+metal3 buses, body tied to the source or its own B pin; one tile): DRC-clean in KLayout and Magic, LVS-matched in KLayout and netgen; Ron, Ron·area and Ron·Qg from `finger.point` with gf180's resistances and models | Done | Should | — | — | [pwr-finger.md](guide/pwr-finger.md#on-gf180mcud) |
 | PWR-12 | PWR_FINGER on IHP SG13G2 (split from PWR-7 so the gf180mcuD part does not wait on PDK-1) | Planned | Should | 0.5–1 | PDK-1 | — |
 | PWR-13 | Qg with the gate wiring: the gate net's capacitance from kpex added to the model's charge, in `finger.point` and `sweep.point` on both PDKs, and HW_FET compared with PWR_FINGER again | Done | Should | — | — | [power-analysis.md](guide/power-analysis.md#qg-with-the-gate-wiring-pwr-13) |
@@ -384,7 +384,7 @@ Summed from the item rows above (backlog and investigations not included):
 | VER | 2.5–4 | — |
 | MAT | 6.75 | — |
 | GEN | 4.5 | — |
-| PWR | 7.75–10.25 | PWR-1 |
+| PWR | 6.75–9.25 | PWR-1 |
 | RTL | 6.75–8.75 | — |
 | SIM | 2 | — |
 | PDK | 6.5–9.5 | — |
@@ -392,7 +392,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 61.35–74.35** | **1.25–1.75** |
+| **Total** | **about 60.35–73.35** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

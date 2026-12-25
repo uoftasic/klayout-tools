@@ -201,6 +201,8 @@ def main():
     if jobs_n > 1:
         env.setdefault("KT_DECK_THREADS", "2")
         env.setdefault("OMP_NUM_THREADS", env["KT_DECK_THREADS"])     # other OpenMP tools
+        # ngspice asks for the 8 threads its spinit sets, which side by side is many times slower than 2: a hard limit
+        env.setdefault("OMP_THREAD_LIMIT", env["KT_DECK_THREADS"])
     run_dir = tempfile.mkdtemp(prefix="check.", dir=os.environ.get("TMPDIR") or "/tmp")
     groups = plan(mode, a.mode)
     times = load_times()
