@@ -302,11 +302,12 @@ More tools > Rooms and the layout sidebar's Rooms folder.
 | Chain selected transistors in a row | Lines up two or more in the order that shares the most diffusion: each device is an edge between its source and drain nets, and an Euler trail through each connected group is a row with no break. The first device of the order stays where it is; each next one is abutted to the one before. Where no order can share, the next run starts 1 um to the right. The status bar gives the number of breaks and any pair that could not be abutted. One undo step |
 
 Each abutment is recorded on both instances (property `ABUT`, a JSON list `[[a, terminal, b, terminal], ...]`), so an
-undo of Abut or Chain takes the record back too; the sidecar's older `abut` list is read for layouts that have no such
-property yet. Check connectivity lists,
-as a warning, abutments that no longer hold: a device moved away, or an update from the schematic changed one
-width. Where the two cells' implants or wells leave a notch beside the shared strip (gf180mcuD's n+ stops 0.06 um
-short at each end, NP.2 wants 0.4), abut fills it in a small cell `ABUT_FILL_<a>_<b>` next to the devices.
+undo of Abut or Chain takes the record back too. Copy room and Make block from room take the abutments along: the
+swapped source and drain, the record and the implant fill (`tests/schematic/test_room_abut.py`). The sidecar's older
+`abut` list is read for layouts that have no such property yet. Check connectivity lists, as a warning, abutments that
+no longer hold: a device moved away, or an update from the schematic changed one width. Where the two cells' implants
+or wells leave a notch beside the shared strip (gf180mcuD's n+ stops 0.06 um short at each end, NP.2 wants 0.4), abut
+fills it in a small cell `ABUT_FILL_<a>_<b>` next to the devices.
 The devices must be MOS of the same cell with the same width, with `guard=0` (rings per group: Generate shared well
 and taps), and with gates running up and down. Tested on sky130A and gf180mcuD n- and p-channel pairs, one and two
 fingers: no DRC finding beyond what the cells show apart, and both LVS engines match

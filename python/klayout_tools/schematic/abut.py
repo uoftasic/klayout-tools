@@ -160,11 +160,49 @@ def _fill_name(a, b):
     return "ABUT_FILL_%s_%s" % (a.replace("/", "_"), b.replace("/", "_"))
 
 
+def _fill(layout, top, a, b):
+    """The implant fill cell of the abutment of ``a`` and ``b`` in ``top``, or None. Another cell of the layout may
+    have one for devices of the same names: KLayout then calls it ``<name>$1``."""
+    name = _fill_name(a, b)
+    for index in top.each_child_cell():
+        cell = layout.cell(index)
+        if cell.name == name or (cell.name.startswith(name + "$") and cell.name[len(name) + 1:].isdigit()):
+            return cell
+    return None
+
+
 def remove_fill(layout, top, a, b):
     """Delete the implant fill cell of the abutment of ``a`` and ``b`` (and its instance), if there is one."""
-    cell = layout.cell(_fill_name(a, b))
+    cell = _fill(layout, top, a, b)
     if cell is not None:
         layout.delete_cell(cell.cell_index())
+
+
+def carry(layout, source, target, sidecar, names, trans):
+    """The abutments among the devices ``names`` ({device in cell ``source``: device in cell ``target``}), whose
+    instances ``trans`` moves from one to the other (a room copied, a room made a block): which devices have source and
+    drain swapped, the records, and the implant fills. The target devices' own are dropped first."""
+    have, goal = instances_by_name(source), instances_by_name(target)
+    names = {a: b for a, b in names.items() if a in have and b in goal}
+    kept, mine = [], set(names.values())
+    for r in records(target, sidecar if source is target else {}):
+        if mine & {r[0], r[2]}:
+            remove_fill(layout, target, r[0], r[2])
+        else:
+            kept.append(r)
+    for a, b in names.items():
+        _set_swap(goal[b], _swapped(have[a]))
+    for a, ta, b, tb in records(source, sidecar):
+        if a not in names or b not in names:
+            continue
+        kept.append([names[a], ta, names[b], tb])
+        fill = _fill(layout, source, a, b)
+        if fill is not None:
+            cell = layout.create_cell(_fill_name(names[a], names[b]))
+            for li in layout.layer_indexes():
+                cell.shapes(li).insert(db.Region(fill.shapes(li)).transformed(trans.to_itrans(layout.dbu)))
+            target.insert(db.CellInstArray(cell.cell_index(), db.Trans()))
+    _write(target, kept)
 
 
 def fill_implants(layout, top, table, a, ia, b, ib):
