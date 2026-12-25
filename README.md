@@ -14,7 +14,8 @@ New here? Run `python3 -m klayout_tools doctor` (or **klayout-tools > Check inst
 PDK, the known problems with a way round them, and the steps still done by hand.
 
 For headless use, the [scripting guide](docs/guide/scripting.md) covers plain Python, gdsfactory and gLayout, and
-[one command](docs/guide/target.md) runs all the checks of a cell from a file.
+[one command](docs/guide/target.md) runs all the checks of a cell from a file. [Another](docs/guide/tinytapeout.md) puts a cell on a Tiny Tapeout
+analog tile.
 
 The **Route** tool is the one toolbar button. The top-level **klayout-tools** menu lists the schematic-driven steps (Import
 schematic, Update from schematic, Check connectivity, Route all flight lines, Label ports, Live connectivity, Live

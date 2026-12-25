@@ -100,7 +100,7 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   `rtl/blocks.py` `accept_run` (instance origin vs room origin), `core/overlay_store.py` `sync_instances`.
 - [ ] **Compare library fit** on a gf180mcuD layout (RTL-9): one row per installed library.
 
-## Tapeout (PLT-6, TPO-1, TPO-2)
+## Tapeout (PLT-6, TPO-1 to TPO-4)
 
 - [ ] **Verify > Layout limits...** (TPO-1): on a sky130A layout set met3 and `*cap_mim*`. The Route tool refuses key `4`,
   Live DRC marks a met4 box drawn by hand, and the `Q` form of a VIA_STACK shows the error icon for a top metal of met4.
@@ -110,6 +110,8 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   `example_analog_cell.sym` appears beside the file. Open the symbol in xschem: the names are readable and don't overlap,
   and Symbol > Make schematic from symbol gives the seven ports. Import a schematic with those ports: flight lines run
   to the pins.
+- [ ] **Tiny Tapeout export** (TPO-4): push an exported project to a repository made from Tiny Tapeout's analog template and
+  see its `gds` and `precheck` actions pass; only the precheck scripts were run, locally.
 - [ ] **Verify > Check against template...** (TPO-3): on that new layout it lists the seven unconnected pins and pads
   without asking for a file. Click a finding: KLayout zooms to it. Move a device over the outline's edge and run it again:
   the device is listed; undo and run it once more: it is gone.
