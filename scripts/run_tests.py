@@ -52,7 +52,7 @@ tests.route.test_maze tests.route.test_limits tests.route.test_move tests.route.
 tests.matching.test_pattern tests.matching.test_checker
 tests.power.test_unit tests.power.test_ron tests.power.test_gate tests.power.test_erc
 tests.pex.test_pex.TestNetlist tests.sim.test_config.TestAssemble tests.sim.test_power_stage.TestTemplate
-tests.lvs.test_signoff_results.TestNetgenMatched tests.lvs.test_signoff_results.TestTclWord
+tests.lvs.test_open_ports tests.lvs.test_signoff_results.TestNetgenMatched tests.lvs.test_signoff_results.TestTclWord
 tests.designs.test_density tests.designs.test_magic_logs.TestMagicFailureLines
 """.split()
 

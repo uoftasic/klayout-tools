@@ -2,7 +2,8 @@
 
 ``mismatches(lvs)`` reads a ``klayout.db.LayoutVsSchematic`` (a KLayout deck's .lvsdb, see
 ``klayout_power_pcells.verify.klayout_lvs_read``) and lists every net, device and pin that does not match, with
-the layout side's bounding box where there is one, so a list can zoom to it. KLayout's netlist browser shows the
+the layout side's bounding box where there is one, so a list can zoom to it. ``open_ports(lvs, top)`` lists the
+schematic's ports that no net of the layout carries, which the comparison itself passes. KLayout's netlist browser shows the
 same report with full cross-highlighting.
 """
 
@@ -54,14 +55,44 @@ def _device_box(lvs, device):
     return db.DBox(at.x - 0.5, at.y - 0.5, at.x + 0.5, at.y + 0.5)
 
 
-def mismatches(lvs):
-    """[Mismatch] of the report, circuits first; nets, then devices, then pins within each circuit."""
+def open_ports(lvs, top):
+    """[(port, layout pin or "")]: the ports of the schematic's circuit ``top`` that no pin of that name in the layout
+    stands for. The label is missing, or is on metal that no device is connected to: KLayout drops such a net and still
+    reports a match, with the port on the schematic's side only or paired by the circuit's structure with a pin of
+    another name (a label inside a device cell, a swapped pair). Not listed: a port the schematic itself leaves
+    unconnected, and one on the deck's own substrate net."""
+    from klayout_tools.verify.pex import SUBSTRATE
+    out = []
+    x = lvs.xref()
+    for cp in x.each_circuit_pair():
+        a, b = cp.first(), cp.second()
+        if a is None or b is None or a.name.upper() != top.upper():
+            continue
+        for pp in x.each_pin_pair(cp):
+            p, q = pp.first(), pp.second()
+            if q is None:
+                continue
+            port, pin = q.expanded_name(), p.expanded_name() if p is not None else ""
+            if port.upper() in pin.upper().split(",") or pin in SUBSTRATE.values():       # "A,B": a net with two labels
+                continue
+            net = b.net_for_pin(q.id())
+            if net is not None and net.terminal_count() + net.subcircuit_pin_count() > 0:
+                out.append((port, pin))
+    return sorted(out)
+
+
+def mismatches(lvs, top=None):
+    """[Mismatch] of the report, circuits first; nets, then devices, then pins within each circuit. ``top``: the
+    circuit whose ``open_ports`` are listed too when it otherwise matches."""
     out = []
     x = lvs.xref()
     for cp in x.each_circuit_pair():
         a, b = cp.first(), cp.second()
         status = _status(cp.status())
         if status in GOOD:
+            if top is not None and a is not None and a.name.upper() == top.upper():
+                out += [Mismatch("pin", pin, port, "the port is not connected or not labelled")
+                        for port, pin in open_ports(lvs, top)]
             continue
         out.append(Mismatch("circuit", a.name if a else "", b.name if b else "", status))
         for np in x.each_net_pair(cp):

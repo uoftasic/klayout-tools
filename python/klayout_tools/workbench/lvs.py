@@ -182,7 +182,7 @@ def _finished():
         mw.message("LVS failed: no report", 10000)
         return
     matched, circuits, lvs = verify.klayout_lvs_read(job["report"], job["top"], job["blackboxes"])
-    found = lv.mismatches(lvs)
+    found = lv.mismatches(lvs, job["top"])
     _state["runs"][job["key"]] = {"status": "done", "matched": matched, "mismatches": found,
                                   "report": job["report"],
                                   "message": "LVS: match" if matched else "LVS: %d mismatches" % len(
