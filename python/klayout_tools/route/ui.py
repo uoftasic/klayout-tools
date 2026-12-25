@@ -565,6 +565,30 @@ def reconnect_rings(view):
     return tied, failed
 
 
+def reconnect_changed(view):
+    """Repair the wiring of the devices whose contacts moved when they were drawn again (``route.refit``): the selected
+    ones, or with none selected those whose wires no longer fit. One undo step. Returns the ``refit.Report``."""
+    from . import refit
+    mw = pya.Application.instance().main_window()
+    ctx = _context(view)
+    if ctx is None:
+        return None
+    title = "Reconnect changed devices"
+    names = [n for n in _sdl().selected_names(view, view.active_cellview()) if n in ctx[2]["instances"]]
+    view.transaction(title)
+    try:
+        view.object_selection = []
+        with working(title):
+            rep = (refit.refit(*ctx, names, width=route_width()) if names else
+                   refit.refit_changed(*ctx, width=route_width()))
+        show_layers(view)
+    finally:
+        view.commit()
+    _recheck()
+    mw.message("%s: %s" % (title, refit.describe(rep)), 15000)
+    return rep
+
+
 def unroute_shorted(view):
     """The ECO rip-up: remove the routing of every net the connectivity check finds shorted (what a changed
     schematic broke), so Route all can route them again."""
@@ -1170,7 +1194,8 @@ _drag_factory = None
 ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "maze_destination": "route.maze_destination",
               "unroute_branch": "route.unroute_branch", "unroute_connection": "route.unroute_connection", "unroute_shorted": "route.unroute_shorted",
               "move_routed": "route.move_routed", "drag_segment": "route.drag_segment", "remove_stubs": "route.remove_stubs",
-              "reconnect_rings": "route.reconnect_rings", "adopt_wiring": "route.adopt_wiring",
+              "reconnect_rings": "route.reconnect_rings", "reconnect_changed": "route.reconnect_changed",
+              "adopt_wiring": "route.adopt_wiring",
               "route_ports": "route.label_ports", "route_area": "route.grow_small_metal",
               "fix_antennas": "route.fix_antennas",
               "route_width": "route.width", "routing_order": "route.order"}
@@ -1203,6 +1228,7 @@ def install(schematic_ui):
                                       ("unroute_shorted", "Unroute shorted nets", None, unroute_shorted),
                                       ("remove_stubs", "Remove stubs", None, remove_stubs),
                                       ("reconnect_rings", "Reconnect floating rings", None, reconnect_rings),
+                                      ("reconnect_changed", "Reconnect changed devices", None, reconnect_changed),
                                       ("adopt_wiring", "Make wiring editable", None, adopt_wiring),
                                       ("move_routed", "Move with routing", None, lambda view: view.switch_mode(MOVE_TOOL)),
                                       ("drag_segment", "Drag route segment", None,

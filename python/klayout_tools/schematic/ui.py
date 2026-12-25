@@ -33,7 +33,7 @@ import os
 import pya
 
 from klayout_tools import pdk as pdk_rules
-from klayout_tools.core import actions, overlay_store, overlays
+from klayout_tools.core import actions, overlay_store, overlays, props
 from klayout_tools.core.busy import working
 
 from klayout_tools.core import dirty
@@ -65,6 +65,15 @@ MAX_LIVE_UM = 2000.0          # larger cells also get a hierarchy size check
 MAX_LARGE_CELL_OBJECTS = 2000
 FILTER = "xschem schematics and netlists (*.sch *.spice *.spc *.sp *.cir *.net *.cdl);;xschem schematics (*.sch);;" \
          "SPICE netlists (*.spice *.spc *.sp *.cir *.net);;CDL netlists (*.cdl);;All files (*)"
+
+
+RECONNECT = "Wires that no longer fit: More tools > Route > Reconnect changed devices"
+
+
+def _has_wires(cv):
+    """Whether the cell of a view holds wires the router drew (they stay where they are when a device is drawn again)."""
+    return any(props.route_ownership(shape) is not None for li in cv.layout().layer_indexes()
+               for shape in cv.cell.shapes(li).each())
 
 
 def _small_hierarchy(layout, cell):
@@ -299,7 +308,8 @@ class SdlUI:
             return
         finally:
             v.commit()
-        pya.MessageBox.info("Schematic-driven layout", sess.report_text(rep), pya.MessageBox.Ok)
+        note = "\n\n" + RECONNECT if (rep.get("updated") or rep.get("rewired")) and _has_wires(cv) else ""
+        pya.MessageBox.info("Schematic-driven layout", sess.report_text(rep) + note, pya.MessageBox.Ok)
         self.check()
 
     # -- messages from xschem-tools (SCH-9, SCH-10; docs/contracts/xschem/messages.md) ----------------------
@@ -670,7 +680,7 @@ class SdlUI:
         if ln is None:
             return None
         layout, top = cv.layout(), cv.cell
-        names = [] if path else self._selected_names(v, cv)
+        names = [] if path else self.selected_names(v, cv)
         if not names and path is None:
             path = self._room_of_selection(v, cv) or self._ask_room(rooms.read(layout, top), "Place again")
             if path is None:
@@ -786,7 +796,7 @@ class SdlUI:
             return [g for g in groups if g["devices"].strip()]
 
         def from_selection(*_):
-            names = list(dict.fromkeys(base_name(n) for n in self._selected_names(v, cv)))
+            names = list(dict.fromkeys(base_name(n) for n in self.selected_names(v, cv)))
             setup.groups = read()
             try:
                 setup.add(names)
@@ -984,7 +994,7 @@ class SdlUI:
         if ln is None:
             return None
         data, layout, top = ln["sidecar"], cv.layout(), cv.cell
-        names = rooms.members(data, path) if path else self._selected_names(v, cv)
+        names = rooms.members(data, path) if path else self.selected_names(v, cv)
         if not names:
             path = self._room_of_selection(v, cv) or self._ask_room(rooms.read(layout, top), "Shared well and taps")
             if path is None:
@@ -1019,7 +1029,7 @@ class SdlUI:
         v, cv, ln = self._array_link()
         if v is None:
             return None
-        names = names or self._selected_names(v, cv)
+        names = names or self.selected_names(v, cv)
         title = "Chain transistors" if chain else "Abut transistors"
         if len(names) < 2 or (not chain and len(names) != 2):
             self.mw.message("SDL: select %s linked transistors" % ("two or more" if chain else "two"), 5000)
@@ -1057,7 +1067,7 @@ class SdlUI:
         if v is None:
             return None
         title = "Fold transistors to a height"
-        names = names or self._selected_names(v, cv) or None
+        names = names or self.selected_names(v, cv) or None
         devices, skipped = fold.foldable(cv.cell, ln["sidecar"], names)
         if not devices:
             self.mw.message("SDL: select linked transistors (none in %s)" % ("the selection" if names else "this cell"),
@@ -1091,6 +1101,8 @@ class SdlUI:
             parts.append("left out: " + ", ".join("%s (%s)" % kv for kv in sorted(rep["skipped"].items())[:3]))
         if rep["overlaps"]:
             parts.append("now overlapping, use Place again: " + ", ".join("%s-%s" % o for o in rep["overlaps"][:3]))
+        elif rep["folded"] and _has_wires(cv):
+            parts.append(RECONNECT)
         self.mw.message("SDL: " + "; ".join(parts), 10000)
         return rep
 
@@ -1105,7 +1117,7 @@ class SdlUI:
             return None
         title = "Place standard cells in rows"
         specs = ln["sidecar"]["instances"]
-        names = names or self._selected_names(v, cv) or sorted(
+        names = names or self.selected_names(v, cv) or sorted(
             n for n, spec in specs.items() if spec.get("kind") == stdcells.KIND)
         names = [n for n in names if specs.get(n, {}).get("kind") == stdcells.KIND]
         if not names:
@@ -1134,7 +1146,7 @@ class SdlUI:
         return rep
 
     # -- matched arrays (matching.arrays) --------------------------------------------------------------------
-    def _selected_names(self, view, cv):
+    def selected_names(self, view, cv):
         """Linked instance names of the selected top-level instances."""
         from . import importer
         out = []
@@ -1194,7 +1206,7 @@ class SdlUI:
         v, cv, ln = self._array_link()
         if v is None:
             return None
-        names = names or self._selected_names(v, cv)
+        names = names or self.selected_names(v, cv)
         if len(names) < 2:
             self.mw.message("Matched array: select two or more transistors (Shift+click), or use Make matched "
                             "arrays from constraints", 8000)
@@ -1266,7 +1278,7 @@ class SdlUI:
             return None
         have = sorted(arrays.placed(cv.cell, ln["sidecar"]))
         if name is None:
-            name = next((n for n in self._selected_names(v, cv) if n in have), None)
+            name = next((n for n in self.selected_names(v, cv) if n in have), None)
         if name is None:
             if not have:
                 self.mw.message("Matched array: this cell has none", 5000)

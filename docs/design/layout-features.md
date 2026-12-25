@@ -361,8 +361,8 @@ not code):
   the selection moves so they line up, in one undo step. It is cheap, and useful for placement next to PLC-1.
 
 **Related.** Move Routed (RTE-3) stretches the route attached to a moved device. With centrelines recorded, its
-extend-the-run step can become a perpendicular drag of the end run. RTE-4 (reconnecting after a PCell's
-contacts change) can use the end jog.
+extend-the-run step can become a perpendicular drag of the end run. Reconnect changed
+devices (RTE-4) cuts and routes again; it could keep more of a wire with the end jog.
 
 ## 8. Smaller items
 

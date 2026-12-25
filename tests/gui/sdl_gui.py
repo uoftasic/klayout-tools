@@ -1001,7 +1001,7 @@ def run():
         source = demo.parents[2] / "ota5t/sky130A/ota5t.spice"
         u.session.import_netlist(group_layout, group_top, source, pdk="sky130A")
         group_link = u.session.link(group_layout, cell=group_top)["sidecar"]
-        with patch.object(u, "_selected_names", return_value=["XM3", "XM4"]), patch.object(u, "_error") as error:
+        with patch.object(u, "selected_names", return_value=["XM3", "XM4"]), patch.object(u, "_error") as error:
             panel.run("rooms.well_group")
             assert not error.called, error.call_args
         current, stale = well_groups.state(group_top, group_link)
@@ -1012,7 +1012,7 @@ def run():
 
         from klayout_tools.schematic import importer as sdl_importer
         before = {n: i.trans for n, i in sdl_importer.instances_by_name(group_top).items()}
-        with patch.object(u, "_selected_names", return_value=["XM1", "XM2", "XM5"]), \
+        with patch.object(u, "selected_names", return_value=["XM1", "XM2", "XM5"]), \
                 patch.object(pya.InputDialog, "ask_item", return_value="Place by connectivity"), \
                 patch.object(u, "_error") as error:
             panel.run("rooms.place_again")

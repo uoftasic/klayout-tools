@@ -155,7 +155,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-1 | Design-rule-driven halos while drawing, from tier-0 checks and the rule table | Planned | Should | 1 | — | — |
 | RTE-2 | Maze workflow refinements after hands-on use: locking the destination, waypoints, finishing; preference for fewer bends or vias | Partial | Should | 0.5 | — | [routing.md](guide/routing.md#maze-routing-to-a-destination) |
 | RTE-3 | Move Routed: validate on working layouts (moves, blocked moves, Undo, DRC and LVS on both PDKs) and reconnect the dangling branches a move leaves (dead ends removed after a move and by Remove stubs, port labels on the device move with it, cut-and-rejoin of the device's own routing, guard-ring ties kept, base-layer checks; every sky130A OTA device and 20 of 30 small gf180mcuD moves clean in KLayout and Magic DRC and LVS, the rest refused with the reason; blocked moves and Undo checked in the GUI) | Done | Must | — | — | [routing.md](guide/routing.md#move-routed) |
-| RTE-4 | Keep routing after a PCell's contacts change: reconnect affected branches to valid contacts on the same net, flag what needs manual repair | Planned | Should | 1 | RTE-3 | — |
+| RTE-4 | Keep routing after a PCell's contacts change: reconnect affected branches to valid contacts on the same net, flag what needs manual repair | Done | Should | — | — | [routing.md](guide/routing.md#reconnect-changed-devices) |
 | RTE-5 | Whole-net unroute and ECO rip-up | Done | Should | — | — | [routing.md](guide/routing.md#unroute-a-whole-net-and-the-rip-up-after-an-eco) |
 | RTE-6 | VIA_STACK arrays for wide wires; a faster grid for long connections | Planned | Should | 1–2 | — | — |
 | RTE-7 | Per-net router rules: width, spacing, via count, pin-to-trunk; shields partly | Planned | Should | 4 | MAT-1, RTE-11 | [layout-features.md §6](design/layout-features.md#6-router-rules-per-net-and-pin-to-trunk-routing) |
@@ -381,7 +381,7 @@ Summed from the item rows above (backlog and investigations not included):
 |---|---|---|
 | SCH | 3–3.5 | — |
 | PLC | 3 | — |
-| RTE | 11.25–14.75 | — |
+| RTE | 10.25–13.75 | — |
 | VER | 2.5–4 | — |
 | MAT | 6.75 | — |
 | GEN | 4.5 | — |
@@ -393,7 +393,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 59.85–72.85** | **1.25–1.75** |
+| **Total** | **about 58.85–71.85** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

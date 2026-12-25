@@ -58,7 +58,7 @@ class TestSdlGui(unittest.TestCase):
                 notes = json.load(f)
             self.assertNotIn("error", notes, notes.get("error"))
             route = ["Route tool", "Route all flight lines", "Route width...", "Routing order...", "Maze to destination", "Unroute branch", "Unroute connection",
-                     "Unroute shorted nets", "Remove stubs", "Reconnect floating rings", "Make wiring editable",
+                     "Unroute shorted nets", "Remove stubs", "Reconnect floating rings", "Reconnect changed devices", "Make wiring editable",
                      "Move with routing", "Drag route segment", "Label ports",
                      "Grow small metal to minimum area", "Fix antennas with jumps"]
             folders = [
@@ -108,7 +108,7 @@ class TestSdlGui(unittest.TestCase):
                 "rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",
                 "rtl.preview_pdn", "rtl.suggest", "rtl.search_size", "rtl.shrink",
                 "rtl.apply_size", "rtl.place_pins", "rtl.check_pins", "rtl.harden", "rtl.status", "rtl.history", "rtl.open_openroad",
-                "route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
+                "route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.reconnect_changed", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
                 "route.label_ports", "route.grow_small_metal", "route.fix_antennas",
                 "verify.drc_visible", "verify.drc_live", "verify.drc_clear", "verify.save_tapeout", "verify.lvs",
                 "verify.rust_drc", "verify.rust_lvs", "verify.drc_live_rust",

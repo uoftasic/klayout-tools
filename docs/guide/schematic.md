@@ -185,7 +185,7 @@ headless):
 | Locate open | Outlines each separately connected piece of an open net in a colour of its own and zooms to the net, so a net split into many pieces shows which metal belongs where; the message lists each piece's terminals. With several open nets it asks which; also in the sidebar's Verify folder (`schematic.debug.open_pieces`) |
 | Locate short | Where a short is: walks the shorted net's shapes (as drawn, joined where they touch and through cuts) from a terminal of one net to a terminal of the other, outlines the shortest way in light blue and zooms to it. The bridge is on that path. With several shorts it asks which; also in the sidebar's Verify folder (`schematic.debug.short_path`, `tests/route/test_nets.py`) |
 | Live connectivity | Refreshes after the first 150 ms poll that sees a committed edit. For cells wider or taller than 2 mm, live checks run up to a budget of 2,000 shapes and instances counted through the hierarchy. Use Check connectivity for a larger manual check. |
-| Update from schematic (ECO)... | Re-imports a changed netlist (by default the linked one) onto the placed layout and shows what changed. A linked `.sch` is netlisted again first; "Check connectivity" says when the schematic changed since the last import or update. |
+| Update from schematic (ECO)... | Re-imports a changed netlist (by default the linked one) onto the placed layout and shows what changed. A linked `.sch` is netlisted again first; "Check connectivity" says when the schematic changed since the last import or update. Wires that no longer fit a changed device: [Reconnect changed devices](routing.md#reconnect-changed-devices). |
 | Show connectivity | On by default. Off hides the flight lines, short and floating markers; the check and Live connectivity keep running (the marker browser and status bar still report). On again draws the last result. Clear flight lines only clears them until the next check |
 | Clear flight lines | |
 | Show selection in xschem | The selected device (or a matched array's first device), or the net of the selected wire, selected and zoomed to (a device) or highlighted (a net) in a running xschem. xschem listens when its xschemrc sets `set xschem_listen_port 2021` (the PDKs' xschemrc have the line commented out; `$KT_XSCHEM_PORT` picks another port). A device inside a block instance shows as the block instance on the top schematic (`schematic.xprobe`, `tests/schematic/test_xprobe.py`). |
@@ -328,9 +328,10 @@ of the cell with none selected, asks for the maximum height of a device, guard r
   [abut](#abutment-plc-3). It gets an odd number only where no even one gives a width in steps of 0.01 um, the steps
   Magic draws. One that fits as the schematic has it is left, or drawn that way again, so folding to a larger height
   unfolds.
-- **What stays:** each device's position (the middle of its cell) and all wires. Fold before routing; the status bar
-  names devices that now overlap, and Place again makes room. A shared well and tap ring around a folded device has to
-  be generated again, as the check then says.
+- **What stays:** each device's position (the middle of its cell) and all wires. In a routed cell, [Reconnect
+  changed devices](routing.md#reconnect-changed-devices) repairs those that no longer fit; the status bar names
+  devices that now overlap, and Place again makes room. A shared well and tap ring around a folded device has to be
+  generated again, as the check then says.
 - **Left alone, with the reason in the status bar:** devices too high at any number of fingers, and the drain-extended
   ones (`g5v0d16v0`, `10v0_asym`), which Magic does not draw in plain fingers.
 

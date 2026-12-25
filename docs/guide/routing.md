@@ -42,6 +42,7 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Remove stubs | Remove router-drawn metal and vias that connect nothing (dead ends); Ctrl+click in Unroute for the ones near the click |
 | Make wiring editable | Give wiring the Route tool didn't draw (a design script's, or drawn by hand) branch tags, so moves and unrouting work on it |
 | Reconnect floating rings | Route every guard ring the connectivity check finds floating back to the body net of the devices inside it ([generators.md](generators.md#guard_ring)) |
+| Reconnect changed devices | After devices were drawn again with other contacts (another size, a fold, an update from the schematic) or moved without their wires: cut the wires that no longer fit and route those connections again ([Reconnect changed devices](#reconnect-changed-devices)) |
 | Move with routing | Enter Move Routed mode to nudge or drag a linked device and reconnect its routing |
 | Fix antennas with jumps | Next to each gate whose antenna ratio is too high, a jump to the metal above ([Fix antennas](#fix-antennas)) |
 | Label ports | A label (and pin) for each schematic port on its net's metal, so LVS sees the ports. A port that already has its label on metal (a cell template's pin) gets no second one; if that metal is not connected to the net, the message names the port |
@@ -334,6 +335,30 @@ Route tool) is never touched.
 a terminal that moved to another net leaves the old routing joining two nets, which Check connectivity reports as
 a short. It removes the routing of every shorted net, so **Route all flight lines** can route them again
 (`tests/route/test_nets.py`).
+
+### Reconnect changed devices
+
+A device drawn again with another width, length or number of fingers has its contacts in other places, and its wires
+stay where they were: some now short two of its terminals, some miss, some stand too close. **klayout-tools > More
+tools > Route > Reconnect changed devices** (also in the sidebar's Route folder) repairs them in one undo step. It
+works on the selected devices; with none selected it finds them itself, by the wires that no longer fit. Use it
+after a change in a device's dialog, **Update from schematic**, **Fold transistors to a height**, or a move with
+KLayout's own Move.
+
+- **What it changes:** wires that lie on another net's contact, miss the contact they led to or are too close to one
+  are cut away over the device, and what that opened is routed again, each net at the width it had. Where a
+  connection finds no way, the wires within 5 um of the device are taken out and routed again too, provided that
+  leaves less open. Dead ends go, and port labels left on no metal are placed again.
+- **What stays:** every wire that still fits, and nets that had no wires at the device: they stay open for **Route
+  all**. So does a new connection the schematic added where the old wires still fit.
+- **What it leaves to you, named in the status bar:** a device that grew into its neighbour (move it, then run the
+  command again), a connection the router finds no way for (it stays open as a flight line), and wiring that a cell
+  above lands on. Wires drawn by hand are repaired like the router's own.
+
+The highest metal set for the layout is respected. Where it is not clear which of two devices changed, both are
+reconnected. Tested on a routed 5T OTA in sky130A and gf180mcuD (`tests/route/test_refit.py`,
+`tests/gui/test_refit_gui.py`): with sizes and finger counts of up to three devices changed at once, the result is
+connected, clean in both DRC decks and matches in KLayout LVS and netgen.
 
 ### Fix antennas
 

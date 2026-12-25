@@ -921,7 +921,8 @@ class Router:
         return out + self.mim_errors(shapes)
 
 
-def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, limit=MAX_EXPAND, priority=None, **kw):
+def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, limit=MAX_EXPAND, priority=None, only=None,
+                quick=False, further=True, **kw):
     """Route the flight lines of ``sdl.check`` (of ``nets``, or all) one at a time, inserting each and checking
     again: by priority group (``priority`` [[net, ...], ...], else the link's ``route_priority``; nets in no
     group last), and within a group the shortest first.
@@ -933,8 +934,10 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
     Last, the flight lines whose search reached ``limit`` are searched ``RETRY_FACTOR`` times further, until
     ``RETRY_FAILURES`` of these searches have failed.
 
-    ``width=`` (um) routes them all at that wire width (``Router``). Returns ([Route], [(net, reason)]), the reasons
-    of the nets still open."""
+    ``only(net, a, b)`` says which flight lines (between the Terminals ``a`` and ``b``) to route; the others are left
+    alone. ``quick`` tries each line once, without the second orders and the longer search; ``further=False`` leaves
+    out only the longer search. ``width=`` (um) routes them all at that wire width (``Router``). Returns ([Route],
+    [(net, reason)]), the reasons of the nets still open."""
     from klayout_tools.schematic import check
     from . import priority as prio
     order = prio.rank(prio.groups(sidecar) if priority is None else priority)
@@ -945,7 +948,7 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
         """[(sort key, net, a, b, p, q, name of the line)] of the flight lines of nets ``some``."""
         return [((order(net), p.distance(q), net), net, a, b, p, q, (net, str(a.at), str(b.at)))
                 for net, pairs in res.pairs.items() if some is None or net in some
-                for (a, b), (p, q) in zip(pairs, res.opens[net])]
+                for (a, b), (p, q) in zip(pairs, res.opens[net]) if only is None or only(net, a, b)]
 
     def run(some, limit, key=lambda t: t[0], skip=(), most=None):
         """Route the flight lines of nets ``some`` that are not in ``skip``, in the order of ``key``, until ``most``
@@ -992,6 +995,8 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
         return None
 
     done, failed, res = run(nets, limit)
+    if quick:
+        return done, [(line[0], why) for line, why in failed.items() if line[0] in res.pairs]
     tried, misses = set(), 0
     while misses < RIP_FAILURES:
         t = next((t for t in sorted(lines(res, nets), key=lambda t: t[0]) if t[-1] in failed and t[-1] not in tried),
@@ -1009,7 +1014,7 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
         failed = {line: why for line, why in failed.items() if line in now}
 
     again = {line: why for line, why in failed.items() if why == LIMIT_REACHED and line[0] in res.pairs}
-    if again:
+    if again and further:
         others = {line: why for line, why in failed.items() if line not in again}
         got, missed, res = run({line[0] for line in again}, limit * RETRY_FACTOR, skip=others, most=RETRY_FAILURES)
         done += got

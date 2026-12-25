@@ -9,6 +9,11 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **A 2 µm route of the Miller OTA's VOUT** (Unroute branch on the cap's VOUT wire, Route width 2, Ctrl+click
   the flight line): KLayout DRC has no `via2.2` between the route's via arrays, and the
   Ctrl-hover preview, which stops at the hover search limit, says so in the status bar (RTE-11).
+- [ ] **Reconnect changed devices** (RTE-4, More tools > Route): in a routed cell, change a transistor's W, L or fingers in
+  its dialog and run it with nothing selected: the wires at that device are drawn again, the others stay, the status
+  bar reads well, one Undo takes it back. Try a device moved with KLayout's own Move, one that grows into its neighbour
+  (refused by name), and a wire drawn by hand. Lead: `route/refit.py`, `changed` for the wrong device, `_cut` for too
+  much taken away.
 - [ ] **Move with routing inside a block** (XM6 in `miller_output`, edited inside `ota_miller`): refused with a
   message naming `ota_miller` and the nets its wiring lands on; a device nothing above lands on (XM3 in
   `miller_input`) still moves and the top cell stays clean (RTE-3).
