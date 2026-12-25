@@ -368,8 +368,26 @@ Drag a linked device, or click it once and move the cursor to preview its new pl
 | A device alone in its guard ring | The device and its ring |
 | A guard ring (or other cell) around several devices, outside them | The ring, every device and cell inside it |
 | A device that shares its ring with others | The device alone, inside the ring |
+| A transistor [abutted](schematic.md#abutment-plc-3) to others | The whole row, with its implant fills, and the ring when the row is alone in it |
+| The same with Shift held | That transistor alone |
 
 The status bar names what was picked.
+
+**Sharing a strip with a neighbour** (`route.snap`). A linked transistor dragged near a place where one of its end
+source/drain strips can share a neighbour's jumps onto it, from 14 pixels away and at most 1 µm. Both must be the same
+cell with the same width, on the same net there, and drawn without a guard ring of their own (`guard=0`; one ring for
+the group: Generate shared well and taps). The strip shows green, the status bar names the net and both devices, and
+dropping it there [abuts](schematic.md#abutment-plc-3) them: the abutment is recorded, the implant notch filled and the
+wires reconnected, in the move's one undo step. A row's end devices do the same, and a device that fits exactly between
+two others shares a strip with both. The arrow keys never jump, but a device nudged exactly there is abutted too. The
+drag never mirrors a device: flip it first, or use Abut selected transistors, which does. When the devices can't share
+the strip, the status bar says why and the drag goes on freely:
+
+- the facing gate contacts would be too close (one finger at the minimum length on sky130A);
+- a device with an even number of fingers would need its source and drain swapped, and they are connected already.
+
+Taking a device out of its row drops that abutment and its implant fill. The net they shared gets a wire when the device
+has wires, and is open again (a flight line) when it has none.
 
 Moves (and Unroute branch, Remove stubs) work on wiring the router owns. Wiring drawn by a design script or by
 hand has no owner, so the first pick in Move with routing **makes it editable** (in the move's undo step; Esc

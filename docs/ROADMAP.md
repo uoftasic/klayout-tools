@@ -144,8 +144,8 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 |---|---|---|---|---|---|---|
 | PLC-1 | Initial placement on import, and Place again for a selection or room: `park`, `schematic` (flat and hierarchical xschem sheets) and `connectivity` (springs, annealing, a constraint-graph legaliser), on sky130A and gf180mcuD. Connectivity gives the shortest wiring on all seven reference designs. Matched groups and pairs (constraint file, or detected) placed as one row; edited in Schematic > Device setup…; Rooms > Fit room to devices after an overflow. Left: connectivity for an ECO's new devices | Partial | Should | 1 | — | [placement.md](design/placement.md#whats-left) |
 | PLC-2 | Shared wells, implant fill and a contacted tap ring for linked core MOS groups. Supports a selection, a room or opt-in import on sky130A and gf180mcuD. Member changes are flagged for regeneration | Done | Should | — | — | [layout-features.md §2](design/layout-features.md#2-wells-implants-and-taps-for-a-group) |
-| PLC-3 | Abutment of Magic's MOS cells (stage A): Abut and Chain for linked transistors on sky130A and gf180mcuD, with broken abutments in the check ([guide](guide/schematic.md#abutment-plc-3)), and Fold, which chooses `nf` for a row height ([guide](guide/schematic.md#fold-to-a-height-plc-3)). Left: snap when dragged next to another device, offer to move a chain with one of its devices | Partial | Should | 0.25 | — | [layout-features.md §1](design/layout-features.md#1-abutment-chaining-and-folding) |
-| PLC-4 | Symmetric editing: edits on one side mirrored about an axis (from the constraint file) | Planned | Should | 1 | MAT-1 | — |
+| PLC-3 | Abutment of Magic's MOS cells (stage A): Abut and Chain for linked transistors on sky130A and gf180mcuD, with broken abutments in the check ([guide](guide/schematic.md#abutment-plc-3)), and Fold, which chooses `nf` for a row height ([guide](guide/schematic.md#fold-to-a-height-plc-3)). Move Routed snaps a dragged transistor onto a strip it can share and moves a row as one ([guide](guide/routing.md#move-routed)) | Done | Should | — | — | [layout-features.md §1](design/layout-features.md#1-abutment-chaining-and-folding) |
+| PLC-4 | Symmetric editing: edits on one side mirrored about an axis (from the constraint file); Chain keeping matched pairs symmetric about the row's centre | Planned | Should | 1 | MAT-1 | — |
 | PLC-5 | Floorplanning aids: place by hierarchy or constraint group, rows, regions | Planned | Could | 1 | MAT-1 | — |
 
 ### RTE: Routing and editing
@@ -380,7 +380,7 @@ Summed from the item rows above (backlog and investigations not included):
 | Workstream | Remaining (weeks) | Must items |
 |---|---|---|
 | SCH | 3–3.5 | — |
-| PLC | 3.25 | — |
+| PLC | 3 | — |
 | RTE | 11.25–14.75 | — |
 | VER | 2.5–4 | — |
 | MAT | 6.75 | — |
@@ -393,7 +393,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 60.1–73.1** | **1.25–1.75** |
+| **Total** | **about 59.85–72.85** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

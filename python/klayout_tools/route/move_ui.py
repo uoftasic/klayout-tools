@@ -1,11 +1,16 @@
-"""Pick up, nudge, and place a linked device with its route extensions."""
+"""Pick up, nudge, and place a linked device with its route extensions.
+
+A transistor dragged near a place where it can share a source or drain strip with a neighbour jumps there
+(``snap``), and one that is abutted to others takes its row along; picked with Shift it goes alone (PLC-3).
+"""
 
 import time
 
 import pya
 
-from klayout_tools.schematic.importer import instances_by_name
+from klayout_tools.schematic.importer import instance_name, instances_by_name
 
+from . import snap as snapping
 from .branches import adopt
 from .maze import NoRoute
 from .move import group_at, plan_move
@@ -20,6 +25,8 @@ UNDO_TEXT = "Move routed device"
 # for the cursor to rest: twice the last plan's time, between these bounds (ms). Plans are kept per offset.
 PREVIEW_MS, PREVIEW_MAX_MS = 130, 800
 CACHE = 64
+# A strip to share pulls the device in from this many pixels on the screen, at most this far in the layout (um)
+SNAP_PX, SNAP_MAX = 14, 1.0
 
 
 class MovePlugin(pya.Plugin):
@@ -37,6 +44,9 @@ class MovePlugin(pya.Plugin):
         self.companions = []
         self.dragging = False
         self.plans = {}
+        self.snaps = None
+        self.refused = {}
+        self.why = None
         self.adoption = None
 
     def activated(self):
@@ -58,6 +68,9 @@ class MovePlugin(pya.Plugin):
         self.companions = []
         self.dragging = False
         self.plans = {}
+        self.snaps = None
+        self.refused = {}
+        self.why = None
 
     def drag_cancel(self):
         self.reset()
@@ -87,7 +100,8 @@ class MovePlugin(pya.Plugin):
         if last:
             manager.undo()
 
-    def pick(self, at):
+    def pick(self, at, alone=False):
+        """Pick what is at ``at`` (a DPoint); ``alone``: one device out of the row it is abutted in."""
         from .ui import _context
 
         ctx = _context(self.view)
@@ -96,14 +110,14 @@ class MovePlugin(pya.Plugin):
         layout, cell, sc, table = ctx
         self.reset()
         self._adopt(layout, cell, table)
-        picked = group_at(cell, sc, at)
+        picked = group_at(cell, sc, at, table, alone)
         if picked is None:
             self.reset()
             self.mw.message("Move Routed: click a linked device, or the guard ring around a group", 5000)
             return False
         self.name, self.companions, what = picked
         instance = instances_by_name(cell)[self.name]
-        self.layout, self.cell, self.table = layout, cell, table
+        self.layout, self.cell, self.table, self.sidecar = layout, cell, table, sc
         self.original = instance.cplx_trans
         self.box = instance.dbbox()
         for other in self.companions:
@@ -112,9 +126,48 @@ class MovePlugin(pya.Plugin):
         self.delta = pya.Vector()
         self.step = max(1, round(table.grid / layout.dbu))
         self.plans = {}
+        self.snaps, self.refused = None, {}
         self._show()
+        if " row " in what:
+            what += "; Shift+click takes %s alone" % self.name
         self.mw.message("Move Routed: %s; click to drop; arrows: nudge; Enter: place; Esc: cancel" % what, 10000)
         return True
+
+    def _names(self):
+        """The linked devices that move."""
+        found = {instance_name(i) for i in self.companions} | {self.name}
+        return {n for n in found if n in self.sidecar["instances"]}
+
+    def _snap(self):
+        """The strips shared where the devices are now, a snap.Snap or None. Nudged there counts too."""
+        found = self._snaps().get((self.delta.x, self.delta.y)) if self.delta != pya.Vector() else None
+        return found if found is None or not found.wired else None
+
+    def _snaps(self):
+        if self.snaps is None:              # the layout does not change until the move is placed
+            self.snaps = snapping.find(self.layout, self.cell, self.sidecar, self.table, self._names())
+        return self.snaps
+
+    def _pull(self, delta):
+        """``delta`` (dbu), or that of a strip to share near it. ``why``: the reason the one near can't be."""
+        self.why = None
+        reach = min(SNAP_PX / self.view.viewport_trans().mag, SNAP_MAX) / self.layout.dbu
+        near = snapping.nearest(self._snaps(), delta, reach)
+        if near is None:
+            return delta
+        at = (near.delta.x, near.delta.y)
+        if at not in self.refused:
+            self.refused[at] = snapping.refusal(self.layout, self.cell, self.table, near)
+        if self.refused[at]:
+            self.why = self.refused[at]
+            self.mw.message("Move Routed: " + self.why, 7000)
+            return delta
+        self.mw.message("Move Routed: drop here and " + near.text(), 7000)
+        return near.delta
+
+    def _refusal(self, error):
+        """What to say about a move that can't be made: beside a strip that can't be shared, why not comes first."""
+        return "%s (%s)" % (self.why, error) if self.why else str(error)
 
     def _show(self, plan=None, error=False):
         self.markers = []
@@ -124,6 +177,14 @@ class MovePlugin(pya.Plugin):
         marker.frame_color = color
         marker.dither_pattern = 1          # hollow: KLayout's pattern 0 is a solid fill that hides the preview
         self.markers.append(marker)
+        shared = self._snap()
+        for strip in shared.strips if shared else ():
+            marker = pya.Marker(self.view)
+            marker.set(strip)
+            marker.color = marker.frame_color = 0xff4936 if error else 0x30d060
+            marker.line_width = 3
+            marker.dither_pattern = 3
+            self.markers.append(marker)
         if plan:
             for shape in plan.removed:
                 marker = pya.Marker(self.view)
@@ -159,7 +220,7 @@ class MovePlugin(pya.Plugin):
         t0 = time.monotonic()
         try:
             plan = plan_move(self.layout, self.cell, ctx[2], ctx[3], self.name, self.delta, leave_open,
-                             companions=self.companions)
+                             companions=self.companions, snap=self._snap())
         except NoRoute as error:
             plan = error
         spent = int((time.monotonic() - t0) * 1000)
@@ -181,7 +242,7 @@ class MovePlugin(pya.Plugin):
                 _, plan = self._plan()
             except NoRoute as error:
                 self._show(error=True)
-                self.mw.message("Move Routed: " + str(error), 5000)
+                self.mw.message("Move Routed: " + self._refusal(error), 7000)
             else:
                 self._show(plan)
 
@@ -199,19 +260,20 @@ class MovePlugin(pya.Plugin):
             instance, plan = self._plan(leave_open)
         except NoRoute as error:
             self._show(error=True)
-            self.mw.message("Move Routed: %s. Adjust the placement or Esc to cancel" % error, 7000)
+            self.mw.message("Move Routed: %s. Adjust the placement or Esc to cancel" % self._refusal(error), 7000)
             return
         from .ui import _context
         old_box = instance.dbbox()
         for other in self.companions:
             old_box += other.dbbox()
+        notes = [self._snap().text()] if self._snap() else []
         manager = self.mw.manager()
         if self.adoption is not None:
             manager.transaction(UNDO_TEXT, self.adoption)       # one undo step with the pick's adoption
         else:
             manager.transaction(UNDO_TEXT)
         try:
-            plan.insert(self.layout, self.cell, self.table, instance)
+            gone = plan.insert(self.layout, self.cell, self.table, instance)
             # the old wires' ends at the device's old place, and legs the reconnection made redundant (RTE-3)
             window = old_box + old_box.moved(self.delta.to_dtype(self.layout.dbu))
             for route in plan.routes:
@@ -223,12 +285,16 @@ class MovePlugin(pya.Plugin):
             manager.commit()
         self.reset(placed=True)
         _recheck()
+        if gone:
+            notes.append("no longer abutted: " + ", ".join("%s and %s" % pair for pair in gone))
         if stubs:
-            self.mw.message("Move Routed: placed; %d dead-end shapes removed" % stubs, 5000)
+            notes.append("%d dead-end shapes removed" % stubs)
+        if notes:
+            self.mw.message("Move Routed: placed; " + "; ".join(notes), 5000)
 
     def _move_to(self, p):
         d = (p - self.anchor).to_itype(self.layout.dbu)
-        delta = pya.Vector(round(d.x / self.step) * self.step, round(d.y / self.step) * self.step)
+        delta = self._pull(pya.Vector(round(d.x / self.step) * self.step, round(d.y / self.step) * self.step))
         if delta != self.delta:
             self.delta = delta
             self._show()
@@ -236,7 +302,7 @@ class MovePlugin(pya.Plugin):
 
     def mouse_button_pressed_event(self, p, buttons, prio):
         if prio and self.name is None and buttons & pya.ButtonState.LeftButton:
-            self.dragging = self.pick(p)
+            self.dragging = self.pick(p, bool(buttons & pya.ButtonState.ShiftKey))
             return self.dragging
         return False
 
@@ -264,7 +330,7 @@ class MovePlugin(pya.Plugin):
             self.view.switch_mode("select")
         elif buttons & pya.ButtonState.LeftButton:
             if self.name is None:
-                self.pick(p)
+                self.pick(p, bool(buttons & pya.ButtonState.ShiftKey))
             else:
                 self._move_to(p)
                 self.place()
@@ -280,6 +346,7 @@ class MovePlugin(pya.Plugin):
             x, y = ARROWS[key]
             step = self.step * (10 if buttons & pya.ButtonState.ShiftKey else 1)
             self.delta += pya.Vector(x * step, y * step)
+            self.why = None
             self._show()
             self.timer.start()           # held or repeated arrows: one plan once they stop
         elif self.name is not None and key in ENTER:

@@ -13,7 +13,9 @@ stays contacted (stage B, a multi-gate row of our own, would drop it).
 * ``chain``: several devices of one type in one row, in the order that shares the most diffusion (an Euler trail
   over the S/D nets), each abutted to the one before; a break where no order can share;
 * ``broken``: the recorded abutments whose strips no longer coincide (a device moved, or an update changed its
-  width), for the check to report.
+  width), for the check to report;
+* ``row_of``, ``fills_of``, ``rejoin``: the devices a device is abutted to, directly or through others, their
+  implant fills, and the bookkeeping when some of them move (Move Routed, ``route.snap``).
 
 Both devices must be MOS of the same cell and the same width, without their own guard ring, with gates that run up
 and down (not rotated by 90 degrees). Moving them is one undo step in the GUI (``ui``).
@@ -27,6 +29,7 @@ from klayout_tools.core import props
 from .importer import instances_by_name
 from .terminals import _body, _region, mos_terminals
 
+FILL = "ABUT_FILL_"           # the cells with the implant fills beside shared strips
 KEY = "abut"                  # older link key: [[a, a's end terminal, b, b's end terminal], ...]
 MIRROR = db.DCplxTrans(1.0, 180.0, True, 0, 0)      # x -> -x about the cell's origin
 
@@ -129,16 +132,18 @@ def _set_swap(inst, on):
         inst.delete_property(props.MOS_SWAP)
 
 
-def _flat(layout, inst, li):
-    """The instance's shapes on layer index ``li``, in its parent's coordinates (dbu)."""
+def _flat(layout, inst, li, trans=None):
+    """The instance's shapes on layer index ``li``, in its parent's coordinates (dbu); placed at ``trans`` (an
+    ICplxTrans) instead of where it is, when given."""
     cell = layout.cell(inst.cell_index)
-    return db.Region(cell.begin_shapes_rec(li)).transformed(inst.cplx_trans)
+    return db.Region(cell.begin_shapes_rec(li)).transformed(trans or inst.cplx_trans)
 
 
-def spacing_errors(layout, table, ia, ib):
+def spacing_errors(layout, table, ia, ib, at_b=None):
     """[(layer, DEdgePair)] where the two abutted cells together break a layer's minimum spacing (poly and the two
     lowest routing metals): the facing gates' contact pads on short-channel cells come too close (sky130A at
-    L 0.15 um with one finger: 0.20 um, poly.2 wants 0.21). Spacing each cell already breaks alone is left out."""
+    L 0.15 um with one finger: 0.20 um, poly.2 wants 0.21). Spacing each cell already breaks alone is left out.
+    ``at_b``: where ``ib`` would be (an ICplxTrans), when it isn't there yet."""
     out = []
     for name in [table.gate[1]] + [m for m, _, _, _ in table.stack[:2]]:
         li = layout.find_layer(*table.layer(name))
@@ -148,7 +153,7 @@ def spacing_errors(layout, table, ia, ib):
         if not space:
             continue
         d = int(round(space / layout.dbu))
-        ra, rb = _flat(layout, ia, li), _flat(layout, ib, li)
+        ra, rb = _flat(layout, ia, li), _flat(layout, ib, li, at_b)
         alone = (ra.space_check(d).edges() + rb.space_check(d).edges())
         for ep in (ra + rb).merged().space_check(d).each():
             if not alone.interacting(db.Edges([ep.first, ep.second])).count():
@@ -157,7 +162,7 @@ def spacing_errors(layout, table, ia, ib):
 
 
 def _fill_name(a, b):
-    return "ABUT_FILL_%s_%s" % (a.replace("/", "_"), b.replace("/", "_"))
+    return FILL + "%s_%s" % (a.replace("/", "_"), b.replace("/", "_"))
 
 
 def _fill(layout, top, a, b):
@@ -234,11 +239,11 @@ def fill_implants(layout, top, table, a, ia, b, ib):
     return len(fills)
 
 
-def candidates(layout, top, sidecar, table, a, b):
+def candidates(layout, top, sidecar, table, a, b, flips=(False, True)):
     """Every way ``b`` can abut ``a``: [(distance moved, new transformation, side of a, a's terminal, b's
     terminal, net, swap a, swap b)], closest first. A device with an even number of fingers has one terminal on
     both ends; it can be swapped (``props.MOS_SWAP``) so that terminal is the source, ``b`` always, ``a`` while it
-    is abutted to nothing yet."""
+    is abutted to nothing yet. ``flips``: whether ``b`` may be as it is (False) and mirrored (True)."""
     insts = instances_by_name(top)
     ia, ib = insts[a], insts[b]
     sa, sb = sidecar["instances"][a], sidecar["instances"][b]
@@ -257,7 +262,7 @@ def candidates(layout, top, sidecar, table, a, b):
     out = []
     for swap_a in ((False, True) if free_a else (False,)):
         for swap_b in ((False, True) if even_b else (False,)):
-            for flip in (False, True):
+            for flip in flips:
                 # b's strips for this orientation, about its own origin
                 t0 = here * MIRROR if flip else here
                 mine = sorted(((t0 * (to_cell * box), other[term] if swap_b else term) for box, term in strips_b),
@@ -278,6 +283,13 @@ def candidates(layout, top, sidecar, table, a, b):
                     out.append(((new.disp - here.disp).length() + 1e-3 * (swap_a + swap_b), new, side, term_a,
                                 term_b, net, swap_a, swap_b))
     return sorted(out, key=lambda c: c[0])
+
+
+def too_close(table, a, b, layer, ep):
+    """What to say about an error of ``spacing_errors``."""
+    return ("%s and %s abutted break %s spacing (%.3g um at %s, %g wanted): the facing gate contacts are too close; "
+            "use a longer L or devices with an even number of fingers" % (
+                a, b, layer, ep.distance(), ep.bbox().center(), table.width_space(layer)[1]))
 
 
 def abut(layout, top, sidecar, table, a, b):
@@ -305,9 +317,7 @@ def abut(layout, top, sidecar, table, a, b):
         errors = spacing_errors(layout, table, ia, ib)
         if errors:
             name, ep = errors[0]
-            why = ("%s and %s abutted break %s spacing (%.3g um at %s, %g wanted): the facing gate contacts are too "
-                   "close; use a longer L or devices with an even number of fingers" % (
-                       a, b, name, ep.distance(), ep.bbox().center(), table.width_space(name)[1]))
+            why = too_close(table, a, b, name, ep)
             continue
         flipped = abs(new.angle - old.angle) > 1e-6 or new.is_mirror() != old.is_mirror()
         swapped = []
@@ -334,7 +344,7 @@ def _overlaps(top, inst, partner):
     from .importer import instance_name
     box = inst.dbbox()
     for other in top.each_inst():
-        if other == inst or other == partner or other.cell.name.startswith("ABUT_FILL_"):
+        if other == inst or other == partner or other.cell.name.startswith(FILL):
             continue
         if (box & other.dbbox()).area() > 1e-6:
             return instance_name(other) or other.cell.name
@@ -398,20 +408,69 @@ def chain(layout, top, sidecar, table, names):
     return out
 
 
+def _why_broken(layout, insts, table, record, strips):
+    """Why the abutment ``record`` no longer holds, or None while it does. ``strips``: {name: its strips} so far."""
+    a, ta, b, tb = record
+    if a not in insts or b not in insts:
+        return "a device is gone"
+    for n in (a, b):
+        if n not in strips:
+            strips[n] = _strips(layout, insts[n], n, table)
+    ends_a, ends_b = [strips[a][0], strips[a][-1]], [strips[b][0], strips[b][-1]]
+    tol = 2 * layout.dbu
+    if not any(ta == t1 and tb == t2 and abs(b1.left - b2.left) < tol and abs(b1.right - b2.right) < tol and
+               abs(b1.bottom - b2.bottom) < tol and abs(b1.top - b2.top) < tol
+               for b1, t1 in ends_a for b2, t2 in ends_b):
+        return "the shared strips no longer coincide"
+    return None
+
+
 def broken(layout, top, sidecar, table):
     """[(a, b, why)] of the recorded abutments that no longer hold: a device gone, or the two end strips no longer
     on top of each other (one moved, or an update changed its width)."""
+    insts, strips = instances_by_name(top), {}
+    found = [(r[0], r[2], _why_broken(layout, insts, table, r, strips)) for r in records(top, sidecar)]
+    return [f for f in found if f[2]]
+
+
+def row_of(layout, top, sidecar, table, name):
+    """The devices ``name`` shares a strip with, directly or through others, itself included, left to right.
+    Abutments that no longer hold don't count: the device at the other end is somewhere else."""
+    insts, strips = instances_by_name(top), {}
+    left, row, todo = records(top, sidecar), {name}, [name]
+    while todo:
+        n = todo.pop()
+        for r in [r for r in left if n in (r[0], r[2])]:
+            left.remove(r)
+            other = r[2] if r[0] == n else r[0]
+            if other not in row and _why_broken(layout, insts, table, r, strips) is None:
+                row.add(other)
+                todo.append(other)
+    return sorted(row, key=lambda n: insts[n].dbbox().center().x)
+
+
+def fills_of(layout, top, sidecar, names):
+    """The instances in ``top`` of the implant fills between two of the devices ``names``: they move with them."""
+    cells = {fill.cell_index() for r in records(top, sidecar) if r[0] in names and r[2] in names
+             for fill in (_fill(layout, top, r[0], r[2]),) if fill is not None}
+    return [i for i in top.each_inst() if i.cell_index in cells]
+
+
+def rejoin(layout, top, sidecar, table, moved, joins=(), swaps=()):
+    """The records and implant fills after the devices ``moved`` went to a new place together, in the open undo
+    step: an abutment with a device that stayed is dropped with its fill, the devices ``swaps`` get source and drain
+    swapped, and each of ``joins`` ([(a, a's terminal, b, b's terminal)], the strips now on top of each other) is
+    recorded and filled. Returns the dropped abutments as [(a, b)]."""
     insts = instances_by_name(top)
-    out = []
-    for a, ta, b, tb in records(top, sidecar):
-        if a not in insts or b not in insts:
-            out.append((a, b, "a device is gone"))
-            continue
-        strips_a, strips_b = _strips(layout, insts[a], a, table), _strips(layout, insts[b], b, table)
-        ends_a, ends_b = [strips_a[0], strips_a[-1]], [strips_b[0], strips_b[-1]]
-        tol = 2 * layout.dbu
-        if not any(ta == t1 and tb == t2 and abs(b1.left - b2.left) < tol and abs(b1.right - b2.right) < tol and
-                   abs(b1.bottom - b2.bottom) < tol and abs(b1.top - b2.top) < tol
-                   for b1, t1 in ends_a for b2, t2 in ends_b):
-            out.append((a, b, "the shared strips no longer coincide"))
-    return out
+    old = records(top, sidecar)
+    gone = [r for r in old if (r[0] in moved) != (r[2] in moved)]
+    for r in gone:
+        remove_fill(layout, top, r[0], r[2])
+    for name in swaps:
+        _set_swap(insts[name], not _swapped(insts[name]))
+    if gone or joins:
+        _write(top, [r for r in old if r not in gone] + [list(j) for j in joins])
+    insts = instances_by_name(top)
+    for a, _, b, _ in joins:
+        fill_implants(layout, top, table, a, insts[a], b, insts[b])
+    return [(r[0], r[2]) for r in gone]

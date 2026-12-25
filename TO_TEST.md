@@ -45,6 +45,10 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   record is on the instances and goes with the undo); moving an abutted device away still lists it.
 - [ ] **Fold transistors to a height** (PLC-3): the dialog and status bar read well; on an imported amplifier, fold all
   devices to about 6 um, then Place again, Route all and LVS. One undo each takes the steps back.
+- [ ] **Drag a transistor beside another** (PLC-3, Move Routed): the pull onto a shared strip (14 pixels, at most 1 um)
+  is neither too weak nor in the way when placing a device close by on purpose, and the green strip is easy to see.
+  Leads: `SNAP_PX` and `SNAP_MAX` in `route/move_ui.py`. Taking a row along by default, with Shift for one device,
+  feels right.
 
 ## Generators
 

@@ -4,7 +4,7 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 
 | # | Decision | Roadmap |
 |---|---|---|
-| 1 stage A | Abut, Chain and Fold done; drag-to-snap and moving a chain left | PLC-3 |
+| 1 stage A | Done: Abut, Chain, Fold, snap when dragged, moving a row | PLC-3 |
 | 1 stage B | Backlog | — |
 | 2 | Done for core MOS groups on sky130A and gf180mcuD | PLC-2 |
 | 3 | Backlog (the latch-up view joins PWR-5) | — |
@@ -55,13 +55,9 @@ Generators that could join the current ones are listed after item 9 ([Generators
 Abut and Chain are built (stage A, [guide](../guide/schematic.md#abutment-plc-3)): overlapping Magic's cells so
 their end contact columns coincide extracts as one shared strip in Magic and KLayout, and both LVS engines match
 (the question this section left open). [Fold](../guide/schematic.md#fold-to-a-height-plc-3) gives wide devices the
-fingers that fit a height. Left for PLC-3:
-
-- **Snap when dragged.** Within a snap distance of a matching end strip, a moved device snaps so the strips
-  coincide.
-- **Move a chain.** Moving one abutted device offers to move the rest of its chain (the records are in the
-  sidecar).
-- Matched pairs kept symmetric about a chain's centre (Chain takes the first Euler trail found).
+fingers that fit a height. [Move Routed](../guide/routing.md#move-routed) snaps a dragged device onto a strip it can
+share and moves a row as one. That is all of stage A (PLC-3). Chain takes the first Euler trail it finds; matched
+pairs kept symmetric about a row's centre are part of PLC-4.
 
 ### How it would be built
 
@@ -84,9 +80,9 @@ mirrored freely, odd `nf` cannot.
   centre) is affordable.
 - Folding is only parameter changes the device maps can already express (`w = W / nf`); the work is the
   dialog and choosing `nf`.
-- Bookkeeping: an abutment is recorded in the sidecar (`abut: [[XM1, "S", XM2, "S"], ...]`) so that moving one
-  device of a chain offers to move the chain, and an ECO that changes one device's `w` reports the broken
-  abutment instead of leaving an overlap that is now a DRC error.
+- Bookkeeping: an abutment is recorded (on both instances, as `[[XM1, "S", XM2, "S"], ...]`) so that moving one
+  device of a chain moves the chain, and an ECO that changes one device's `w` reports the broken abutment instead
+  of leaving an overlap that is now a DRC error.
 
 **Stage B: a native multi-gate MOS row (about 5 weeks).** What stage A cannot do: a shared strip **without** a
 contact (series stacks, the usual way to make a long-L or stacked device small), different widths in one
@@ -106,7 +102,7 @@ the sidecar gets a `group` entry and `schematic.check` probes the labels.
 - **Device parameters for simulation.** Shared diffusion lowers AS/AD/PS/PD; the post-layout netlist gets them
   from extraction, so the schematic's estimates and the layout differ (expected; item 5 would show it).
 
-**Realistic:** stage A is built (Fold and the drag snap left); stage B yes, but it is a generator per PDK.
+**Realistic:** stage A is built; stage B yes, but it is a generator per PDK.
 
 ## 2. Wells, implants and taps for a group
 

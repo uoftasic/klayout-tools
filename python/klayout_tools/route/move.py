@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 
 import klayout.db as db
 
+from klayout_tools.schematic import abut
 from klayout_tools.schematic.check import port_terminals
 from klayout_tools.schematic.importer import instance_name as importer_name
 from klayout_tools.schematic.importer import instances_by_name
@@ -26,8 +27,12 @@ class MovePlan:
     trimmed: list = field(default_factory=list)     # (layer index, shape, [pieces to keep]) at the old place
     relabel: tuple = ()                             # ([(layer index, label or pin shape)], [port], sidecar)
     companions: list = field(default_factory=list)  # (instance, transform): its guard ring, the rest of a group
+    sidecar: dict = field(default_factory=dict)
+    names: frozenset = frozenset()                  # the linked devices that move
+    snap: object = None                             # the strips they share with others there (snap.Snap)
 
     def insert(self, layout, cell, table, instance):
+        """Edit the live layout, in the open undo step. Returns [(a, b)]: the abutments the move took apart."""
         for shape in self.removed:
             shape.delete()
         for li, shape, pieces in self.trimmed:
@@ -42,11 +47,17 @@ class MovePlan:
         instance.cplx_trans = self.transform
         for other, transform in self.companions:
             other.cplx_trans = transform
+        gone = _rejoin(layout, cell, self.sidecar, table, self.names, self.snap)
         for route in self.routes:
             route.insert(layout, cell, table)
         if self.relabel:
             _, names, sidecar = self.relabel
             label_ports(Router(layout, cell, table), net_terminals(layout, cell, sidecar, table), names)
+        return gone
+
+
+def _rejoin(layout, cell, sidecar, table, names, snap):
+    return abut.rejoin(layout, cell, sidecar, table, names, snap.joins if snap else (), snap.swaps if snap else ())
 
 
 def _own(instances, li):
@@ -409,9 +420,37 @@ def _above(layout, cell, table, movers, what, delta, before, names_at):
     return check
 
 
-def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=False, companions=()):
+def _parted(records, moved, probes, groups):
+    """The clusters (of ``groups``: {cluster id: [index into ``probes``]}) that hold both sides of an abutment
+    between a device of ``moved`` and one that stays."""
+    out = set()
+    for a, ta, b, tb in records:
+        if (a in moved) == (b in moved):
+            continue
+        for cluster_id, members in groups.items():
+            ends = {(probes[i][1].instance, probes[i][1].name) for i in members}
+            if (a, ta) in ends and (b, tb) in ends:
+                out.add(cluster_id)
+    return out
+
+
+def _swapped_terms(terms, sidecar, swaps):
+    """``terms`` ({net: [Terminal]}) with source and drain of the devices ``swaps`` exchanged."""
+    other, out = {"D": "S", "S": "D"}, {}
+    for net, items in terms.items():
+        for term in items:
+            if term.instance in swaps and term.name in other:
+                term = replace(term, name=other[term.name])
+                out.setdefault(sidecar["instances"][term.instance]["terminals"].get(term.name), []).append(term)
+            else:
+                out.setdefault(net, []).append(term)
+    return out
+
+
+def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=False, companions=(), snap=None):
     """Plan a translation in database units. A failure leaves the live layout untouched. ``companions``: other
-    instances of ``cell`` that move with the device (its guard ring; the other devices and rings of a group)."""
+    instances of ``cell`` that move with the device (its guard ring; the other devices and rings of a group).
+    ``snap``: the snap.Snap at ``delta``, whose devices may lie on each other there and share a strip."""
     from klayout_tools.schematic.check import anchor_key
     instances = instances_by_name(cell)
     instance = instances.get(instance_name)
@@ -424,15 +463,19 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
     moved_keys = {anchor_key(c) for c in companions if importer_name(c) not in sidecar["instances"]}
     movers = [instance] + companions
     together = [(c, db.ICplxTrans(db.Trans(delta)) * c.cplx_trans) for c in companions]
+    common = dict(delta=delta, companions=together, sidecar=sidecar, names=frozenset(moved_names), snap=snap)
     if delta == db.Vector():
-        return MovePlan(transform, [], delta=delta, companions=together)
+        return MovePlan(transform, [], **common)
     square_metals = ("met1",) if table.name == "sky130A" else ()
     before = Router(layout, cell, table, square_metals=square_metals)
     old_box = db.Box()
     for m in movers:
         old_box += m.bbox()
     new_box = old_box.moved(delta)
+    partners = {join[0] for join in snap.joins} if snap else set()
     for other in cell.each_inst():
+        if importer_name(other) in partners or other.cell.name.startswith(abut.FILL):
+            continue
         if other not in movers and (new_box & other.bbox()).area() > (old_box & other.bbox()).area():
             raise NoRoute("the device would overlap another instance")
 
@@ -440,6 +483,8 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
         return term.instance in moved_names or term.instance in moved_keys
 
     terms = net_terminals(layout, cell, sidecar, table)
+    if snap and snap.swaps:
+        terms = _swapped_terms(terms, sidecar, snap.swaps)
     for port in port_terminals(layout, cell, set(sidecar.get("ports", ())), table):
         terms.setdefault(port.name, []).append(port)
     probes = [(name, term) for name, items in terms.items() for term in items]
@@ -466,6 +511,9 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
             if is_moved(term):
                 moving_clusters[cluster.cluster_id] = cluster
     contacts, owners = _routing_contacts(before, movers, moving_clusters) if not leave_open else ({}, {})
+    # connections made by a strip shared with a device that stays: a device with wires gets one there, as its other
+    # nets keep theirs; one without any leaves the net open again, as before the two were abutted
+    parted = _parted(abut.records(cell, sidecar), moved_names, probes, before_groups)
     # RTE-11: a net's wires are joined again at the widest width its branches were routed at
     cluster_width = _cluster_widths(before, branch_widths(layout, cell))
     translated = delta.to_dtype(layout.dbu)
@@ -522,6 +570,7 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
             twin.cplx_trans = db.ICplxTrans(db.Trans(delta)) * twin.cplx_trans
         for _, shape in _same(top, riders):
             shape.transform(db.Trans(delta))
+        _rejoin(scratch, top, sidecar, table, moved_names, snap)
         router = Router(scratch, top, table, square_metals=square_metals)
         routes = []
         for cluster_id, anchors in (contacts.items() if not trim else ()):
@@ -547,6 +596,10 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
                     routes.append(_connect(router, terminal, anchor, name))
             if len(members) > 1:
                 _reconnect(router, moved_probes, members, name, routes)
+        for cluster_id in (sorted(parted - set(contacts)) if contacts and not trim else ()):
+            members = before_groups[cluster_id]
+            router.set_width(cluster_width.get(cluster_id))
+            _reconnect(router, moved_probes, members, probes[members[0]][0], routes)
         if trim:          # the landings at the old place are gone: join every net's pieces again
             relabelled = {i for i, (_, term) in enumerate(probes) if term.instance is None and term.name in relabel[1]}
             for cluster_id, members in before_groups.items():
@@ -570,9 +623,14 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
         if _shorts(after_groups, probes) - old_shorts:
             raise NoRoute("the placement would short two schematic nets")
         if not leave_open:
-            for members in before_groups.values():
-                if len(members) > 1 and (len({after_ids.get(i) for i in members}) > 1 or members[0] not in after_ids):
-                    raise NoRoute("the move would open an existing connection on " + probes[members[0]][0])
+            for cluster_id, group in before_groups.items():
+                pieces = [group]
+                if cluster_id in parted and not contacts:
+                    pieces = [[i for i in group if i in moved], [i for i in group if i not in moved]]
+                for members in pieces:
+                    if len(members) > 1 and (len({after_ids.get(i) for i in members}) > 1 or
+                                             members[0] not in after_ids):
+                        raise NoRoute("the move would open an existing connection on " + probes[members[0]][0])
         for route in routes:
             for region in route.shapes.values():
                 affected += region.bbox()
@@ -584,7 +642,7 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
         return routes
 
     try:
-        return above(MovePlan(transform, solve(), riding=riding, delta=delta, companions=together))
+        return above(MovePlan(transform, solve(), riding=riding, **common))
     except NoRoute as first:
         failure = first
     keys = {key for group, branch_keys in owners.items()
@@ -605,7 +663,7 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
         try:
             return above(MovePlan(transform, solve(removable),
                                   [shape for shapes in removable.values() for shape in shapes],
-                                  riding=riding, delta=delta, companions=together))
+                                  riding=riding, **common))
         except NoRoute as error:
             if isinstance(error, AboveError):
                 failure = error
@@ -658,18 +716,19 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
     if trim and not leave_open:
         try:
             return above(MovePlan(transform, solve(trim=trim, riders=riders, relabel=(relabel_shapes, relabel_names)),
-                                  riding=riders, delta=delta, trimmed=trim, companions=together,
-                                  relabel=(relabel_shapes, relabel_names, sidecar) if relabel_names else ()))
+                                  riding=riders, trimmed=trim,
+                                  relabel=(relabel_shapes, relabel_names, sidecar) if relabel_names else (), **common))
         except NoRoute as error:
             if isinstance(error, AboveError):
                 failure = error
     raise failure
 
 
-def group_at(cell, sidecar, at):
+def group_at(cell, sidecar, at, table=None, alone=False):
     """What Move with routing picks up at ``at`` (a DPoint): (device name, [companion instances], what) or None.
 
-    * a device whose own guard ring (a non-device cell around it and no other device) goes with it;
+    * a device abutted to others (``table`` given, ``alone`` not set): the whole row, with its implant fills;
+    * a device or row whose own guard ring (a non-device cell around it and no other device) goes with it;
     * on a ring, or other non-device cell, holding several devices, outside them: the ring, every device and
       cell inside it;
     * a device sharing its ring with others: the device alone (click the ring to move the group).
@@ -683,11 +742,18 @@ def group_at(cell, sidecar, at):
     hits = sorted(((i.dbbox().area(), n) for n, i in linked.items() if i.dbbox().contains(at)))
     if hits:
         name = hits[0][1]
-        device = linked[name]
-        rings = [o for o in others if inside(device, o)
-                 and not any(inside(d, o) for n, d in linked.items() if n != name)]
-        what = "%s with its guard ring" % name if rings else name
-        return name, rings, what
+        layout = cell.layout()
+        row = [name] if table is None or alone else abut.row_of(layout, cell, sidecar, table, name)
+        rings = [o for o in others if all(inside(linked[n], o) for n in row)
+                 and not any(inside(d, o) for n, d in linked.items() if n not in row)]
+        rest = [n for n in row if n != name]
+        what = name
+        if rest:
+            rings += [f for f in abut.fills_of(layout, cell, sidecar, set(row)) if f not in rings]
+            what = "%s with the row it is abutted in (%s)" % (name, ", ".join(rest))
+        elif rings:
+            what = "%s with its guard ring" % name
+        return name, rings + [linked[n] for n in rest], what
     holders = sorted((o for o in others if o.dbbox().contains(at)), key=lambda o: o.dbbox().area())
     for ring in holders:
         held = sorted(n for n, d in linked.items() if inside(d, ring))

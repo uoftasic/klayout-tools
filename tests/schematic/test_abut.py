@@ -45,8 +45,17 @@ XM3 Y G X2 SUB sky130_fd_pr__nfet_01v8 L=0.35 W=1 nf=1
 """
 
 
-@unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")
-class TestAbut(unittest.TestCase):
+def gf180(text):
+    """A sky130A netlist of this file with gf180mcuD's 3.3 V devices, as M lines (the KLayout LVS deck reads those)."""
+    for a, b in (("sky130_fd_pr__nfet_01v8", "nfet_03v3"), ("sky130_fd_pr__pfet_01v8", "pfet_03v3"), ("\nXM", "\nM"),
+                 ("L=0.15", "L=0.28u"), ("L=0.35", "L=0.5u"), ("W=4 ", "W=4u "), ("W=1 ", "W=1u ")):
+        text = text.replace(a, b)
+    return text
+
+
+class AbutCase(unittest.TestCase):
+    """Building a small netlist's devices, and checking them after routing (``tests.route.test_snap`` too)."""
+
     def setUp(self):
         import klayout.db as db
 
@@ -114,6 +123,9 @@ class TestAbut(unittest.TestCase):
         self.assertTrue(ok, text[-1500:])
         self.assertNotIn("property errors", text)
 
+
+@unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")
+class TestAbut(AbutCase):
     def test_stack(self):
         from klayout_tools.schematic import abut, check
         ly, top, sc, spice = self.build(STACK, "stack")
@@ -185,10 +197,7 @@ class TestAbut(unittest.TestCase):
         cases = (("mirror", MIRROR, "VSS"), ("mirror_p", MIRROR_P, "VDD"), ("stack", STACK, "X"))
         for name, text, net in cases:
             with self.subTest(name):
-                text = text.replace("sky130_fd_pr__nfet_01v8", "nfet_03v3").replace("sky130_fd_pr__pfet_01v8", "pfet_03v3").replace("L=0.15", "L=0.28u")
-                text = text.replace("\nXM", "\nM")              # the gf180mcuD deck reads M device lines
-                text = text.replace("L=0.35", "L=0.5u").replace("W=4 ", "W=4u ").replace("W=1 ", "W=1u ")
-                ly, top, sc, spice = self.build(text, "gf_" + name, "gf180mcuD")
+                ly, top, sc, spice = self.build(gf180(text), "gf_" + name, "gf180mcuD")
                 rep = abut.abut(ly, top, sc, T, "M1", "M2")
                 self.assertEqual(rep["net"], net)
                 if name == "mirror":
