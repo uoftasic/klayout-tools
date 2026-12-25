@@ -334,9 +334,9 @@ is then joined to the gate only once its own metal is finished. The netlist stay
 
 Then run **Verify > Tapeout checks (density, antenna)**. It uses the same measurement besides Magic's own
 ([schematic.md](schematic.md#overlays-and-the-tapeout-gds)). In Python: `route.jumps.repair(layout, cell, table)`, and
-`schematic.antennas.violations(layout, cell, table)` for the measurement. On sky130A (met1,
-met3) and gf180mcuD (metal1, metal3), 219 µm wires from a pad to one or two gates had ratios of 1480 to 3480 (limit 400). The jumps
-bring every gate within the limit, LVS still matches in both engines and neither DRC reports more errors than before.
+`schematic.antennas.violations(layout, cell, table)` for the measurement. On sky130A (met1, met3) and gf180mcuD
+(metal1, metal3), 219 µm wires from a pad to one or two gates had ratios of 1480 to 3480 (limit 400). The jumps bring
+every gate within the limit, LVS still matches in both engines and neither DRC reports more errors than before.
 
 ### Move Routed
 

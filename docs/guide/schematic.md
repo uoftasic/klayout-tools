@@ -373,8 +373,7 @@ The link file holds one entry per cell (format `sdl2`) once there is more than o
 keeps the `sdl1` file it always had. `tests/schematic/test_blocks.py`. `tests/schematic/test_rooms.py`: a four-channel inverter chain, one
 room routed and copied onto the others (one mirrored), no flight line left inside any room, then routed between
 rooms: DRC-clean and LVS-matched in both engines. `tests/schematic/test_hierarchy.py`; the plan for rooms and blocks kept as cells is
-[sdl-hierarchy-plan.md](../archive/sdl-hierarchy-plan.md) (archived; its open
-follow-up is SCH-3 in the [roadmap](../ROADMAP.md)). `tests/schematic/test_rooms.py` also moves a room and
+[sdl-hierarchy-plan.md](../archive/sdl-hierarchy-plan.md) (archived). `tests/schematic/test_rooms.py` also moves a room and
 reconnects it, and `tests/gui/test_room_move_gui.py` does it with KLayout's own Move and Undo.
 
 ## Overlays and the tapeout GDS
@@ -479,8 +478,7 @@ other quick-check results; click the row to zoom to it.
 - sky130A varactors (`cap_var`, `_lvt`, `_hvt`, C0 C1 B as xschem orders them): terminals from geometry (kind
   `rings`), the cell's pieces smallest first: the gate, the n-tap, the p-tap ring. `cap_var_lvt` and `_hvt`
   match in the KLayout deck, which reads them as capacitors compared by gate area and perimeter (`verify.signoff`
-  writes xschem's W and L that way); netgen doesn't match them. Not mapped: the photodiode, whose cell has no
-  labels and three pieces for two pins (`tests/schematic/test_passives.py`).
+  writes xschem's W and L that way); netgen doesn't match them (`tests/schematic/test_passives.py`).
 - Diodes, bipolar transistors and MOM capacitors (`tests/schematic/test_devices.py`):
 
   | | sky130A | gf180mcuD |
@@ -501,7 +499,14 @@ other quick-check results; click the row to zoom to it.
   engine (Magic doesn't extract the cell; the KLayout deck leaves its bulk off the substrate). The deck-side
   rewrites and these limits are findings 26-31 in [upstream-findings.md](../reference/upstream-findings.md). A device whose
   netlist line lacks a parameter its map needs (a diode without `perim`) is reported as unmapped with the reason.
-  Not mapped: photodiodes, inductors, ESD devices.
+  Not mapped: inductors, ESD devices.
+- The sky130A photodiode (`photodiode.sym`, pins A K as xschem orders them; one size, 3 × 3 µm, whatever `area` and
+  `perim` say): K is the tap in the middle, A the outermost p-tap ring, which is the substrate. The ring between them is
+  the cell's deep n-well guard ring. The symbol has no pin for it and the check does not mention it; wire it to a quiet
+  supply by hand. It matches in both LVS engines (`verify.signoff` gives Magic's extracted model xschem's name, and
+  writes `m` copies out). The KLayout deck joins parallel photodiodes and compares no size, so only netgen notices a
+  missing one. The cell fails both DRC decks on its own, on `dnwell.2` (KLayout) and `nwell.5a, 7` (Magic): finding 42 in
+  [upstream-findings.md](../reference/upstream-findings.md).
 - Standard cells: the libraries in [Standard cells](#standard-cells); on gf180mcuD xschem has no symbols for
   them, so the schematic is a netlist.
 - gf180mcuD transistors are imported with the guard ring's metal1 only where it has contacts (Magic's default,

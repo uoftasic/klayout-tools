@@ -101,7 +101,7 @@ class TestNetlistAndMap(unittest.TestCase):
             devmap._eval("__import__('os')", {})
 
     def test_unmapped(self):
-        c = netlist.read(".subckt t a b\nXD1 a b sky130_fd_pr__photodiode m=1\n.ends\n")    # photodiodes: not mapped
+        c = netlist.read(".subckt t a b\nXL1 a b sky130_fd_pr__ind_03_90 m=1\n.ends\n")      # inductors: not mapped
         want, unmapped = importer.plan(c, "sky130A")
         self.assertEqual(want, {})
         self.assertEqual(len(unmapped), 1)

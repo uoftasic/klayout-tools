@@ -290,3 +290,23 @@ Kind: bug (a violation passes; others are reported that are none). Status: not f
 * On sky130A a gate net that reaches met5 through one via4 is reported at metal4 with a ratio of 948 (limit 400),
   with 1.6 µm square pads and nothing else on the net. The same net up to met4 passes. The likely cause is the cut
   area added to the metal's sidewall area in `antennaAccumFunc`; not confirmed.
+
+## Found while importing photodiodes (roadmap SCH-3, `tests/schematic/test_devices.py`)
+
+### 42. sky130A photodiode: the PDK's own cell fails both DRC decks, and the LVS setups disagree on it
+
+Kind: bug (false DRC errors; a missing device passes). Status: not filed. PDK as in IIC-OSIC-TOOLS 2026.11,
+Magic 8.3.706; cell drawn by `sky130::sky130_fd_pr__photodiode_draw`, `nx` 1, `ny` 1, nothing else in the layout.
+
+* KLayout, `sky130A_mr.drc`: four `dnwell.2` errors (deep n-well spacing 6.3 µm) between the photodiode's deep n-well
+  and the cell's guard ring, 5.3 µm apart. The photodiode has its own rule for that distance, photo.4, 5.3 µm, which
+  Magic's tech file and `sky130A.lydrc` contain. Suggested fix: leave deep n-well under 81/81 out of `dnwell.2` and check
+  photo.4.
+* Magic, `drc(full)`: four "N-well overlap of Deep N-well < 0.4um outside, 1.03um inside (nwell.5a, 7)" errors along
+  the inner edge of the guard ring, on the cell as drawn and as read back from GDS. The generator draws n-well over the ring's
+  outer edge only. Suggested fix: n-well over the inner edge too, or an exemption for this ring if the rule allows it.
+* Magic extracts the device as `sky130_fd_pr__model__parasitic__diode_ps2dn`; xschem and the KLayout deck call it
+  `sky130_fd_pr__photodiode`, and the netgen setup lists neither, so netgen never matches one. Suggested fix: use
+  the device's name in Magic's `extract` section and add it to the setup's diodes.
+* KLayout, `sky130.lvs`: `A` and `P` of the photodiode are ignored while parallel ones are joined, so two in parallel
+  match a schematic with one. Suggested fix: compare the area.

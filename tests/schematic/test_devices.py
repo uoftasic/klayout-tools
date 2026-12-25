@@ -55,6 +55,16 @@ XC2 P Q VSS sky130_fd_pr__cap_vpp_04p4x04p6_m1m2_shieldl1 m=1
 .ends
 """
 
+# two photodiodes on one net and one on another; the second pair of pins (K2) checks that they are not swapped
+PHOTO = """** photodiodes
+.subckt t K1 K2 D VDD VSS
+XD1 VSS K1 sky130_fd_pr__photodiode area=1e12 perim=4e6 m=2
+XD2 VSS K2 sky130_fd_pr__photodiode area=1e12 perim=4e6
+XM1 D K1 VSS VSS sky130_fd_pr__nfet_01v8 L=0.15 W=1 nf=1
+XM2 D K2 VDD VDD sky130_fd_pr__pfet_01v8 L=0.15 W=1 nf=1
+.ends
+"""
+
 # sky130's generic poly and diffusion resistors: terminals from Magic's R1 / R2 / B labels (kind pinlabels)
 RES = """** generic resistors
 .subckt t A B C D VSS
@@ -258,6 +268,70 @@ class TestGenericResistorsNetgenSky130(_Devices, unittest.TestCase):
     @unittest.skip("the KLayout deck can't match these (upstream findings 33, 34)")
     def test_lvs_klayout(self):
         pass
+
+@unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")
+class TestPhotodiodeSky130(unittest.TestCase):
+    """A photodiode's terminals are its outermost ring (A) and its middle (K); the deep n-well ring between them has no
+    pin in the schematic and is tied to VDD here. Matches in both engines. The cell fails both DRC decks on its own
+    (upstream finding 42), so DRC may only report those two rules."""
+
+    @classmethod
+    def setUpClass(cls):
+        import klayout.db as db
+
+        from klayout_tools import route
+        from klayout_tools.schematic import terminals
+        os.environ.setdefault("KMP_PDKS", "sky130A")
+        cls.work = tempfile.mkdtemp(prefix="sdl_photo_")
+        cls.ly, cls.top, cls.sc, cls.gds, cls.spice, cls.routes, cls.failed = _build("sky130A", PHOTO, cls.work)
+        T = pdk_rules.get("sky130A")
+        cls.terms = {(t.instance, t.name): t for t in terminals.terminals(cls.ly, cls.top, cls.sc, T)}
+        for inst in ("XD1#1", "XD1#2", "XD2"):
+            at = cls.terms[(inst, "K")].at + db.DVector(9.57, 3)
+            ring = terminals.Terminal(inst, "ring", "li", at, db.DBox(at, at).enlarged(0.1, 0.1))
+            cls.routes.append(route.Router(cls.ly, cls.top, T).route(ring, cls.terms[("XM2", "B")], "VDD", insert=True))
+        cls.ly.write(cls.gds)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.work, ignore_errors=True)
+
+    def dir(self, name):
+        d = os.path.join(self.work, name)
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def lvs(self, text, name):
+        """(KLayout deck, netgen) results of the layout against ``text``."""
+        from klayout_tools.verify import signoff as verify
+        w = self.dir(name)
+        spice = os.path.join(w, "sch.spice")
+        with open(spice, "w") as f:
+            f.write(text)
+        return (verify.klayout_lvs(self.gds, "t", spice, os.path.join(w, "k"))[0],
+                verify.netgen_compare(self.gds, "t", spice, os.path.join(w, "n"))[0])
+
+    def test_routed_and_connected(self):
+        from klayout_tools.schematic import check
+        self.assertEqual(self.failed, [])
+        self.assertEqual([r.violations for r in self.routes if r.violations], [])
+        r = check.check(self.ly, self.top, self.sc, pdk_rules.get("sky130A"))
+        self.assertTrue(r.clean, r.summary())
+
+    def test_lvs(self):
+        self.assertEqual(self.lvs(PHOTO, "same"), (True, True))
+        self.assertEqual(self.lvs(PHOTO.replace("XD2 VSS K2", "XD2 K2 VSS"), "swapped"), (False, False))
+        # the KLayout deck joins parallel photodiodes and compares no size: only netgen counts them
+        self.assertEqual(self.lvs(PHOTO.replace(" m=2", ""), "one_less"), (True, False))
+        self.assertEqual(self.lvs(PHOTO.replace("XD2 VSS K2", "XD2 VSS D"), "other_net"), (False, False))
+
+    def test_drc_is_the_cells_own(self):
+        from klayout_tools.verify import signoff as verify
+        got = verify.klayout_drc(self.gds, "t", self.dir("drc"))
+        self.assertEqual(set(got) - {"m1.6"}, {"dnwell.2"}, got)            # m1.6: the transistors' unwired pads
+        got = verify.magic_drc(self.gds, "t", self.dir("mdrc"), pdk="sky130A")
+        self.assertEqual(set(got) - {"met1.6"}, {"nwell.5a, 7"}, got)
+
 
 @unittest.skipUnless(HAVE_GF, "needs klayout, Magic and gf180mcuD")
 class TestGf180(_Devices, unittest.TestCase):

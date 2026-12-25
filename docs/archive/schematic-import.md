@@ -1,8 +1,8 @@
-# Schematic import: remaining gaps
+# Schematic import: the gaps after the hierarchy work
 
-Roadmap: **SCH-3** (importer gaps, about ½ day plus device checks). The room follow-ups that were here (SCH-5) are
-done and described in [guide/schematic.md](../guide/schematic.md#rooms). Status: SCH-3 parts 1 and 2 are done, part 3 is done for the poly and diffusion resistors (see below). The finished hierarchy work this builds on is in
-[archive/sdl-hierarchy-plan.md](../archive/sdl-hierarchy-plan.md); the user docs are in
+Roadmap: **SCH-3** (importer gaps), done. The room follow-ups that were here (SCH-5) are described in
+[guide/schematic.md](../guide/schematic.md#rooms). The hierarchy work this builds on is in
+[sdl-hierarchy-plan.md](sdl-hierarchy-plan.md); the user docs are in
 [guide/schematic.md](../guide/schematic.md).
 Open decisions: none.
 
@@ -37,5 +37,5 @@ table's `CUT_OUT`. **Done:** the li and metal resistors (Magic's R1/R2 labels) a
 (kind `rings`: the gate, the n-tap, the p-tap ring), matching in the KLayout deck (varactors written as C
 elements with gate area and perimeter); in netgen neither matches (it pairs the resistors' pins as
 `end_a|end_b` against the schematic's `1|2`), and routes onto the metal resistors can break Magic DRC with
-overlap and met1.7 hole errors. **Left:** the photodiode (no labels, three pieces for two pins: which is which
-needs Magic's extraction).
+overlap and met1.7 hole errors. **Done:** the photodiode (no labels, three pieces for two pins; Magic's extraction gives
+the tap in the middle as the cathode and the outer ring as the anode).

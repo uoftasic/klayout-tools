@@ -744,6 +744,35 @@ def _without_dummies(path, work, name):
     return out
 
 
+# Magic extracts the photodiode's ID layer (nothing else) as this model; xschem names the device
+_PHOTODIODE = re.compile(r"^D(\S*[ \t]+\S+[ \t]+\S+)[ \t]+sky130_fd_pr__model__parasitic__diode_ps2dn\b.*$", re.I | re.M)
+_PHOTODIODE_CALL = re.compile(r"^(X\S*)([ \t]+\S+[ \t]+\S+[ \t]+sky130_fd_pr__photodiode)\b(.*)$", re.I | re.M)
+
+
+def _photodiodes(text):
+    """``text`` with sky130A's photodiodes as xschem writes them, without area and perimeter: the device has one size,
+    3 x 3 um, whatever the symbol's defaults say. The KLayout deck leaves them out of its comparison too. ``m`` copies
+    are written out, since netgen's setup does not join parallel photodiodes."""
+    def call(match):
+        m = re.search(r"\bm\s*=\s*(\d+)", match[3], re.I)
+        names = [match[1]] if m is None else ["%s_%d" % (match[1], k + 1) for k in range(int(m[1]))]
+        return "\n".join(n + match[2] for n in names)
+    return _PHOTODIODE_CALL.sub(call, _PHOTODIODE.sub(r"XD\1 sky130_fd_pr__photodiode", text))
+
+
+def _netgen_input(path, work, name, pdk):
+    """``path``, or a copy in ``work`` where it holds photodiodes to rename or off transistors to leave out."""
+    if pdk == "sky130A":
+        with open(path) as f:
+            text = f.read()
+        fixed = _photodiodes(text)
+        if fixed != text:
+            path = os.path.join(work, name + "_photodiodes.spice")
+            with open(path, "w") as f:
+                f.write(fixed)
+    return _without_dummies(path, work, name)
+
+
 def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, blackboxes=()):
     """Extract the GDS with Magic and compare its top circuit to the schematic. Off transistors (a matched array's
     dummies) are left out of both netlists first, as the KLayout decks do (``verify.dummies``)."""
@@ -771,7 +800,7 @@ def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, bl
         extracted = os.path.join(work, "layout_blackbox.spice")
         schematic = os.path.join(work, "schematic_blackbox.spice")
         options.append("-blackbox")
-    extracted, schematic = (_without_dummies(path, work, name)
+    extracted, schematic = (_netgen_input(path, work, name, pdk)
                             for path, name in ((extracted, "layout"), (schematic, "schematic")))
     setup = os.path.join(PDK_ROOT, pdk, "libs.tech", "netgen", f"{pdk}_setup.tcl")
     report = os.path.join(work, "netgen.log")

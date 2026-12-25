@@ -518,6 +518,22 @@
    },
    "count": "m"
   },
+  "sky130_fd_pr__photodiode": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__photodiode",
+   "kind": "rings",
+   "terminals": [
+    "A",
+    "K"
+   ],
+   "rings": [
+    "K",
+    null,
+    "A"
+   ],
+   "params": {},
+   "count": "m"
+  },
   "sky130_fd_pr__pnp_05v5_W0p68L0p68": {
    "library": "sky130_magic",
    "cell": "sky130_fd_pr__pnp_05v5_W0p68L0p68",

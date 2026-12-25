@@ -128,7 +128,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 |---|---|---|---|---|---|---|
 | SCH-1 | Cross-probing with xschem: select a device or net on one side, see it on the other (done: KLayout to xschem, Show selection in xschem; xschem to KLayout, Follow xschem selection, polled, on by default) | Done | Should | — | — | [schematic.md](guide/schematic.md#in-klayout-the-klayout-tools-menu) |
 | SCH-2 | Per-instance power device choice: map each schematic FET to PWR_FINGER or HW_FET from the Schematic tab; exit on the buck with one switch of each kind (done: Schematic > Device setup… > Device types, replaced in place and restored when changed back, Ron per choice, a warning when a waffle's W differs from the schematic's; left: Ron in the dialog, undo of the stored choice) | Partial | Should | 1–1.5 | PLT-2 | [power-device-choice.md](design/power-device-choice.md) |
-| SCH-3 | Importer gaps: `.param`, `.include`, more sky130 devices (varactors, generic resistors, photodiodes); done except the photodiode (varactors and li/metal resistors match in the KLayout deck, not in netgen) | Partial | Should | 0.25 | — | [schematic-import.md](design/schematic-import.md) |
+| SCH-3 | Importer gaps: `.param`, `.include`, more sky130 devices (varactors, generic resistors, photodiodes; varactors and li/metal resistors match in the KLayout deck, not in netgen) | Done | Should | — | — | [schematic.md](guide/schematic.md#limits) |
 | SCH-4 | Standard cells in schematic-driven layout: imported as the library's cells, Place standard cells in rows with taps and end caps, LVS with the library's netlist in both engines | Done | Should | — | — | [schematic.md](guide/schematic.md#standard-cells) |
 | SCH-5 | Room follow-ups: native Move and Undo of a room selection (also with the room layer hidden), Reconnect room for the wires crossing its edge, Route branch tags kept by Copy room and Make block from room | Done | Should | — | — | [schematic.md](guide/schematic.md#rooms) |
 | SCH-6 | CDL import | Done | Could | — | — | [schematic.md](guide/schematic.md#pieces) |
@@ -378,7 +378,7 @@ Summed from the item rows above (backlog and investigations not included):
 
 | Workstream | Remaining (weeks) | Must items |
 |---|---|---|
-| SCH | 3.25–3.75 | — |
+| SCH | 3–3.5 | — |
 | PLC | 3.5 | — |
 | RTE | 11.25–14.75 | — |
 | VER | 2.5–4 | — |
@@ -392,7 +392,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 61.85–74.85** | **1.25–1.75** |
+| **Total** | **about 61.6–74.6** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by
