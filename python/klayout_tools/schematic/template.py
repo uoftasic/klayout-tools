@@ -26,10 +26,12 @@ ROLES = {"input": "in", "enable": "in", "bias": "in", "output": "out", "inout": 
          "supply": "inout", "ground": "inout"}
 POWER_ROLES = ("supply", "ground")
 
-_KEYS = {"format", "name", "pdk", "size", "limits", "pins", "power", "matched_arrays"}
+_KEYS = {"format", "name", "pdk", "size", "limits", "pins", "power", "matched_arrays", "testbench"}
 _PIN_KEYS = {"name", "edge", "at", "layer", "size", "role"}
 _POWER_KEYS = {"name", "layer", "box", "role"}
 _LIMIT_KEYS = {"top_metal", "forbid"}
+_BENCH_KEYS = {"supplies", "inputs", "bias", "active_low", "load", "limits"}
+_BENCH_LIMITS = {"supply_current", "disabled_current", "outputs"}
 _CELL_NAME = re.compile(r"[A-Za-z_]\w*")
 _PIN_NAME = re.compile(r"[A-Za-z_]\w*(\[\d+\])?")
 
@@ -59,6 +61,7 @@ class Template:
     power: list = field(default_factory=list)
     limits: dict = field(default_factory=dict)  # as ``core.limits.get`` returns them
     matched_arrays: bool = False                # the check wants each matched group in one CC_ARRAY
+    testbench: dict = field(default_factory=dict)       # as in the file, its numbers as floats (``_testbench``)
     path: str = None
 
     @property
@@ -137,6 +140,7 @@ def from_dict(data, path="template"):
                 getattr(t, group).append(shape)
     _names(t, problems)
     _spacing(t, table, problems)
+    t.testbench = _testbench(data.get("testbench"), t, problems)
     if problems:
         raise TemplateError(path, problems)
     return t
@@ -165,6 +169,74 @@ def _limits(data, table, problems):
             out["forbid"] = forbid
     else:
         problems.append("limits: forbid is a list of cell names, quoted when they start with *")
+    return out
+
+
+_SUFFIXES = {"t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15, "": 1}
+_VALUE = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(meg|[tgkmunpf])?", re.I)
+
+
+def _spice(value):
+    """A number, or text such as ``10u``, as a float; None when it is neither."""
+    if _number(value):
+        return float(value)
+    m = _VALUE.fullmatch(value) if isinstance(value, str) else None
+    return float(m[1]) * _SUFFIXES[(m[2] or "").lower()] if m else None
+
+
+def _testbench(data, t, problems):
+    """The ``testbench`` section, what ``sim.testbench`` drives the ports with, its values as floats."""
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        problems.append("testbench: not a mapping")
+        return {}
+    _unknown(data, _BENCH_KEYS, "testbench", problems)
+    roles, out = dict(t.ports), {}
+
+    def values(section, key, allowed, where, read=_spice, what="a number, such as 0.9 or 10u"):
+        entries = section.get(key) or {}
+        if not isinstance(entries, dict):
+            problems.append("%s: %s is not a mapping" % (where, key))
+            return {}
+        good = {}
+        for name, value in entries.items():
+            v = read(value)
+            if roles.get(name) not in allowed:
+                problems.append("%s: %s: %s is not a pin with the role %s" % (where, key, name, " or ".join(allowed)))
+            elif v is None:
+                problems.append("%s: %s: %s is not %s" % (where, key, name, what))
+            else:
+                good[name] = v
+        return good
+
+    out["supplies"] = values(data, "supplies", ("supply",), "testbench")
+    out["inputs"] = values(data, "inputs", ("input", "inout"), "testbench")
+    out["bias"] = values(data, "bias", ("bias",), "testbench")
+    problems += ["testbench: supplies: %s is not above 0 V" % n for n, v in out["supplies"].items() if v <= 0]
+    low = data.get("active_low") or []
+    if not isinstance(low, list) or any(roles.get(n) != "enable" for n in low):
+        problems.append("testbench: active_low is a list of pins with the role enable")
+        low = []
+    out["active_low"] = low
+    out["load"] = _spice(data.get("load", 1e-12))
+    if out["load"] is None or out["load"] < 0:
+        problems.append("testbench: load is a capacitance, such as 1p")
+    wanted = data.get("limits") or {}
+    if not isinstance(wanted, dict):
+        problems.append("testbench: limits: not a mapping")
+        wanted = {}
+    _unknown(wanted, _BENCH_LIMITS, "testbench: limits", problems)
+    out["limits"] = {}
+    for key in ("supply_current", "disabled_current"):
+        if key in wanted:
+            out["limits"][key] = _spice(wanted[key])
+            if out["limits"][key] is None or out["limits"][key] <= 0:
+                problems.append("testbench: limits: %s is a current above 0, such as 100u" % key)
+    if "disabled_current" in wanted and "enable" not in roles.values():
+        problems.append("testbench: limits: disabled_current needs a pin with the role enable")
+    pair = lambda v: v if _numbers(v, 2) and v[0] < v[1] else None  # noqa: E731
+    out["limits"]["outputs"] = values(wanted, "outputs", ("output",), "testbench: limits", pair, "[lowest, highest] in V")
     return out
 
 

@@ -67,6 +67,7 @@ power:
 | `limits` | Optional: `top_metal` and `forbid`, set as the layout's [limits](live-drc.md#layout-limits). Pins and pads have to be within them |
 | `pins` | On an `edge` (`left`, `right`, `bottom`, `top`); `role` is `input`, `enable`, `bias`, `output`, `inout` (the default) or `unused` |
 | `matched_arrays` | Optional, `true` or `false` (the default): [the check](#check-a-cell-against-its-template) also wants each matched group in one CC_ARRAY |
+| `testbench` | Optional: the voltages, currents and limits for [the cell's testbenches](simulation.md#testbenches-from-a-cell-template) |
 | `power` | Pads anywhere inside the outline, for the chip's straps to land on; `role` is `supply` or `ground`. A net may have several |
 
 The outline is drawn on the PDK's boundary layer (`prBoundary` on sky130A, `PR_bndry` on gf180mcuD). Every pin and pad

@@ -242,6 +242,58 @@ the axes, and per condition its status, measurements and the deck, raw file and 
 file's path last, and exits 0 when every condition ran, 1 when one failed, 2 when nothing ran. The file's
 format is the xschem contract's [pvt-results.md](../contracts/xschem/pvt-results.md).
 
+## Testbenches from a cell template
+
+A [cell template](schematic.md#cell-templates) says what each pin is for, which is enough to write a first datasheet for
+every cell made from it:
+
+```sh
+python3 -m klayout_tools.sim.testbench cell.yaml        # writes cace/ and the symbol next to the template
+cace cace/<name>.yaml --source schematic                # from that folder, with <name>.sch in it
+```
+
+| Role | What drives the pin |
+|---|---|
+| `supply` | The PDK's supply, low, nominal and high |
+| `ground` | 0 V |
+| `enable` | The supply, then 0 V for the disabled current; the other way round for the pins under `active_low` |
+| `bias` | The current under `bias`, which is required |
+| `input` | The voltage under `inputs`, else half the supply |
+| `output` | The load capacitance |
+| `inout`, `unused` | 1 GΩ to ground; an `inout` can have a voltage under `inputs` |
+
+The values and limits go in the template, so all its cells are held to the same ones:
+
+```yaml
+testbench:
+  inputs: {VINP: 0.9, VINN: 0.9}      # V
+  bias: {IBIAS: 10u}                  # A into the pin; negative: out of it
+  active_low: []                      # enables that are on at 0 V
+  supplies: {}                        # V, for a supply that is not the PDK's nominal one, such as {VDDH: 3.3}
+  load: 1p                            # F, on every output
+  limits:
+    supply_current: 100u              # A, at most, of each supply
+    disabled_current: 1u              # A, at most, with every enable off
+    outputs: {VOUT: [0.2, 1.6]}       # V, lowest and highest
+```
+
+The datasheet has two parameters. `operating_point` gives each supply's current, enabled and disabled, and each output's
+voltage, over 3 corners, 3 supplies and 3 temperatures. `supply_current_mc` gives the supply current of 20 Monte Carlo
+samples. A result without a limit is reported and always passes. The testbenches are ordinary xschem schematics in
+`cace/templates`. Running the command again overwrites `op.sch`, `mc.sch` and the datasheet, so put your own measurements in
+other files.
+
+To run it on the layout, use a [target](target.md) with the kpex netlist:
+
+```yaml
+steps:
+  - extract: CC
+  - cace: {datasheet: cace/my_cell.yaml, source: kpex}
+```
+
+On gf180mcuD, CACE 2.13 logs an error about a missing `sg13g2.lyp` while it draws the documentation's layout picture;
+the results are not affected.
+
 ## Not yet
 
 - A dialog to edit configs and see the bindings in the hierarchy.

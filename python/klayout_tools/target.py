@@ -171,15 +171,38 @@ def _extract(t, opts):
 
 
 def _cace(t, opts):
-    from klayout_tools.core.threads import tool_threads
     if shutil.which("cace") is None:
         raise StepFailed("cace is not installed")
     from klayout_tools.sim import datasheet
     sheet = t.file(opts["datasheet"])
     runs = t.folder("cace")
+    source, extracted = opts.get("source", "schematic"), None
+    if source == "kpex":
+        source, extracted = "pex", _kpex_view(t, sheet)
+    try:
+        return _run_cace(t, opts, sheet, runs, source, datasheet)
+    finally:
+        if extracted:
+            os.remove(extracted)          # or CACE would go on using it as its own extraction
+
+
+def _kpex_view(t, sheet):
+    """The extract step's netlist, where CACE looks for its extracted one."""
+    from klayout_tools.sim import config, testbench
+    netlist = t.results.get("extract", {}).get("netlist")
+    if not netlist:
+        raise StepFailed("source kpex needs the netlist of an extract step before it")
+    subckts = config.read_subckts(t.spice())
+    if t.top not in subckts:
+        raise StepFailed("no subcircuit %s in %s" % (t.top, t.spice()))
+    return testbench.kpex_view(sheet, netlist, subckts[t.top][0], testbench.ground_pin(sheet))
+
+
+def _run_cace(t, opts, sheet, runs, source, datasheet):
+    from klayout_tools.core.threads import tool_threads
     jobs = tool_threads()                 # KT_DECK_THREADS: that many simulations at once, one thread each
-    cmd = ["cace", datasheet.limited(sheet, runs) if jobs else sheet, "--source", opts.get("source", "schematic"), "--no-plot", "--no-progress-bar",
-           "--run-path", runs]
+    cmd = ["cace", datasheet.limited(sheet, runs) if jobs else sheet, "--source", source,
+           "--no-plot", "--no-progress-bar", "--run-path", runs]
     if opts.get("parameters"):
         cmd += ["-p"] + opts["parameters"]
     if jobs:
@@ -210,6 +233,7 @@ STEPS = {
     "extract": (_extract, {"mode": str, "reduce": str}, "mode", False),
     "cace": (_cace, {"datasheet": str, "source": str, "parameters": list}, "datasheet", False),
 }
+SOURCES = ("schematic", "kpex", "layout", "pex", "rcx", "best")       # of cace; kpex is the extract step's netlist
 _REQUIRED = {"template": "file", "cace": "datasheet"}
 _FILES = {"template": "file", "cace": "datasheet"}
 
@@ -251,6 +275,8 @@ def _step_problems(k, entry, data):
         from klayout_tools.verify.receipt import LVS_ENGINES
         out += ["%s: lvs: no engine %r to skip (have: %s)" % (where, e, ", ".join(LVS_ENGINES))
                 for e in opts.get("skip", {}) if e not in LVS_ENGINES]
+    if name == "cace" and opts.get("source", "schematic") not in SOURCES:
+        out.append("%s: cace: source %r is not one of %s" % (where, opts["source"], ", ".join(SOURCES)))
     if name == "extract":
         from klayout_tools.verify import pex
         if opts.get("mode", "RC") not in pex.MODES:
@@ -282,6 +308,11 @@ def from_dict(data, path):
     t = Target(data, path)
     names = [n for n, _ in t.steps]
     problems += ["steps: %s is there twice" % n for n in sorted({n for n in names if names.count(n) > 1})]
+    if dict(t.steps).get("cace", {}).get("source") == "kpex":
+        if "extract" not in names[:names.index("cace")]:
+            problems.append("steps: cace with source kpex needs an extract step before it")
+        if not t.schematic:
+            problems.append("steps: cace with source kpex needs a schematic, for the order of the ports")
     if "export" in names[1:]:
         problems.append("steps: export goes first, so that every other step checks what it writes")
     if t.receipt and not {"drc", "lvs"} <= set(names):
