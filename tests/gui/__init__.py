@@ -8,7 +8,8 @@ Other Salt packages the user or the image has installed are left out: they react
 one that asks something in a modal box stops a test that drives KLayout from a timer (the iic-osic-tools images
 bundle LayerShortcutsPlugin, which asks "Shortcut Conflict" when a sky130A layout is shown while KLayout's own 0 and
 1 shortcuts are bound; docs/reference/upstream-findings.md, entry 39). The PDK's KLayout folders in ``KLAYOUT_PATH``
-stay, so the technologies load as before. KLayout runs with ``-nc`` in these tests, so no configuration file is read
+stay, so the technologies load as before. The desktop's session manager is left out: a KLayout under Xvfb that
+registers with it exits ("ICE default IO error handler") when that connection breaks. KLayout runs with ``-nc`` in these tests, so no configuration file is read
 either way.
 
     from tests.gui import klayout_env
@@ -34,6 +35,7 @@ def klayout_env(work, env=None, **variables):
         if os.path.isdir(installed) and not os.path.lexists(link):
             os.symlink(os.path.realpath(installed), link)
     env = dict(base, **variables)
+    env.pop("SESSION_MANAGER", None)
     env["KLAYOUT_HOME"] = isolated
     if env.get("KLAYOUT_PATH"):
         real = os.path.realpath(home)

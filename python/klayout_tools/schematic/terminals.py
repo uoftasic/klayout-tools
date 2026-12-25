@@ -7,7 +7,10 @@ poly, ordered across the gates; Magic numbers them from the left (bottom),
 strip 0 is a drain and they alternate D, S, D, ... Each gate is a poly
 polygon over diffusion. B is the tap inside the cell when it has one, or, on a
 PDK without a tap layer, the diffusion that touches no gate (the guard ring);
-a tapless unit's body is the substrate or the well: no terminal.
+a tapless unit's body is the substrate or the well: no terminal. A drain-extended
+transistor (sky130A's ``g5v0d16v0``, gf180mcuD's ``10v0_asym``) has only sources
+beside its gates; its drains are the bars contacted in the drift wells, and B is
+the ring round them.
 
 Resistors (``res_terminals``): P and M are the heads, the first metal above
 the poly that touches a contact on the resistor's poly outside its body
@@ -79,6 +82,12 @@ def mos_terminals(layout, inst, name, table):
     out = []
     # strips alternate drain, source from the left; swapped (PLC-3: abutment on an even-finger device's source)
     first, other = ("S", "D") if str(inst.property(props.MOS_SWAP)) == "1" else ("D", "S")
+    # a drain-extended transistor has only its sources beside the gates; its drains are bars in the drift wells
+    body = _body(layout, cell, table, sd, gates)
+    drains = [q for q in body if not q[0].holes()] if len(strips) < gates.count() + 1 else []
+    if drains:
+        first = other = "S"
+        body = [q for q in body if q[0].holes()]
     for k, p in enumerate(strips):
         b = p.bbox().to_dtype(dbu)
         out.append(Terminal(name, first if k % 2 == 0 else other, "sd", t * inside_point(p, dbu), t * b))
@@ -87,11 +96,8 @@ def mos_terminals(layout, inst, name, table):
         shape = poly.interacting(db.Region(p))
         b = shape.bbox().to_dtype(dbu)
         out.append(Terminal(name, "G", poly_l, t * inside_point(p, dbu), t * b))
-    if "tap" in table.layers:
-        body = [(p, "tap") for p in _region(layout, cell, table.layer("tap")).merged().each()]
-    else:
-        # no tap layer (gf180mcuD): the body tie is diffusion too, the part that touches no gate (a guard ring)
-        body = [(p, "sd") for p in sd.not_interacting(gates.sized(1)).each()]
+    for p, layer in sorted(drains, key=lambda q: key(q[0])):
+        out.append(Terminal(name, "D", layer, t * inside_point(p, dbu), t * p.bbox().to_dtype(dbu)))
     for p, layer in body[:1]:
         b = p.bbox().to_dtype(dbu)
         out.append(Terminal(name, "B", layer, t * inside_point(p, dbu), t * b))   # a ring's centre is a hole
@@ -99,7 +105,8 @@ def mos_terminals(layout, inst, name, table):
 
 
 def _body(layout, cell, table, sd, gates):
-    """[(polygon, probe layer)] of the body tie: the tap, or diffusion touching no gate."""
+    """[(polygon, probe layer)] of the body tie: the tap, or, without a tap layer (gf180mcuD), the diffusion that
+    touches no gate (a guard ring)."""
     if "tap" in table.layers:
         return [(p, "tap") for p in _region(layout, cell, table.layer("tap")).merged().each()]
     return [(p, "sd") for p in sd.not_interacting(gates.sized(1)).each()]

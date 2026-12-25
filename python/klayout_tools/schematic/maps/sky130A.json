@@ -228,7 +228,8 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "caution": "its drain lies in the substrate, which joins it to ground: only for a grounded drain, else use HW_FET"
   },
   "sky130_fd_pr__res_high_po_0p35": {
    "library": "sky130_magic",

@@ -161,7 +161,8 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "caution": "Magic draws no contacts on its drain, so the drain can't be wired"
   },
   "npolyf_s": {
    "library": "gf180mcu_magic",
@@ -308,7 +309,8 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "caution": "Magic draws no contacts on its drain, so the drain can't be wired"
   },
   "ppolyf_s": {
    "library": "gf180mcu_magic",

@@ -310,3 +310,28 @@ Magic 8.3.706; cell drawn by `sky130::sky130_fd_pr__photodiode_draw`, `nx` 1, `n
   the device's name in Magic's `extract` section and add it to the setup's diodes.
 * KLayout, `sky130.lvs`: `A` and `P` of the photodiode are ignored while parallel ones are joined, so two in parallel
   match a schematic with one. Suggested fix: compare the area.
+
+### 43. sky130A `pfet_g5v0d16v0`: the drain of the PDK's cell is in the substrate
+
+Kind: bug (a short, and DRC errors). Status: not filed. PDK as in IIC-OSIC-TOOLS 2026.11, Magic 8.3.706; one cell
+drawn by `sky130::sky130_fd_pr__pfet_g5v0d16v0_draw`, W 5, L 1.05, nothing else in the layout.
+
+* The drift region is a hole in the n-well, and the cell draws no deep n-well under it, so the drain is p-type
+  silicon in the p-substrate. Magic extracts it on the substrate net: with the drain on a net of its own, that net
+  and ground become one and netgen does not match. Suggested fix: a deep n-well under the device, as HW_FET draws.
+* Magic, `drc(full)`: two "Spacing of HV nwell to HV nwell < 2.0um (nwell.8)" errors per finger on the bare cell.
+  The KLayout deck reports none.
+
+### 44. gf180mcuD `nfet_10v0_asym`, `pfet_10v0_asym`: Magic's cells have no drain contacts
+
+Kind: bug (open drain, wrong device after GDS). Status: not filed. PDK as in IIC-OSIC-TOOLS 2026.11, Magic 8.3.706;
+cells drawn by `magic::gencell`, W 4, L 0.6, one finger.
+
+* The GDS has metal1 over the drain and no contact under it (the source column has 8). In `gf180mcuD.tech` the
+  `CONT` layer is generated from `allcont`, whose `allndiffcontmv` and `allpdiffcontmv` leave out `ldndc` and
+  `ldpdc`. Suggested fix: add the two types.
+* Read back from GDS, the device extracts as `nfet_05v0` / `pfet_05v0`, L 0.44, with the source on both sides;
+  extracted as drawn it is right. The tech file writes the drift region to `MVNSD` / `MVPSD` and has no rule in its
+  input section that turns them into `ldndiff` / `ldpdiff` again. Suggested fix: add it.
+* The bare n-channel cell fails both decks: KLayout DF.3a_MV, DF.6_MV, DF.12, MDN.7, MDN.7a, MDN.10d, NP.5b and
+  PL.4_MV; Magic DF.1a, DF.3a, PL.2, PL.4, PL.5a and PL.6.

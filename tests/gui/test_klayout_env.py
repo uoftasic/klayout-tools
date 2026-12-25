@@ -21,8 +21,10 @@ class TestKlayoutEnv(unittest.TestCase):
         for name in ("klayout-tools", "klayout-magic-pcells", "LayerShortcutsPlugin", "klayout_em_export"):
             os.makedirs(os.path.join(home, "salt", name))
         os.makedirs(work)
-        with mock.patch.dict(os.environ, {"KLAYOUT_HOME": home, "KLAYOUT_PATH": os.pathsep.join([home, pdk])}):
+        with mock.patch.dict(os.environ, {"KLAYOUT_HOME": home, "KLAYOUT_PATH": os.pathsep.join([home, pdk]),
+                                          "SESSION_MANAGER": "local/desktop"}):
             env = klayout_env(work, PDK="sky130A")
+        self.assertNotIn("SESSION_MANAGER", env)
         isolated = os.path.join(work, "klayout_home")
         self.assertEqual(env["KLAYOUT_HOME"], isolated)
         self.assertEqual(env["KLAYOUT_PATH"], os.pathsep.join([isolated, pdk]))

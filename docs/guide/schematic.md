@@ -25,7 +25,7 @@ check.to_rdb(res, "ota5t")    # open/short/floating categories with flight-line 
 | `xschem.py` | Netlists an xschem `.sch` in batch with the PDK's xschemrc, in LVS mode with `lvs_ignore 1`: an instance marked `lvs_ignore` (xschem-tools' stimulus sources, a testbench's supplies) is left out, as LVS leaves it out. Also reads the symbols' positions for **Use schematic positions** |
 | `devmap.py` + `maps/<pdk>.json` | Netlist model → library and PCell, with **expressions** (`"w": "W / nf"`) and **units**: lengths are turned into um first (`W=4u`, or a bare `W=4` in the PDK's netlist scale, 1e-6 on sky130A). Maps are generated from klayout-magic-pcells' manifests by `tools/schematic/build_maps.py` |
 | `importer.py` | Places new devices below existing geometry, in rows (p, n, other) or by xschem symbol position. Tags each instance with **user property 1 = `sdl:<name>`**, writes the sidecar `<layout>.kt.json` (schematic path and SHA-256, ports, per instance: model, PCell, parameters, net per terminal). On update: changed parameters are applied in place, new devices parked, removed ones reported and kept |
-| `terminals.py` | MOS terminals from geometry: S/D strips = diffusion − poly touching a gate, numbered from the left/bottom, D on even strips (Magic's convention, checked against the sky130A labels); G = each poly shape over diffusion, probed on the channel; B = the cell's tap when it has one |
+| `terminals.py` | MOS terminals from geometry: S/D strips = diffusion − poly touching a gate, numbered from the left/bottom, D on even strips (Magic's convention, checked against the sky130A labels); G = each poly shape over diffusion, probed on the channel; B = the cell's tap when it has one. Drain-extended transistors: every strip beside a gate is a source, the bars in the drift wells are the drains |
 | `template.py` | Reads and checks a cell template, draws its outline, pins and pads, and writes the matching xschem symbol ([Cell templates](#cell-templates)) |
 | `check.py` | `LayoutToNetlist` over the conductors and cuts in `klayout_tools.pdk` (`CONDUCTORS`, `CONNECT`, `TOUCH`; diffusion cut by poly), each terminal probed; open = a net in several clusters (MST flight lines), short = a cluster holding several nets, floating = on no conductor. Top-level texts naming a port, on a metal's label layer, are terminals too |
 
@@ -532,6 +532,14 @@ other quick-check results; click the row to zoom to it.
   writes `m` copies out). The KLayout deck joins parallel photodiodes and compares no size, so only netgen notices a
   missing one. The cell fails both DRC decks on its own, on `dnwell.2` (KLayout) and `nwell.5a, 7` (Magic): finding 42 in
   [upstream-findings.md](../reference/upstream-findings.md).
+- Drain-extended transistors. The import names the devices whose PDK cell has a problem:
+  - sky130A `nfet_g5v0d16v0`: DRC-clean, and matches in netgen (the KLayout deck doesn't know it, finding 24). Draw
+    several as copies (`m`), not fingers: Magic extracts every second finger as a `g5v0d10v5`
+    ([why](hw-fet.md#magic-extracts-extended-drain-devices-one-way-round-only)).
+  - sky130A `pfet_g5v0d16v0`: the cell's drain lies in the substrate, so it only fits where the drain is on ground
+    (finding 43). For any other net choose HW_FET in Device setup; it puts a deep n-well under the drains.
+  - gf180mcuD `nfet_10v0_asym`, `pfet_10v0_asym`: Magic draws the drain without contacts, so nothing can be wired to it
+    and Route all reports the net (finding 44).
 - Standard cells: the libraries in [Standard cells](#standard-cells); on gf180mcuD xschem has no symbols for
   them, so the schematic is a netlist.
 - gf180mcuD transistors are imported with the guard ring's metal1 only where it has contacts (Magic's default,

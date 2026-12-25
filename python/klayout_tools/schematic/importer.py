@@ -373,7 +373,7 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
     in_arrays = check_before_editing(layout, have, want, devmap)
     replaced = _replace_changed(have, want, in_arrays, devmap)
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
-              "unmapped": unmapped, "replaced": sorted(replaced), "unfolded": []}
+              "unmapped": unmapped, "replaced": sorted(replaced), "unfolded": [], "cautions": {}}
     grid = pdk_rules.get(pdk).grid
     new = []
     for name, spec in want.items():
@@ -430,6 +430,9 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
         if homes.get(name):
             inst.set_property(props.DEVICE_HOME, homes[name])
         report["added"].append(name)
+        entry = devmap.entry(spec["model"]) or {}
+        if entry.get("caution") and entry.get("cell") == spec["cell"]:
+            report["cautions"][name] = entry["caution"]
     rtl_names = [name for name, spec in want.items() if "rtl" in spec]
     if rtl_names:
         rtl = extensions.get("rtl")
