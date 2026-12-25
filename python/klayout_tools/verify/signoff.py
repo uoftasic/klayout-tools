@@ -653,8 +653,10 @@ def klayout_lvs_job(gds, top, schematic, work, pdk="sky130A", substrate=None, *,
 
 
 def klayout_lvs_read(report, top, blackboxes=()):
-    """(matched, {layout circuit: status}, LayoutVsSchematic) of a KLayout LVS report (.lvsdb)."""
+    """(matched, {layout circuit: status}, LayoutVsSchematic) of a KLayout LVS report (.lvsdb). Not matched when a
+    port of the schematic has no pin of its name in the layout (``verify.lvs.open_ports``), as in netgen."""
     import klayout.db as db
+    from klayout_tools.verify import lvs as lvs_report
     lvs = db.LayoutVsSchematic()
     lvs.read(report)
     circuits = {}
@@ -663,6 +665,7 @@ def klayout_lvs_read(report, top, blackboxes=()):
         circuits[(a or b).name] = str(cp.status())
     good = {"Match", "MatchWithWarning", "Skipped"}
     matched = bool(circuits) and all(s.split(".")[-1] in good for s in circuits.values())
+    matched = matched and not lvs_report.open_ports(lvs, top)
     if blackboxes:
         matched = matched and circuits.get(top) in {"Match", "MatchWithWarning"}
     for name in blackboxes:
