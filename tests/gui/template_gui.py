@@ -32,6 +32,21 @@ try:
     out["again"] = ui._symbol(t, os.path.dirname(os.environ["TEMPLATE"]))
     v.save_as(0, os.environ["GDS"], pya.SaveLayoutOptions())
     overlay_view.tick()
+    # Check against template (TPO-3): the empty template's pins are on no device; a shape outside, then undone
+    from klayout_tools.workbench import template_check
+    ui.known.clear()                                 # as in a new session: the file is found beside the layout
+    out["found"] = template_check.find(cv)
+    actions.trigger("verify.template")
+    out["check"] = [rule for rule, _ in template_check._state["last"]]
+    v.transaction("outside")
+    cv.cell.shapes(cv.layout().layer(69, 20)).insert(pya.DBox(70, 20, 83, 21))
+    v.commit()
+    actions.trigger("verify.template")
+    out["check_outside"] = [rule for rule, _ in template_check._state["last"]]
+    out["browser"] = [v.num_rdbs(), v.rdb(0).description, v.rdb(0).num_items()]
+    mw.cm_undo()
+    actions.trigger("verify.template")
+    out["check_undone"] = [rule for rule, _ in template_check._state["last"]]
     with open(os.environ["GDS"] + ".kt.json") as f:
         out["saved"] = json.load(f)
 except Exception:          # noqa: BLE001

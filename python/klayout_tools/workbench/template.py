@@ -16,6 +16,7 @@ ACTION = "schematic.template"
 TITLE = "New layout from template"
 FILTER = "Cell templates (*.yaml *.yml);;All files (*)"
 _state = {"action": None, "folder": "", "sdl": None}
+known = {}          # cell name -> the template file it was started from or last checked against, in this session
 
 
 def _symbol(t, folder):
@@ -43,6 +44,7 @@ def new_layout(path):
     # through the session, which then writes them to the sidecar when the layout is first saved
     _state["sdl"].session.set_limits(cv.layout(), pdk_rules.get(t.pdk), t.limits.get("top_metal"),
                                      t.limits.get("forbid", ()))
+    known[t.name] = os.path.abspath(path)
     view = mw.current_view()
     view.add_missing_layers()
     view.max_hier()

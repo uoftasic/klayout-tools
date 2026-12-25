@@ -1,4 +1,4 @@
-"""New layout from template in KLayout (TPO-2): the view it opens, the limits, the symbol, and the sidecar once saved
+"""New layout from template and Check against template in KLayout (TPO-2, TPO-3): the view it opens, the limits, the symbol, and the sidecar once saved
 (tests/gui/template_gui.py).
 
     python3 -m unittest tests.gui.test_template_gui
@@ -42,6 +42,13 @@ class TestTemplateGui(unittest.TestCase):
         self.assertIn("symbol written", got["note"])
         self.assertIn("up to date", got["again"])
         self.assertEqual(got["saved"]["limits"], LIMITS)
+        self.assertEqual(got["found"], path)
+        open_pins = ["template: %s is not connected to a device" % n
+                     for n in ("VINP", "VINN", "EN", "IBIAS", "VOUT", "VDD", "VSS")]
+        self.assertEqual(got["check"], open_pins)
+        self.assertEqual(got["check_outside"], ["template: met2 outside the outline"] + open_pins)
+        self.assertEqual(got["browser"], [1, "Template", 8])
+        self.assertEqual(got["check_undone"], open_pins)
 
 
 if __name__ == "__main__":

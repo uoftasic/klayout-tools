@@ -66,6 +66,7 @@ power:
 | `name`, `pdk`, `size` | The cell's name, `sky130A` or `gf180mcuD`, and [width, height] in um from (0, 0) |
 | `limits` | Optional: `top_metal` and `forbid`, set as the layout's [limits](live-drc.md#layout-limits). Pins and pads have to be within them |
 | `pins` | On an `edge` (`left`, `right`, `bottom`, `top`); `role` is `input`, `enable`, `bias`, `output`, `inout` (the default) or `unused` |
+| `matched_arrays` | Optional, `true` or `false` (the default): [the check](#check-a-cell-against-its-template) also wants each matched group in one CC_ARRAY |
 | `power` | Pads anywhere inside the outline, for the chip's straps to land on; `role` is `supply` or `ground`. A net may have several |
 
 The outline is drawn on the PDK's boundary layer (`prBoundary` on sky130A, `PR_bndry` on gf180mcuD). Every pin and pad
@@ -79,6 +80,27 @@ those ports. The limits are saved in the layout's sidecar with its first save. W
 ```sh
 python3 -m klayout_tools.schematic.template cell.yaml                                   # check the file
 python3 -m klayout_tools.schematic.template cell.yaml --gds cell.gds --sym cell.sym     # and write both
+```
+
+### Check a cell against its template
+
+**klayout-tools > More tools > Verify > Check against template...** checks the open cell and lists what does not fit in
+the marker browser. It takes the template the layout was started from, or the only one beside the layout file with this
+cell's name, and asks for the file otherwise.
+
+| Checked | What is reported |
+|---|---|
+| Name and outline | Another cell name; no outline, or one of another size or place |
+| Inside | Each device or shape that reaches over the outline. The tools' own layers (rooms, labels) don't count |
+| Limits | Metals above the template's `top_metal` and devices it forbids, even when the layout's own limits were changed |
+| Pins and power pads | Missing metal, pin shape or label; not connected to a device (except pins with the role `unused`); connected to another pin; pads of one supply not connected to each other; metal, cuts or a MIM capacitor over a power pad |
+| Matched devices | With `matched_arrays: true`: a matched group of the schematic's [constraint file](constraints.md) that is not in one placed CC_ARRAY |
+
+It does not replace DRC and LVS. In a script, and in a signoff receipt, which then passes only when the cell fits:
+
+```sh
+python3 -m klayout_tools.verify.template cell.yaml cell.gds --rdb template.lyrdb          # exits 1 with findings
+python3 -m klayout_tools.verify.receipt cell.gds my_cell cell.spice --template cell.yaml
 ```
 
 ## The routed 5T OTA

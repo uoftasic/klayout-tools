@@ -26,7 +26,7 @@ ROLES = {"input": "in", "enable": "in", "bias": "in", "output": "out", "inout": 
          "supply": "inout", "ground": "inout"}
 POWER_ROLES = ("supply", "ground")
 
-_KEYS = {"format", "name", "pdk", "size", "limits", "pins", "power"}
+_KEYS = {"format", "name", "pdk", "size", "limits", "pins", "power", "matched_arrays"}
 _PIN_KEYS = {"name", "edge", "at", "layer", "size", "role"}
 _POWER_KEYS = {"name", "layer", "box", "role"}
 _LIMIT_KEYS = {"top_metal", "forbid"}
@@ -58,6 +58,7 @@ class Template:
     pins: list = field(default_factory=list)
     power: list = field(default_factory=list)
     limits: dict = field(default_factory=dict)  # as ``core.limits.get`` returns them
+    matched_arrays: bool = False                # the check wants each matched group in one CC_ARRAY
     path: str = None
 
     @property
@@ -116,6 +117,9 @@ def from_dict(data, path="template"):
     t = Template(name, data["pdk"], (float(size[0]), float(size[1])), path=path)
     if not _on_grid(table, t.size):
         problems.append("size: not on the %g um grid" % table.grid)
+    t.matched_arrays = data.get("matched_arrays", False)
+    if not isinstance(t.matched_arrays, bool):
+        problems.append("matched_arrays: true or false")
     t.limits = _limits(data.get("limits"), table, problems)
     for group, known in (("pins", _PIN_KEYS), ("power", _POWER_KEYS)):
         entries = data.get(group) or []
