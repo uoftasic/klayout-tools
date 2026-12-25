@@ -31,7 +31,7 @@ it on every pull request that touches `designs/`.
 |---|---|---|---|---|---|---|---|
 | `ota5t` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `ota5t` | gf180mcuD | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
-| `ota5t_cc` | sky130A | clean | clean | match | skipped | unchanged | 2026-12-02 `09b35c3e` |
+| `ota5t_cc` | sky130A | clean | clean | match | match | unchanged | 2026-12-25 `2fbb80c0` |
 | `ldo` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `ldo` | gf180mcuD | clean | clean | match | match | unchanged | 2026-12-03 `704c0f82` |
 | `buck` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
