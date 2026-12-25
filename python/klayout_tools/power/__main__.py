@@ -17,8 +17,9 @@
                                   any net of a layout linked to its schematic: resistance from the pad (its
                                   port label, else --pad) to the device terminals, IR drop for --current,
                                   Elmore delays of a gate net with --gate (PWR-3)
-  erc LAYOUT [--rdb out.lyrdb]    power ERC of a linked layout: latch-up, floating wells and gates, SOA
-                                  with the constraint file's net voltages (PWR-5)
+  erc LAYOUT [--rdb out.lyrdb] [--raw tb.raw [--testbench tb.spice]]
+                                  power ERC of a linked layout: latch-up, floating wells and gates, SOA
+                                  with the constraint file's net voltages and a simulation's waveforms (PWR-5)
   audit FILE [--regen]            report the HW_FET cells in a file
   cache {stats,prune,clear}       this package's disk cache
 
@@ -406,7 +407,8 @@ def cmd_erc(args):
     ly.read(args.layout)
     sc = importer.read_sidecar(sidecar.path(args.layout))
     top = ly.cell(sc.get("top") or "") or ly.top_cell()
-    found = erc.run(ly, top, sc, pdk_rules.get(sc.get("pdk", "sky130A")), args.layout)
+    found = erc.run(ly, top, sc, pdk_rules.get(sc.get("pdk", "sky130A")), args.layout,
+                    raw_path=args.raw, bench=args.testbench)
     print(erc.report(found))
     if args.rdb:
         print(erc.to_rdb(found, args.rdb, top.name))
@@ -462,6 +464,8 @@ def main(argv=None):
     p = sub.add_parser("erc")
     p.add_argument("layout")
     p.add_argument("--rdb", help="write the findings as a KLayout marker database")
+    p.add_argument("--raw", help="an ngspice raw file: check the voltages of its analyses too")
+    p.add_argument("--testbench", help="the netlist that wrote --raw (default: the one beside it that does)")
     p = sub.add_parser("audit")
     p.add_argument("file")
     p.add_argument("--regen", action="store_true")

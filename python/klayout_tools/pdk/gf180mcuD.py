@@ -11,7 +11,7 @@ NAME = "gf180mcuD"
 GRID = 0.005
 
 LAYERS = {
-    "nwell": (21, 0), "dnwell": (12, 0), "comp": (22, 0), "poly2": (30, 0), "nplus": (32, 0),
+    "nwell": (21, 0), "dnwell": (12, 0), "lvpwell": (204, 0), "comp": (22, 0), "poly2": (30, 0), "nplus": (32, 0),
     "pplus": (31, 0), "dualgate": (55, 0), "contact": (33, 0),
     "metal1": (34, 0), "via1": (35, 0), "metal2": (36, 0), "via2": (38, 0), "metal3": (42, 0),
     "via3": (40, 0), "metal4": (46, 0), "via4": (41, 0), "metal5": (81, 0),

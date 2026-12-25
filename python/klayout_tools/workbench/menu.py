@@ -58,8 +58,8 @@ FOLDERS = [
                         "route.label_ports",
                         "route.grow_small_metal", "route.fix_antennas"]),
     ("verify", "Verify", ["verify.drc_visible", "verify.drc_live", "verify.drc_clear", "schematic.locate_short",
-                          "schematic.locate_open", "verify.lvs", "verify.signoff", "verify.erc", "verify.tapeout_checks",
-                          "verify.fill_keepout", "verify.limits", "verify.template"]),
+                          "schematic.locate_open", "verify.lvs", "verify.signoff", "verify.erc", "verify.erc_simulation",
+                          "verify.tapeout_checks", "verify.fill_keepout", "verify.limits", "verify.template"]),
     ("generators", "Generators", ["gen.place_cell", "gen.metal_mesh", "gen.via_wall"]),
     ("extract", "Extract and save", ["verify.pex", "verify.save_tapeout", "verify.save_filled"]),
 ]

@@ -48,7 +48,8 @@ settings, pins, harden, run status).
 [extraction.md](docs/guide/extraction.md)): live DRC (width and space in-process as you draw, then the PDK's DRC
 deck on the visible or just-edited area, sky130A and gf180mcuD), on-demand LVS with a list of mismatches in the
 sidebar, **Sign off** with Magic DRC and netgen LVS in the background, parasitic extraction with kpex (RC or C netlist and a per-net summary), the power ERC
-([erc.md](docs/guide/erc.md): latch-up, floating wells and gates, SOA), and **Save tapeout GDS…**, a copy
+([erc.md](docs/guide/erc.md): latch-up, floating wells and gates, device voltages over their ratings, also
+over a simulation), and **Save tapeout GDS…**, a copy
 without the overlay layers.
 
 **Libraries** (Instance browser):
