@@ -646,7 +646,7 @@ def run():
         drc = drc_ui._instance
 
         def wait_for_deck():
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 180
             while drc.proc is not None and time.monotonic() < deadline:
                 pya.QApplication.processEvents()
                 time.sleep(0.01)

@@ -365,13 +365,16 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
     "schematic", "connectivity"; default: "schematic" when ``symbol_positions`` are given, else "park") places
     the new instances."""
     import klayout.db as db
+    from klayout_tools import pdk as pdk_rules
+    from . import fold
     devmap = devmap or DeviceMap.load(pdk)
     want, unmapped = planned if planned is not None else plan(circuit, pdk, devmap, overrides, blocks, source)
     have = instances_by_name(top)
     in_arrays = check_before_editing(layout, have, want, devmap)
     replaced = _replace_changed(have, want, in_arrays, devmap)
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
-              "unmapped": unmapped, "replaced": sorted(replaced)}
+              "unmapped": unmapped, "replaced": sorted(replaced), "unfolded": []}
+    grid = pdk_rules.get(pdk).grid
     new = []
     for name, spec in want.items():
         inst = have.get(name)
@@ -393,7 +396,11 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
             continue
         if inst is not None:
             cur = inst.pcell_parameters_by_name() if inst.is_pcell() else {}
-            diff = {k: v for k, v in spec["params"].items() if k not in cur or _differs(cur[k], v)}
+            goal = fold.drawn_params(inst, spec, grid)
+            if goal is spec["params"] and fold.fingers(inst) is not None:     # the new width can't be folded so
+                inst.delete_property(props.FOLD)
+                report["unfolded"].append(name)
+            diff = {k: v for k, v in goal.items() if k not in cur or _differs(cur[k], v)}
             if inst.property(props.WELL_MEMBER):
                 diff.pop("guard", None)
             if diff:
@@ -425,8 +432,6 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
         report["added"].append(name)
     rtl_names = [name for name, spec in want.items() if "rtl" in spec]
     if rtl_names:
-        from klayout_tools import pdk as pdk_rules
-
         rtl = extensions.get("rtl")
 
         table = pdk_rules.get(pdk)

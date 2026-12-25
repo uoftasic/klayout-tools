@@ -61,6 +61,8 @@ ARRAY_PINS = ("devices", "source", "dummy_tie", "array_ring", "route")
 def parameter_differences(layout, top, sidecar):
     """[(instance name, {parameter: (drawn, schematic)}, DBox)] of the linked PCell instances whose parameters
     differ from the sidecar's. Blocks, RTL boxes and devices not placed are left out."""
+    from klayout_tools import pdk
+    from . import fold
     from .importer import _differs, instances_by_name
     out = []
     have = instances_by_name(top)
@@ -70,6 +72,8 @@ def parameter_differences(layout, top, sidecar):
             continue
         cur = inst.pcell_parameters_by_name()
         keys = spec.get("params", {})
+        if fold.fingers(inst) is not None:
+            keys = fold.drawn_params(inst, spec, pdk.get(sidecar["pdk"]).grid)
         if spec.get("kind") == "array":
             # a matched array's look (pattern, gaps, unit fingers) is free to edit; what sets its pins is not
             keys = {k: v for k, v in keys.items() if k in ARRAY_PINS}

@@ -43,6 +43,8 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   mesh, a step that fails, and the wait cursor.
 - [ ] **Abut and Chain, then undo** (PLC-3): after one undo, Check connectivity lists no broken abutment (the
   record is on the instances and goes with the undo); moving an abutted device away still lists it.
+- [ ] **Fold transistors to a height** (PLC-3): the dialog and status bar read well; on an imported amplifier, fold all
+  devices to about 6 um, then Place again, Route all and LVS. One undo each takes the steps back.
 
 ## Generators
 

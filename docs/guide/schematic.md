@@ -313,6 +313,30 @@ and taps), and with gates running up and down. Tested on sky130A and gf180mcuD n
 fingers: no DRC finding beyond what the cells show apart, and both LVS engines match
 (`tests/schematic/test_abut.py`).
 
+### Fold to a height (PLC-3)
+
+**Fold transistors to a height...** (klayout-tools > More tools > Rooms, and the sidebar) redraws linked transistors
+with more fingers, so that each fits a height such as a row's. It takes the selected ones, or every linked transistor
+of the cell with none selected, asks for the maximum height of a device, guard ring included, and is one undo step.
+
+- **What changes:** the number of fingers and the width of each; the total width and the length stay the schematic's.
+  A device gets the smallest even number of fingers that fits: both its ends are then the same terminal, so either can
+  [abut](#abutment-plc-3). It gets an odd number only where no even one gives a width in steps of 0.01 um, the steps
+  Magic draws. One that fits as the schematic has it is left, or drawn that way again, so folding to a larger height
+  unfolds.
+- **What stays:** each device's position (the middle of its cell) and all wires. Fold before routing; the status bar
+  names devices that now overlap, and Place again makes room. A shared well and tap ring around a folded device has to
+  be generated again, as the check then says.
+- **Left alone, with the reason in the status bar:** devices too high at any number of fingers, and the drain-extended
+  ones (`g5v0d16v0`, `10v0_asym`), which Magic does not draw in plain fingers.
+
+The schematic keeps its `nf`, so a simulation of it doesn't see the folded device's smaller drain. The number of
+fingers is on the instance (property `FOLD`), and Undo takes it back too. An update from the schematic keeps it and
+draws the new width in as many fingers; where that isn't possible the device is drawn as in the schematic and listed.
+Copy room and Make block from room take folds along. Tested on sky130A and gf180mcuD (`tests/schematic/test_fold.py`):
+a buffer of 1.26 to 20 um wide one-finger devices folded to 5.5 um, placed again and routed, is clean in both DRC
+decks and matches the one-finger schematic in KLayout LVS and netgen.
+
 ### Standard cells
 
 A schematic that uses the PDK's standard cells imports them like any other device (`schematic/stdcells.py`). An

@@ -4,7 +4,7 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 
 | # | Decision | Roadmap |
 |---|---|---|
-| 1 stage A | Abut and Chain done; Fold, drag-to-snap and moving a chain left | PLC-3 |
+| 1 stage A | Abut, Chain and Fold done; drag-to-snap and moving a chain left | PLC-3 |
 | 1 stage B | Backlog | — |
 | 2 | Done for core MOS groups on sky130A and gf180mcuD | PLC-2 |
 | 3 | Backlog (the latch-up view joins PWR-5) | — |
@@ -54,11 +54,9 @@ Generators that could join the current ones are listed after item 9 ([Generators
 
 Abut and Chain are built (stage A, [guide](../guide/schematic.md#abutment-plc-3)): overlapping Magic's cells so
 their end contact columns coincide extracts as one shared strip in Magic and KLayout, and both LVS engines match
-(the question this section left open). Left for PLC-3:
+(the question this section left open). [Fold](../guide/schematic.md#fold-to-a-height-plc-3) gives wide devices the
+fingers that fit a height. Left for PLC-3:
 
-- **Fold.** At import, or for a selection: give a maximum device height (a row height) and each wide device is
-  split into fingers to fit (even `nf` preferred, so the source is on both ends and can be shared). Only
-  parameter changes the device maps can already express (`w = W / nf`); the work is the dialog and choosing `nf`.
 - **Snap when dragged.** Within a snap distance of a matching end strip, a moved device snaps so the strips
   coincide.
 - **Move a chain.** Moving one abutted device offers to move the rest of its chain (the records are in the

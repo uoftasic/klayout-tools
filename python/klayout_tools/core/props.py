@@ -30,6 +30,8 @@ REGISTRY = (
         'JSON [[a, a\'s end terminal, b, b\'s end terminal], ...]: the abutments the device is in (PLC-3)'),
     Key("STDCELL_FILL", 12, "tap and end-cap instances", "schematic.stdcells",
         '"tap" or "endcap": a standard cell Place in row added (SCH-4), replaced when the row is placed again'),
+    Key("FOLD", 13, "linked MOS instances", "schematic.fold",
+        "the number of fingers a device is drawn with when it is not the schematic's (PLC-3)"),
     Key("ROUTE_BRANCH", 126, "shapes", "route.branches", '"klayout-tools:route:" + branch id'),
     Key("ROUTE_WIDTH", 127, "shapes", "route.branches", "the wire width a branch was routed at, um (RTE-11)"),
     Key("ROUTE_PATH", 128, "the first shape of a routed leg", "route.branches",
@@ -53,6 +55,7 @@ DEVICE_HOME = BY_NAME["DEVICE_HOME"].key
 MOS_SWAP = BY_NAME["MOS_SWAP"].key
 ABUT = BY_NAME["ABUT"].key
 STDCELL_FILL = BY_NAME["STDCELL_FILL"].key
+FOLD = BY_NAME["FOLD"].key
 ROUTE_BRANCH = BY_NAME["ROUTE_BRANCH"].key
 ROUTE_WIDTH = BY_NAME["ROUTE_WIDTH"].key
 ROUTE_PATH = BY_NAME["ROUTE_PATH"].key

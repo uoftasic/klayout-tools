@@ -24,7 +24,7 @@ import re
 import klayout.db as db
 from klayout_tools.core import overlay_store, overlays, props
 
-from . import abut, extensions
+from . import abut, extensions, fold
 
 MARGIN = 1.0           # um round a new room's devices
 _TEXT = re.compile(r"^(\S+) \((\S+)\)$")
@@ -324,7 +324,7 @@ def wires(layout, top, sidecar, table, path):
 def copy(layout, top, sidecar, table, src, dst, mirror=False):
     """Room ``src``'s placement and wires repeated onto room ``dst`` (same block), as is or ``mirror``ed left to
     right: each device of ``dst`` placed where its counterpart is in ``src``, relative to the room, with its
-    abutments; ``dst``'s own
+    abutments and folds; ``dst``'s own
     wires removed and ``src``'s copied, cut at the room's edge; ``dst`` resized to ``src``. Returns a report:
     {"placed": [...], "missing": [relative names with no counterpart], "wires": n, "removed": n,
     "overlaps": [(device, device)]}."""
@@ -358,6 +358,9 @@ def copy(layout, top, sidecar, table, src, dst, mirror=False):
             rep["missing"].append(rel)
             continue
         insts[other].dcplx_trans = t * insts[name].dcplx_trans
+        specs = [sidecar["instances"][n] for n in (name, other)]
+        if fold.fingers(insts[name]) != fold.fingers(insts[other]) and specs[0]["params"] == specs[1]["params"]:
+            fold.set_fold(insts[other], specs[1], fold.fingers(insts[name]), table.grid)
         rep["placed"].append(other)
     abut.carry(layout, top, top, sidecar, {src + p[len(dst):]: p for p in rep["placed"]}, t)
     # the target's own wires out (a wire leaving the room keeps its part outside), the source's in, cut at the
@@ -473,6 +476,8 @@ def make_block(layout, top, sidecar, table, path, block_sidecar):
         inst = insts[n]
         new = cell.insert(db.DCellInstArray(inst.cell_index, db.DCplxTrans(to_cell * inst.dcplx_trans)))
         new.set_property(props.SDL_INSTANCE, PREFIX + n[len(path) + 1:])
+        if fold.fingers(inst) is not None:
+            new.set_property(props.FOLD, str(fold.fingers(inst)))
     abut.carry(layout, top, cell, sidecar, {n: n[len(path) + 1:] for n in members(sidecar, path)}, to_cell)
     abutted = abut.records(top, sidecar)
     rect = db.Region(box.to_itype(layout.dbu))

@@ -380,6 +380,9 @@ def report_text(rep):
     if rep.get("outside_limits"):
         lines.append("outside the layout's limits (placed; Live DRC marks them): " + "; ".join(
             "%s: %s" % kv for kv in sorted(rep["outside_limits"].items())))
+    if rep.get("unfolded"):
+        lines.append("no longer folded (the new width can't be drawn exactly with that many fingers): " +
+                     ", ".join(rep["unfolded"]))
     if rep.get("replaced"):
         lines.append("replaced (another cell, placed where it was): " + ", ".join(rep["replaced"]))
     if rep.get("replaced_parked"):

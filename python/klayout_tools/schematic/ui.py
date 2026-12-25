@@ -48,7 +48,8 @@ ACTION_IDS = {
     "sdl_eco": "schematic.eco", "sdl_clear": "schematic.clear",
     "sdl_room_outlines": "rooms.outlines", "sdl_room_select": "rooms.select", "sdl_room_copy": "rooms.copy",
     "sdl_room_block": "rooms.make_block", "sdl_room_reconnect": "rooms.reconnect",
-    "sdl_abut": "rooms.abut", "sdl_chain": "rooms.chain", "sdl_place_in_row": "rooms.place_in_row",
+    "sdl_abut": "rooms.abut", "sdl_chain": "rooms.chain", "sdl_fold": "rooms.fold",
+    "sdl_place_in_row": "rooms.place_in_row",
     "sdl_well_group": "rooms.well_group", "sdl_place_again": "rooms.place_again", "sdl_room_fit": "rooms.fit",
     "sdl_device_setup": "schematic.device_setup",
     "sdl_array_make": "matching.make_array", "sdl_array_constraints": "matching.from_constraints",
@@ -167,6 +168,7 @@ class SdlUI:
                  ("sdl_room_fit", "Fit room to devices", None, lambda: self.fit_rooms()),
                  ("sdl_abut", "Abut selected transistors", None, lambda: self.abut()),
                  ("sdl_chain", "Chain selected transistors in a row", None, lambda: self.chain()),
+                 ("sdl_fold", "Fold transistors to a height…", None, lambda: self.fold()),
                  ("sdl_place_in_row", "Place standard cells in rows…", None, lambda: self.place_in_row()),
                  ("sdl_device_setup", "Device setup…", None, lambda: self.device_setup()),
                  ("sdl_array_make", "Make matched array from selection", None, lambda: self.make_array()),
@@ -1045,6 +1047,51 @@ class SdlUI:
         else:
             text = "%s on %s%s" % (names[1], rep["net"], ", swapped " + ", ".join(rep["swapped"]) if rep["swapped"] else "")
         self.mw.message("SDL: %s: %s" % (title.lower(), text), 10000)
+        return rep
+
+    def fold(self, names=None, limit=None):
+        """The selected transistors (or ``names``; with none selected, every linked one of the cell) drawn with the
+        fingers that make each at most ``limit`` um high (asked when None): one undo step, then the check."""
+        from . import fold
+        v, cv, ln = self._array_link()
+        if v is None:
+            return None
+        title = "Fold transistors to a height"
+        names = names or self._selected_names(v, cv) or None
+        devices, skipped = fold.foldable(cv.cell, ln["sidecar"], names)
+        if not devices:
+            self.mw.message("SDL: select linked transistors (none in %s)" % ("the selection" if names else "this cell"),
+                            5000)
+            return None
+        if limit is None:
+            now = sorted(fold.height(inst) for inst in devices.values())
+            limit = pya.InputDialog.ask_double(
+                title, "%d transistor%s, now %s um high with their guard rings.\nMaximum height, um:" % (
+                    len(now), "s" if len(now) > 1 else "",
+                    "%.2f" % now[0] if now[-1] - now[0] < 0.005 else "%.2f to %.2f" % (now[0], now[-1])),
+                round(now[len(now) // 2] + 0.005, 2), 2)
+            if limit is None:
+                return None
+        rep = None
+        v.transaction(title)
+        try:
+            rep = fold.fold(cv.layout(), cv.cell, ln["sidecar"], pdk_rules.get(ln["pdk"]), names, limit)
+        except (ValueError, RuntimeError) as e:
+            self._error(title, e)
+        finally:
+            v.commit()
+        if rep is None:
+            return None
+        self.check(show_browser=False)
+        parts = ["%d folded" % len(rep["folded"]), "%d fit as they are" % len(rep["kept"])]
+        if rep["too_tall"]:
+            parts.append("too high at any number of fingers: " + ", ".join(
+                "%s (%.2f um)" % kv for kv in sorted(rep["too_tall"].items())[:3]))
+        if rep["skipped"]:
+            parts.append("left out: " + ", ".join("%s (%s)" % kv for kv in sorted(rep["skipped"].items())[:3]))
+        if rep["overlaps"]:
+            parts.append("now overlapping, use Place again: " + ", ".join("%s-%s" % o for o in rep["overlaps"][:3]))
+        self.mw.message("SDL: " + "; ".join(parts), 10000)
         return rep
 
     # -- standard cells in rows (schematic.stdcells, SCH-4) -------------------------------------------------------

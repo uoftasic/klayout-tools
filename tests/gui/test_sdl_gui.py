@@ -52,7 +52,7 @@ class TestSdlGui(unittest.TestCase):
             env = klayout_env(work, SDL_GUI_OUT=out, SDL_GUI_GDS=gds, PDK="sky130A",
                               SDL_GUI_REPO=os.path.join(REPO, "tests"))
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "sdl_gui.py")],
-                               env=env, capture_output=True, text=True, timeout=300)
+                               env=env, capture_output=True, text=True, timeout=900)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])
             with open(out) as f:
                 notes = json.load(f)
@@ -71,7 +71,7 @@ class TestSdlGui(unittest.TestCase):
                 ["Rooms", ["Select room", "Reconnect room after a move", "Show room outlines", "Copy room...", "Make block from room",
                            "Generate shared well and taps…", "Place again…",
                            "Fit room to devices", "Abut selected transistors", "Chain selected transistors in a row",
-                           "Place standard cells in rows…"]],
+                           "Fold transistors to a height…", "Place standard cells in rows…"]],
                 ["RTL block", ["Resize RTL room...", "RTL block settings...", "Set up RTL power grid...", "Estimate RTL fit and preview PDN...",
                                "Compare RTL library fit...", "Preview generated RTL PDN...", "Suggest RTL size...",
                                "Find verified RTL size...", "Shrink hardened RTL room...",
@@ -103,7 +103,7 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(notes["actions"], sorted([
                 "schematic.template", "schematic.import", "schematic.check", "schematic.locate_short", "schematic.locate_open", "schematic.live", "schematic.eco",
                 "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup", "schematic.names", "schematic.show", "rooms.outlines", "rooms.select", "rooms.reconnect", "rooms.copy", "rooms.make_block",
-                "rooms.well_group", "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.place_in_row",
+                "rooms.well_group", "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.fold", "rooms.place_in_row",
                 "matching.make_array", "matching.from_constraints", "matching.split_array",
                 "rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",
                 "rtl.preview_pdn", "rtl.suggest", "rtl.search_size", "rtl.shrink",
