@@ -20,6 +20,7 @@ CACE (``cace <name>.yaml --source schematic``) runs the datasheet; this module o
 
 import glob
 import os
+import re
 
 import yaml
 
@@ -37,6 +38,34 @@ def sheets(root=None):
 def load(path):
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def limited(path, work, threads=1):
+    """A copy in ``work`` of the datasheet ``path`` whose ngspice runs use ``threads`` threads each: its path. The
+    PDK's ngspice start file sets 8 for every run, whatever ``OMP_NUM_THREADS`` says, and CACE's ``-j`` only limits how
+    many run at once; the copy names a start file of its own."""
+    data = load(path)
+    source = os.path.join(os.environ.get("PDK_ROOT", "/foss/pdks"), data["PDK"], "libs.tech", "ngspice", "spinit")
+    text = ""
+    if os.path.isfile(source):
+        with open(source) as f:
+            text = f.read()
+    line = "set num_threads=%d" % threads
+    text, n = re.subn(r"(?m)^set num_threads=\d+", line, text)
+    os.makedirs(work, exist_ok=True)
+    init = os.path.join(os.path.abspath(work), "spiceinit")
+    with open(init, "w") as f:
+        f.write(text if n else "%s\n%s\n" % (text, line))
+    data["paths"]["root"] = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(path)),
+                                                          data["paths"].get("root", ".")))
+    for parameter in data["parameters"].values():
+        tool = parameter.get("tool")
+        if isinstance(tool, dict) and "ngspice" in tool:
+            tool["ngspice"]["spiceinit_path"] = init
+    out = os.path.join(os.path.abspath(work), os.path.basename(path))
+    with open(out, "w", encoding="utf-8") as f:
+        yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True)
+    return out
 
 
 def _same(a, b):

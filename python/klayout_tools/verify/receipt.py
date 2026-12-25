@@ -156,45 +156,51 @@ def read(path):
     return receipt
 
 
+def run_drc(gds, top, work, pdk="sky130A"):
+    """{engine: result} of both DRC engines; a run that raises is recorded as an error."""
+    from klayout_tools.verify import signoff as so
+    out = {}
+    for engine, run in (("klayout", so.klayout_drc), ("magic", so.magic_drc)):
+        folder = os.path.join(work, engine + "_drc")
+        os.makedirs(folder, exist_ok=True)
+        try:
+            out[engine] = drc_result(run(gds, top, folder, pdk))
+        except Exception as exc:  # noqa: BLE001 - recorded in the receipt
+            out[engine] = _error(exc)
+    return out
+
+
+def run_lvs(gds, top, schematic, work, pdk="sky130A", blackboxes=(), skip=None):
+    """{engine: result} of both LVS engines, but those ``skip`` ({engine: reason}) leaves out."""
+    from klayout_tools.verify import signoff as so
+    skip = dict(skip or {})
+    unknown = set(skip) - set(LVS_ENGINES)
+    if unknown:
+        raise ValueError("unknown LVS engine to skip: %s" % ", ".join(sorted(unknown)))
+    out = {}
+    for engine, run in (("klayout", so.klayout_lvs), ("netgen", so.netgen_compare)):
+        if engine in skip:
+            out[engine] = {"skipped": skip[engine]}
+            continue
+        try:
+            matched, info = run(gds, top, schematic, os.path.join(work, engine + "_lvs"), pdk, blackboxes=blackboxes)
+            out[engine] = {"matched": bool(matched)}
+            if engine == "klayout":
+                out[engine]["circuits"] = info["circuits"]
+        except Exception as exc:  # noqa: BLE001
+            out[engine] = _error(exc)
+    return out
+
+
 def signoff(gds, top, schematic, work, pdk="sky130A", *, design=None, blackboxes=(), skip=None, out=None,
             root=REPO, template=None):
     """Run both DRCs and both LVS engines on ``gds`` and return the receipt (written to ``out`` if given).
 
     A run that raises is recorded as an error rather than stopping the others. ``skip`` maps an LVS engine to the
     reason it is left out (``{"netgen": "..."}``). ``template``: a cell template file the layout has to fit."""
-    from klayout_tools.verify import signoff as so
-
-    skip = dict(skip or {})
-    unknown = set(skip) - set(LVS_ENGINES)
-    if unknown:
-        raise ValueError("unknown LVS engine to skip: %s" % ", ".join(sorted(unknown)))
     work = os.path.abspath(work)
-    drc, lvs = {}, {}
-    for engine, run in (("klayout", so.klayout_drc), ("magic", so.magic_drc)):
-        folder = os.path.join(work, engine + "_drc")
-        os.makedirs(folder, exist_ok=True)
-        try:
-            drc[engine] = drc_result(run(gds, top, folder, pdk))
-        except Exception as exc:  # noqa: BLE001 - recorded in the receipt
-            drc[engine] = _error(exc)
-    if "klayout" in skip:
-        lvs["klayout"] = {"skipped": skip["klayout"]}
-    else:
-        try:
-            matched, info = so.klayout_lvs(gds, top, schematic, os.path.join(work, "klayout_lvs"), pdk,
-                                           blackboxes=blackboxes)
-            lvs["klayout"] = {"matched": bool(matched), "circuits": info["circuits"]}
-        except Exception as exc:  # noqa: BLE001
-            lvs["klayout"] = _error(exc)
-    if "netgen" in skip:
-        lvs["netgen"] = {"skipped": skip["netgen"]}
-    else:
-        try:
-            matched, _ = so.netgen_compare(gds, top, schematic, os.path.join(work, "netgen_lvs"), pdk,
-                                           blackboxes=blackboxes)
-            lvs["netgen"] = {"matched": bool(matched)}
-        except Exception as exc:  # noqa: BLE001
-            lvs["netgen"] = _error(exc)
+    lvs = run_lvs(gds, top, schematic, work, pdk, blackboxes, skip)
+    drc = run_drc(gds, top, work, pdk)
     fits = None
     if template:
         from klayout_tools.verify import template as template_check

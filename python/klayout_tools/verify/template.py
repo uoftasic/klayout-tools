@@ -197,8 +197,9 @@ def counts(found):
     return out
 
 
-def check_file(path, gds, top=None):
-    """(Template, cell name, findings) of a template file and a layout file, whose sidecar is read when it has one."""
+def check_file(path, gds, top=None, link=None):
+    """(Template, cell name, findings) of a template file and a layout file. ``link``: the layout whose
+    sidecar links the cell to its schematic, when ``gds`` is a copy of it."""
     t = template.load(path)
     layout = db.Layout()
     layout.read(gds)
@@ -208,10 +209,10 @@ def check_file(path, gds, top=None):
     sidecar = None
     if t.matched_arrays:
         try:
-            sidecar = importer.read_sidecar(gds + ".kt.json", cell.name)
+            sidecar = importer.read_sidecar((link or gds) + ".kt.json", cell.name)
         except (OSError, KeyError, ValueError):
             pass                                     # _matched says that it needs one
-    return t, cell.name, check(layout, cell, t, sidecar, gds)
+    return t, cell.name, check(layout, cell, t, sidecar, link or gds)
 
 
 def write_rdb(found, top, path):

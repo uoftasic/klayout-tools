@@ -117,7 +117,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
   gf180mcuD (RTL-9).
 - **Layer options:** sky130A's (PDK-3) before gf180mcuD's metal stacks (PDK-4).
 - **Shared tapeout programs (TPO):** TPO-7 and TPO-8 first (small; TPO-1 to TPO-3 are done, still to be
-  tried on ASIC Zoo's own cell template), then TPO-4, TPO-5 and TPO-6.
+  tried on ASIC Zoo's own cell template), then TPO-4 and TPO-5 (TPO-6 is done).
 - **Later:** everything else, in the cut order below.
 
 ## Workstreams
@@ -307,7 +307,7 @@ program would use it, it is here.
 | TPO-3 | Check against a template: under Verify, everything inside the outline, only allowed layers and devices, each pin present by name on its edge and connected, power pads clear and connected, optionally each matched group in a CC_ARRAY; results in the marker browser and the signoff receipt (VER-8) | Done | Should | — | — | [schematic.md](guide/schematic.md#check-a-cell-against-its-template) |
 | TPO-4 | Tiny Tapeout analog export: any tile size, a pin map file (template pin to ua / ui_in / uo_out), unused outputs tied low, met4 power stripes onto the template's pads; writes `gds/<top>.gds`, `lef/<top>.lef` (Magic `lef write -pinonly`), `src/project.v` as a black box and the `info.yaml` fields | Planned | Should | 0.5–1 | — | — |
 | TPO-5 | Testbenches from a template's ports: pins carry a role (supply, ground, bias current, enable, input, output, unused); a CACE file with the stimulus for each, schematic and kpex views, the corners (SIM-7), Monte Carlo, and supply-current checks whose limits the template sets | Planned | Should | 1.5–2 | SIM-2 | — |
-| TPO-6 | Run a target: one command running a list of steps from a file (DRC, LVS, template check, extraction, CACE, export). PLT-6's `verify.tapeout` is the fixed foundry-GDS sequence it generalises | Planned | Should | 0.25 | PLT-6 | — |
+| TPO-6 | Run a target: one command running a list of steps from a file (export, DRC, LVS, template check, density, antenna, extraction, CACE), with each step's result in one JSON file and, if asked for, a signoff receipt; `verify.tapeout` stays the fixed foundry-GDS sequence for a chip | Done | Should | — | PLT-6 | [target.md](guide/target.md) |
 | TPO-7 | Fix the install: publish klayout-tools at `uoftasic/klayout-tools`, beside klayout-magic-pcells, and point the README, `grain.xml` and the power-library guide there (done: published with tag v0.12.0; both grain URLs end in `.git` so Salt fetches them with git; `doctor` checks numpy, SciPy, Matplotlib and PyYAML; klayout-magic-pcells' grain names its `<url>` from v0.6.5); then DOC-2 (Salt Mine, IIC-OSIC-TOOLS) | Partial | Should | 0.1 | — | [README](../README.md#install) |
 | TPO-8 | Check Tiny Tapeout accepts klayout-tools' GDS: run Tiny Tapeout's gds and precheck actions on a saved tapeout GDS of the 5T OTA; confirm the hierarchy stays as Magic wants it | Planned | Should | 0.25 | — | — |
 
@@ -390,9 +390,9 @@ Summed from the item rows above (backlog and investigations not included):
 | PDK | 6.5–9.5 | — |
 | PLT | 1 | — |
 | REF | 3.75 | REF-1 |
-| TPO | 2.6–3.6 | — |
+| TPO | 2.35–3.35 | — |
 | DOC | 2 | — |
-| **Total** | **about 64.85–79.35** | **1.25–1.75** |
+| **Total** | **about 64.6–79.1** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

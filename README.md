@@ -13,7 +13,8 @@ New here? Run `python3 -m klayout_tools doctor` (or **klayout-tools > Check inst
 [5T OTA tutorial](docs/guide/tutorial-ota5t.md). [Limits and workarounds](docs/guide/limits.md) lists what works on which
 PDK, the known problems with a way round them, and the steps still done by hand.
 
-For headless use, the [scripting guide](docs/guide/scripting.md) covers plain Python, gdsfactory and gLayout.
+For headless use, the [scripting guide](docs/guide/scripting.md) covers plain Python, gdsfactory and gLayout, and
+[one command](docs/guide/target.md) runs all the checks of a cell from a file.
 
 The **Route** tool is the one toolbar button. The top-level **klayout-tools** menu lists the schematic-driven steps (Import
 schematic, Update from schematic, Check connectivity, Route all flight lines, Label ports, Live connectivity, Live
