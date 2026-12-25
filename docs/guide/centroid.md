@@ -89,7 +89,7 @@ The link keeps the schematic's devices and adds the array as an instance of its 
 are the array's labels on the members' nets: `A_D`, `A_G`, `S`, `B`. The connectivity check, Route all, Move
 with routing and the [constraint checker](constraints.md#the-checker-mat-2) take it as one device. The checker
 measures each member from its own letter's units, so a common-centroid group made as an array passes.
-KLayout LVS leaves out the dummies, because their source, gate and drain are on one net
+LVS leaves out the dummies in both engines, because their source, gate and drain are on one net
 ([lvs.md](lvs.md)), so the layout matches a schematic without them.
 
 - **Split matched array** puts the devices back as their own PCells where the array was, every copy of a

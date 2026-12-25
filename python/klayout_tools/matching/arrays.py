@@ -11,8 +11,8 @@ instance of its own, kind ``array``:
 
 The terminals are the array's pins (its met3 trunks and the ring's ``B`` label) on the members' nets, so the
 connectivity check, the router and Move with routing take the array as one device. ``DUM`` (the dummies' own
-pin, when the devices have separate sources) goes to the body net: the dummies are off either way. KLayout LVS
-leaves out the dummies (``verify.signoff``: devices with source, gate and drain on one net), so the layout
+pin, when the devices have separate sources) goes to the body net: the dummies are off either way. LVS
+leaves out the dummies (``verify.dummies``: devices with source, gate and drain on one net), so the layout
 matches a schematic without them.
 
     from klayout_tools.matching import arrays

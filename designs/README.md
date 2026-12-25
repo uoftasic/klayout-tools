@@ -133,8 +133,8 @@ enough for one trunk per net:
 
 ![The input-pair array with its trunks left of the units, and over them](../docs/img/designs/cc_trunks.png)
 
-**Checked.** No opens or shorts. KLayout DRC and Magic DRC are clean, and KLayout LVS matches the schematic, which
-has no dummies: before comparing, the deck drops every transistor whose source, gate and drain are on one net
+**Checked.** No opens or shorts. KLayout DRC and Magic DRC are clean, and both LVS engines match the schematic, which
+has no dummies: before comparing, every transistor whose source, gate and drain are on one net is dropped
 ([lvs.md](../docs/guide/lvs.md)). The constraint checker finds nothing: each device is measured by its own letter's
 units, so the pair and the mirror are common-centroid, and their symmetry about the column's axis holds. Move with
 routing moves an array with its wiring (`tests/matching/test_arrays.py`; the GUI steps in

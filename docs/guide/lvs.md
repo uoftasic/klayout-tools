@@ -87,12 +87,13 @@ whose deck is missing).
 
 The sky130A helper maps xschem MIM and varactor (`cap_var_lvt`, `_hvt`) dimensions to the deck's plate (gate) area and
 perimeter for comparison, writing them as C elements, as the deck reads them.
-Before the comparison it removes, from both netlists, every transistor whose source, gate and drain are on one
-net. Such a transistor is off and only loads that net, like a CC_ARRAY's dummy units
-([matched arrays](centroid.md#in-a-schematic-driven-layout-matched-arrays)), so the layout matches a schematic
+Before the comparison, every transistor whose source, gate and drain are on one net is removed from both netlists, in
+KLayout's decks and for netgen, on both PDKs. Such a transistor is off and only loads that net, like a CC_ARRAY's dummy
+units ([matched arrays](centroid.md#in-a-schematic-driven-layout-matched-arrays)), so the layout matches a schematic
 that doesn't draw them. Calibre's shorted-device filter does the same.
-It also accepts `blackboxes=("thermometer",)` to compare an already verified macro by its named interface pins
-after full-layout extraction. The Magic and netgen helper `verify.netgen_compare` accepts the same option.
+
+The sky130A helper also accepts `blackboxes=("thermometer",)` to compare an already verified macro by its named
+interface pins after full-layout extraction. The Magic and netgen helper `verify.netgen_compare` accepts the same option.
 The [reference signoff suite](../../tests/designs/test_hierarchical_signoff.py) checks both paths, including a
 changed capacitor dimension and a swapped macro pin connection.
 

@@ -586,6 +586,24 @@ end
 """
 
 
+def _gf180_lvs_deck(deck, work):
+    """A copy of the gf180mcuD deck that leaves the dummy transistors out (``DROP_DUMMIES``), its rule files still the
+    PDK's."""
+    folder = os.path.dirname(os.path.abspath(deck))
+    with open(deck) as f:
+        script = f.read()
+    anchor = "\nalign\n"
+    if script.count(anchor) != 1:
+        raise RuntimeError("Couldn't locate the gf180mcuD deck's LVS alignment step")
+    script = script.replace(anchor, "\n" + anchor + DROP_DUMMIES)
+    script = re.sub(r"(?m)^(# %include )(rule_decks/)", lambda m: "%s%s/%s" % (m[1], folder, m[2]), script)
+    script = script.replace("File.dirname(__FILE__)", "'%s'" % folder)
+    out = os.path.abspath(os.path.join(work, "gf180mcu_compare.lvs"))
+    with open(out, "w") as f:
+        f.write(script)
+    return out
+
+
 def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeout=3600, *, blackboxes=()):
     """(matched, info) of the PDK's KLayout LVS deck: ``gds``/``top`` against
     the SPICE file ``schematic`` (a .subckt named like ``top``).
@@ -646,6 +664,8 @@ def klayout_lvs_job(gds, top, schematic, work, pdk="sky130A", substrate=None, *,
         raise ValueError("Black-box KLayout LVS is supported on sky130A")
     if pdk == "sky130A":
         deck = _sky130_lvs_deck(deck, work, top, blackboxes, mim_classes)
+    elif pdk == "gf180mcuD":
+        deck = _gf180_lvs_deck(deck, work)
     cmd = ["klayout", "-b", "-r", deck]
     for k, v in rd.items():
         cmd += ["-rd", "%s=%s" % (k, v)]
@@ -711,8 +731,22 @@ def netgen_matched(text):
             and "had property errors" not in text)
 
 
+def _without_dummies(path, work, name):
+    """``path``, or a copy in ``work`` without its off transistors when it has some."""
+    from klayout_tools.verify import dummies
+    with open(path) as f:
+        text, dropped = dummies.drop(f.read())
+    if not dropped:
+        return path
+    out = os.path.join(work, name + "_no_dummies.spice")
+    with open(out, "w") as f:
+        f.write(text)
+    return out
+
+
 def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, blackboxes=()):
-    """Extract the GDS with Magic and compare its top circuit to the schematic."""
+    """Extract the GDS with Magic and compare its top circuit to the schematic. Off transistors (a matched array's
+    dummies) are left out of both netlists first, as the KLayout decks do (``verify.dummies``)."""
     if any(name.lower() == top.lower() for name in blackboxes):
         raise ValueError("Expected macro circuit names other than the top circuit")
     work = os.path.abspath(work)
@@ -737,6 +771,8 @@ def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, bl
         extracted = os.path.join(work, "layout_blackbox.spice")
         schematic = os.path.join(work, "schematic_blackbox.spice")
         options.append("-blackbox")
+    extracted, schematic = (_without_dummies(path, work, name)
+                            for path, name in ((extracted, "layout"), (schematic, "schematic")))
     setup = os.path.join(PDK_ROOT, pdk, "libs.tech", "netgen", f"{pdk}_setup.tcl")
     report = os.path.join(work, "netgen.log")
     if os.path.exists(report):
