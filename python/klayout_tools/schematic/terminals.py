@@ -63,6 +63,16 @@ def _region(layout, cell, ld):
     return db.Region(cell.begin_shapes_rec(li)) if li is not None else db.Region()
 
 
+def gates_run_in_y(gates, strips):
+    """Whether a transistor's gate stripes run in y: its gates and its diffusion ``strips`` (Regions) then follow each
+    other in x. The shape of a gate doesn't tell, a finger can be narrower than it is long."""
+    centres = db.Box()
+    for region in (gates, strips):
+        for p in region.each():
+            centres += p.bbox().center()
+    return centres.width() >= centres.height()
+
+
 def mos_terminals(layout, inst, name, table):
     """Terminals of a placed MOS PCell instance, in the coordinates of its parent."""
     cell = layout.cell(inst.cell_index)
@@ -73,10 +83,10 @@ def mos_terminals(layout, inst, name, table):
     sd = (diff - poly).merged()
     if gates.is_empty() or sd.is_empty():
         return []
-    vertical = all(p.bbox().height() >= p.bbox().width() for p in gates.each())   # gate stripes run in y
-    key = (lambda p: p.bbox().center().x) if vertical else (lambda p: p.bbox().center().y)
     # only the strips that touch a gate (a guard ring of diffusion, as on gf180mcuD, doesn't)
-    strips = sorted(sd.interacting(gates.sized(1)).each(), key=key)
+    strips = sd.interacting(gates.sized(1))
+    key = (lambda p: p.bbox().center().x) if gates_run_in_y(gates, strips) else (lambda p: p.bbox().center().y)
+    strips = sorted(strips.each(), key=key)
     t = inst.dcplx_trans
     dbu = layout.dbu
     out = []

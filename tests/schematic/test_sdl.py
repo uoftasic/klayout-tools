@@ -21,6 +21,7 @@ from klayout_tools.schematic import check, devmap, importer, netlist, terminals 
 PDK_ROOT = os.environ.get("PDK_ROOT", "/foss/pdks")
 OTA = {pdk: os.path.join(REPO, "designs", "ota5t", pdk, "ota5t.spice") for pdk in ("sky130A", "gf180mcuD")}
 HAVE_GF = HAVE_MAGIC and os.path.isdir(os.path.join(PDK_ROOT, "gf180mcuD", "libs.tech", "magic"))
+HAVE_NETGEN = HAVE_MAGIC and shutil.which("netgen") is not None
 needs_magic = unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")
 
 
@@ -300,6 +301,73 @@ class TestGf180(_Layout):
         self.assertEqual(r.shorts, [])
         self.assertEqual(r.floating, [])
         self.assertEqual(len(r.opens), 8)          # every net open, the bodies on VSS/VDD included
+
+
+class _NarrowFingers:
+    """Fingers narrower than they are long (W < L): the gate stripes still run in y."""
+    PDK, LINE = None, None
+    SIZE = None             # (W, L, fingers) of the routed device: one whose strips the shape of its gates misorders
+
+    def setUp(self):
+        import klayout_magic_pcells as kmp
+        self.assertIsNotNone(kmp.register(self.PDK))
+        self.table = pdk_rules.get(self.PDK)
+        self.work = tempfile.mkdtemp(prefix="sdl_narrow_")
+        self.addCleanup(shutil.rmtree, self.work, True)
+
+    def place(self, text):
+        import klayout.db as db
+        ly = db.Layout()
+        ly.dbu = 0.001
+        top = ly.create_cell("t")
+        spice = os.path.join(self.work, "t.spice")
+        with open(spice, "w") as f:
+            f.write("* t\n.subckt t D G S B\n%s\n.ends\n" % text)
+        _, sc = importer.import_file(ly, top, spice, self.PDK)
+        return ly, top, sc, spice
+
+    def test_strips_alternate_from_the_left(self):
+        import klayout.db as db
+        for w, l, nf, turned in ((1.5, 2, 2, False), (1.5, 2, 3, True), (1.5, 2, 4, False), (0.5, 4, 4, True),
+                                 (1.5, 2, 7, False)):
+            with self.subTest(w=w, l=l, nf=nf, turned=turned):
+                ly, top, _, _ = self.place(self.LINE.format(l=l, w=w * nf, nf=nf))
+                inst = next(top.each_inst())
+                if turned:
+                    inst.transform(db.DTrans(1, False, 0, 0))
+                strips = [t for t in terminals.mos_terminals(ly, inst, "X", self.table) if t.name in "DS"]
+                strips.sort(key=lambda t: t.at.y if turned else t.at.x)
+                self.assertEqual("".join(t.name for t in strips), ("DS" * 4)[:nf + 1])
+
+    def test_routed_device_matches(self):
+        from klayout_tools.route import maze
+        from klayout_tools.verify import signoff
+        w, l, nf = self.SIZE
+        ly, top, sc, spice = self.place(self.LINE.format(l=l, w=w * nf, nf=nf))
+        _, failed = maze.route_opens(ly, top, sc, self.table)
+        self.assertEqual(failed, [])
+        router = maze.Router(ly, top, self.table)
+        maze.fix_min_area(router)
+        maze.label_ports(router, maze.net_terminals(ly, top, sc, self.table), sc["ports"])
+        self.assertTrue(check.check(ly, top, sc, self.table).clean)
+        gds = os.path.join(self.work, "t.gds")
+        ly.write(gds)
+        for engine in (signoff.klayout_lvs, signoff.netgen_compare):
+            run = os.path.join(self.work, engine.__name__)
+            os.makedirs(run)
+            self.assertTrue(engine(gds, "t", spice, run, self.PDK)[0], engine.__name__)
+
+
+@unittest.skipUnless(HAVE_NETGEN, "needs klayout, Magic, netgen and sky130A")
+class TestNarrowFingersSky130(_NarrowFingers, unittest.TestCase):
+    PDK, LINE = "sky130A", "XM1 D G S B sky130_fd_pr__nfet_01v8 L={l} W={w} nf={nf} m=1"
+    SIZE = (1.5, 2, 4)
+
+
+@unittest.skipUnless(HAVE_NETGEN and HAVE_GF, "needs klayout, Magic, netgen and gf180mcuD")
+class TestNarrowFingersGf180(_NarrowFingers, unittest.TestCase):
+    PDK, LINE = "gf180mcuD", "M1 D G S B nfet_03v3 L={l}u W={w}u nf={nf} m=1"
+    SIZE = (0.5, 4, 4)
 
 
 if __name__ == "__main__":
