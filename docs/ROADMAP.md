@@ -175,6 +175,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-20 | 45° bends for wires drawn by hand in the Route tool: `A` switches between them and right angles, with the same live checks; li on sky130A stays at right angles. The router, Drag Segment and Unroute connection draw or take none | Done | Could | — | — | [routing.md](guide/routing.md#45-bends) |
 | RTE-21 | Spacing feedback in KLayout's own Box, Polygon, Path, Instance, Move and Partial tools: the places a shape may not go are shaded and gaps that are too small are shown with their value and the minimum, by the Route tool's rules; the flight lines of a moved device follow it; a menu item switches it off | Done | Should | — | — | [routing.md](guide/routing.md#spacing-in-klayouts-own-tools) |
 | RTE-22 | Wires at the exact minimum spacing in the Route tool: beside a wall a leg leaves the 0.05 µm steps and lies where the spacing is just kept, on the manufacturing grid, over its whole run and with 45° bends too; the next leg goes on from there, and Drag Segment takes such runs. Vias and the maze route stay on the steps | Done | Could | — | — | [routing.md](guide/routing.md#in-klayout) |
+| RTE-23 | See-through shading of the places where metal may not go, in the Route tool and KLayout's own tools, so the layout under it stays readable; a menu item switches back to the pattern, which also takes over where the tint can't be drawn | Done | Could | — | — | [routing.md](guide/routing.md#in-klayout) |
 
 ### VER: Verification and extraction
 

@@ -18,7 +18,11 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   corners, the wire's own net isn't; `2` shades met2 instead, `]` up to 4 µm widens the shading, right click and Esc
   clear it. Push the wire against another net: the gap line and its label (`met1 space 0.14 (min 0.14)`) are readable on
   a light and a dark background. Is the red too strong or too weak over a dense layout such as the buck, and does the
-  cursor keep up there? Leads: `HALO_COLOUR` and `HALO_DITHER` in `route/ui.py`, `route/halo.py`.
+  cursor keep up there? Leads: `LIGHT` and `DARK` in `route/shade.py`, `route/halo.py`.
+- [ ] **See-through shading** (RTE-23): draw wires on the 5T OTA and the buck with **See-through shading** (More tools >
+  Route) on and off, on your usual background and screen. Which one do you want as the default? Is the tint strong
+  enough over dense metal? Zoom and pan with a wire started: the tint stays on its shapes and doesn't flicker or lag.
+  Leads: `LIGHT`, `DARK` and `Pane` in `route/shade.py`.
 - [ ] **`V` and Shift+`V` in Route** (RTE-18): draw a wire on met1, press `V` with the cursor in the open: the leg is
   fixed, a via sits at the cursor and the wire goes on in met2; Shift+`V` comes back down. One Undo or Backspace takes
   the leg and its via. Over another net's met2 it is refused and the status bar says why. The keys come from your own keyboard

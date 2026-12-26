@@ -77,7 +77,8 @@ def run():
         def shown(shot=None):
             if shot and PNG:
                 view().save_image("%s_%s.png" % (PNG, shot), 1200, 800)
-            return {"gaps": [g.text for g in hooks.gaps], "lines": len(hooks.markers), "shade": len(hooks.shade)}
+            return {"gaps": [g.text for g in hooks.gaps], "lines": len(hooks.markers),
+                    "shade": sum(getattr(s, "outlines", 1) for s in hooks.shade)}
 
         def tool(mode, li=None):
             view().switch_mode("select")

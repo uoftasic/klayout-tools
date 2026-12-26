@@ -37,6 +37,13 @@ the same obstacles and distances (`maze.Router.walls`); it changes with the laye
 the wire ends. Where a wall stops the wire, a red line shows the gap that is left and a label its value and the
 minimum: `met1 space 0.14 (min 0.14)`.
 
+The shading is a see-through tint, so the layers under it stay readable; it is brighter over a dark background. With
+**See-through shading** in **klayout-tools > More tools > Route** off it is a red pattern, as KLayout fills its layers,
+which stands out more over dense metal. The choice also holds for the shading in
+[KLayout's own tools](#spacing-in-klayouts-own-tools), is kept between sessions, and can be changed in the middle of a
+wire. The pattern also takes over where the tint can't be drawn (`route.shade`). Pictures saved with KLayout's
+**Screenshot** show the pattern but not the tint, which lies over the drawing.
+
 In the open a wire moves in steps of 0.05 µm. Beside a wall it goes on to where the spacing is just kept, on the
 manufacturing grid (0.005 µm): move the cursor onto the wall, or to within half the last step of that place. The run
 beside the wall lies there over its whole length, and the next leg goes on from there, so a wire can be drawn along

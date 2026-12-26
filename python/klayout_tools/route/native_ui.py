@@ -211,7 +211,8 @@ class Feedback(pya.EditorHooks):
         return {name: solid(region.transformed(pya.ICplxTrans(by))) for name, region in self.rigid.items()}
 
     def _draw(self):
-        from .ui import gap_markers, shading
+        from .shade import shading
+        from .ui import gap_markers
 
         if self.view is None or self.view.destroyed():
             self._forget()

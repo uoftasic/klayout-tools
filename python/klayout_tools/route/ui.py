@@ -47,7 +47,7 @@ from klayout_tools.core import actions as core_actions, colours, edits
 from klayout_tools.core.busy import working
 
 from klayout_tools.schematic.check import routing_layers
-from . import branches, maze, stubs
+from . import branches, maze, shade, stubs
 from . import nets as route_nets
 from .settings import (route_width, set_route_width, set_slanted_bends,  # noqa: F401 (part of this module's API)
                        slanted_bends)
@@ -715,7 +715,6 @@ def _label(view, text, at, away=None, clear=0.0):
     return m
 
 
-HALO_COLOUR, HALO_DITHER = 0xc04040, 4       # where a wire's metal may not go
 GAP_COLOUR = 0xd02020                        # the gap at a wall
 # keys while wiring, all unbound in KLayout's default shortcuts (tests/gui checks): the digits pick the layer
 # (metal n, 0 for li), / or B flips the bend, Backspace takes a leg back. Esc is KLayout's Edit > Cancel, which
@@ -728,20 +727,6 @@ _unroute_what = {"mode": "branch"}       # what a plain click takes in the Unrou
 KEY_NARROWER, KEY_WIDER = 0x5b, 0x5d                 # [ ]
 KEY_VIA = 0x56                                       # V, Shift+V
 KEYS_USED = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "/", "B", "A", "Backspace", "[", "]", "V", "Shift+V"]
-
-
-def shading(view, region, dbu):
-    """[Marker]: ``region`` (dbu) shaded as where metal may not go."""
-    out = []
-    for poly in region.each():
-        m = pya.Marker(view)
-        m.set(poly.to_dtype(dbu))
-        m.color = m.frame_color = HALO_COLOUR
-        m.dither_pattern = HALO_DITHER
-        m.line_width = 1
-        m.vertex_size = 0
-        out.append(m)
-    return out
 
 
 def gap_markers(view, gap, clear=0.0):
@@ -804,7 +789,12 @@ class RoutePlugin(pya.Plugin):
         if key == self.halo_key:
             return
         self.halo_key = key
-        self.halo = shading(self.view, w.halo(), w.dbu) if w is not None else []
+        self.halo = shade.shading(self.view, w.halo(), w.dbu) if w is not None else []
+
+    def shade_again(self):
+        """The shading once more, after a change of how it is drawn."""
+        self.halo_key = None
+        self._draw_halo()
 
     def _draw_gap(self, leg):
         """The gap between a wire stopped at a wall and that wall, with its value."""
@@ -1343,6 +1333,7 @@ def install(schematic_ui):
     _move_factory = MoveFactory(_plugins)
     _drag_factory = DragFactory(_plugins)
     native_ui.install(s)
+    shade.install(lambda: [p.shade_again() for p in _plugins if p.mode == TOOL and not p.view.destroyed()])
     mw = pya.Application.instance().main_window()
     for name, title, shortcut, cb in (("route_tool", "Route tool", None, lambda view: view.switch_mode(TOOL)),
                                       ("route_all", "Route all flight lines", "Ctrl+Alt+R", route_all),
