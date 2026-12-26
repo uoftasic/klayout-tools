@@ -13,7 +13,7 @@ branch of another net stays (and is reported).
     unrouted, kept = nets.unroute_nets(layout, cell, sidecar, table, nets.shorted_nets(check_result))
 """
 
-from klayout_tools.schematic.terminals import inside_point
+from klayout_tools.schematic.terminals import inside_point, terminals
 
 from . import branches
 
@@ -47,7 +47,7 @@ def terminal_nets(layout, cell, sidecar, table, l2n=None, regions=None):
     if l2n is None:
         l2n, regions = abstract.extract(layout, cell, table)
     out = {}
-    for t in check.find_terminals(layout, cell, sidecar, table):
+    for t in terminals(layout, cell, sidecar, table, (l2n, regions)):
         net = sidecar["instances"][t.instance]["terminals"].get(t.name)
         reg = regions.get(t.layer)
         got = l2n.probe_net(reg, t.at) if net is not None and reg is not None else None

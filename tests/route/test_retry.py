@@ -27,7 +27,7 @@ class TestRetry(unittest.TestCase):
         lines = {n: (_End(0, 10 * i), _End(i + 1, 10 * i)) for i, n in enumerate(needs)}
         still_open, tried = dict(lines), []
 
-        def checked(*_):
+        def checked(*_, **__):
             res = check.Result()
             for n, (a, b) in still_open.items():
                 res.pairs[n], res.opens[n] = [(a, b)], [(a.at, b.at)]

@@ -26,7 +26,7 @@ from math import comb, hypot
 import klayout.db as db
 
 from klayout_tools.core import props
-from klayout_tools.schematic import check
+from klayout_tools.schematic import abut, check
 from klayout_tools.schematic.importer import instance_name, instances_by_name
 from klayout_tools.schematic.terminals import inside_point
 
@@ -70,9 +70,10 @@ def _copy(layout, cell):
 
 
 class _Wiring:
-    """The cell's connectivity without the devices ``names``: which net each piece of metal is on."""
+    """The cell's connectivity without the devices ``names``: which net each piece of metal is on. ``swapped``: the
+    devices wired with source and drain swapped, which only the whole wiring tells."""
 
-    def __init__(self, layout, cell, sidecar, table, names):
+    def __init__(self, layout, cell, sidecar, table, names, swapped):
         self.dbu = layout.dbu
         work, top = _copy(layout, cell)
         for name, inst in instances_by_name(top).items():
@@ -83,7 +84,7 @@ class _Wiring:
         self.l2n, self.regions = check.extract(work, top, table)
         self.nets = defaultdict(set)                # cluster id -> the schematic nets on it
         self.at = {}                                # terminal -> cluster id
-        terms = net_terminals(work, top, rest, table)
+        terms = net_terminals(work, top, rest, table, swapped=swapped)
         for port in check.port_terminals(work, top, set(sidecar.get("ports", ())), table):
             terms.setdefault(port.name, []).append(port)
         for net, items in terms.items():
@@ -123,6 +124,16 @@ class _Wiring:
         return next(iter(nets)) if len(nets) == 1 else None
 
 
+def _swapped(layout, cell, sidecar, table):
+    """The devices wired with source and drain swapped, and wired completely: no flight line ends at either. The old
+    wires of a device that got more fingers can land on its strips as if it were swapped, and leave the others open."""
+    names = abut.by_wiring(layout, cell, sidecar, table)
+    if not names:
+        return names
+    pairs = check.check(layout, cell, sidecar, table, swapped=names).pairs.values()
+    return names - {t.instance for some in pairs for pair in some for t in pair if t.name in ("D", "S")}
+
+
 def _key(term):
     return term.instance, term.name, term.layer, round(term.at.x, 4), round(term.at.y, 4)
 
@@ -130,7 +141,7 @@ def _key(term):
 class _Metal:
     """The metal and cuts of the devices ``names`` as they are now, by layer and net."""
 
-    def __init__(self, layout, cell, sidecar, table, names):
+    def __init__(self, layout, cell, sidecar, table, names, swapped):
         work, top = _copy(layout, cell)
         for li in work.layer_indexes():
             top.shapes(li).clear()
@@ -145,7 +156,7 @@ class _Metal:
         self.own = {}                               # net -> {layer: Region}
         self.parts = {}                             # connected piece -> ({layer: Region}, {(device, net)} on it)
         rest = dict(sidecar, instances={n: s for n, s in sidecar["instances"].items() if n in names})
-        for net, items in net_terminals(work, top, rest, table).items():
+        for net, items in net_terminals(work, top, rest, table, swapped=swapped).items():
             for term in items:
                 hit = l2n.probe_net(regions[term.layer], term.at) if term.layer in regions else None
                 if hit is None:
@@ -440,16 +451,17 @@ def refit(layout, cell, sidecar, table, names, width=None):
     if not names:
         return rep
     adopt(layout, cell, table)
+    swapped = _swapped(layout, cell, sidecar, table)        # kept while wires are cut and drawn again
     for name in sorted(names):
-        why = _collision(layout, cell, table, _Wiring(layout, cell, sidecar, table, {name}), name,
-                         _Metal(layout, cell, sidecar, table, {name}))
+        why = _collision(layout, cell, table, _Wiring(layout, cell, sidecar, table, {name}, swapped), name,
+                         _Metal(layout, cell, sidecar, table, {name}, swapped))
         if why:
             rep.manual.append((name, why))
     names -= {name for name, _ in rep.manual}
     if not names:
         return rep
-    metal = _Metal(layout, cell, sidecar, table, names)
-    wiring = _Wiring(layout, cell, sidecar, table, names)
+    metal = _Metal(layout, cell, sidecar, table, names, swapped)
+    wiring = _Wiring(layout, cell, sidecar, table, names, swapped)
     boxes = _boxes(layout, cell, table, metal, names)
     bad, near = _faults(layout, cell, table, wiring, metal, boxes)
     widths, wired, loose = _net_widths(layout, cell, table, wiring)
@@ -483,7 +495,7 @@ def refit(layout, cell, sidecar, table, names, width=None):
             by_width[widths.get(net) or width or None].add(net)
         for w, some in sorted(by_width.items(), key=lambda kv: kv[0] or 0.0):
             done, failed = route_opens(layout, cell, sidecar, table, nets=some, only=ours, width=w, quick=quick,
-                                       further=further, layers=layers)
+                                       further=further, layers=layers, swapped=swapped)
             rep.routes += done
             left += failed
         return left
@@ -497,7 +509,7 @@ def refit(layout, cell, sidecar, table, names, width=None):
 
     def open_lines():
         """{net: number of its open flight lines that are ours}."""
-        res = check.check(layout, cell, sidecar, table)
+        res = check.check(layout, cell, sidecar, table, swapped=swapped)
         return {net: n for net, pairs in res.pairs.items() if (n := sum(ours(net, a, b) for a, b in pairs))}
 
     rep.failed = route(set(open_lines()))
@@ -506,13 +518,13 @@ def refit(layout, cell, sidecar, table, names, width=None):
     for net in sorted({net for net, _ in rep.failed}):
         # wires around the devices with that net may be in the way: this net's, then every net's, taken out there and
         # routed again, in several orders where need be; kept if that leaves less open
-        terms = {t.instance for t in net_terminals(layout, cell, sidecar, table).get(net, ())} & names
+        terms = {t.instance for t in net_terminals(layout, cell, sidecar, table, swapped=swapped).get(net, ())} & names
         around = db.Region([boxes[n].enlarged(*[round(REACH / layout.dbu)] * 2) for n in terms or names]).merged()
         for some in ({net}, set(metal.own)):
             before = open_lines()
             if net not in before:
                 break
-            now = _Wiring(layout, cell, sidecar, table, ())
+            now = _Wiring(layout, cell, sidecar, table, (), swapped)
             taken, left = _clear(layout, cell, table,
                                  lambda layer, shape: now.net(now.of(layer, shape)) in some, around)
             count = len(rep.routes)
@@ -534,9 +546,10 @@ def refit(layout, cell, sidecar, table, names, width=None):
         over = db.Region(window().to_itype(layout.dbu))
         fix_min_area(Router(layout, cell, table), near={n: over for n in metal.metals})
     if ports:
-        label_ports(Router(layout, cell, table), net_terminals(layout, cell, sidecar, table), sorted(ports))
+        label_ports(Router(layout, cell, table), net_terminals(layout, cell, sidecar, table, swapped=swapped),
+                    sorted(ports))
     # what is left over the devices: wiring the router doesn't own, or that a cell above lands on
-    wiring = _Wiring(layout, cell, sidecar, table, names)
+    wiring = _Wiring(layout, cell, sidecar, table, names, swapped)
     for name in sorted(names):
         one = {name: boxes[name]}
         rest, _ = _faults(layout, cell, table, wiring, metal, one)
@@ -555,7 +568,9 @@ def changed(layout, cell, sidecar, table):
     work, top = _copy(layout, cell)
     adopt(work, top, table)
     linked = {n for n in instances_by_name(top) if n in sidecar["instances"]}
-    metal, wiring = _Metal(work, top, sidecar, table, linked), _Wiring(work, top, sidecar, table, linked)
+    swapped = _swapped(work, top, sidecar, table)
+    metal = _Metal(work, top, sidecar, table, linked, swapped)
+    wiring = _Wiring(work, top, sidecar, table, linked, swapped)
     boxes = _boxes(work, top, table, metal, linked)
     near = _pieces(work, top, table, wiring, metal, boxes)
     parts = {c: metal.touched(wires) for c, wires in near.items()}
@@ -581,7 +596,7 @@ def changed(layout, cell, sidecar, table):
     names |= {name for name in linked - names if faults(names, [name])}
     # a wire that ends nowhere, of a net that is open: at the nearest device with that net open that the wire is not on
     opened = defaultdict(set)
-    for net, pairs in check.check(work, top, sidecar, table).pairs.items():
+    for net, pairs in check.check(work, top, sidecar, table, swapped=swapped).pairs.items():
         opened[net] |= {t.instance for pair in pairs for t in pair} & linked
     window = db.Box()
     for name in set().union(*opened.values()):

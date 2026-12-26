@@ -28,6 +28,7 @@ class Snap:
     nets: list = field(default_factory=list)        # the net each join shares
     strips: list = field(default_factory=list)      # the DBox of each shared strip
     swaps: frozenset = frozenset()                  # devices whose source and drain are swapped for it
+    turned: frozenset = frozenset()                 # devices of the joins wired with source and drain swapped
     wired: tuple = ()                               # those of them connected to something there: not possible
 
     def text(self):
@@ -60,6 +61,7 @@ def find(layout, cell, sidecar, table, moved):
     insts, specs = instances_by_name(cell), sidecar["instances"]
     mos = [n for n in insts if specs.get(n, {}).get("kind") == "mos"]
     abutted = {n for r in abut.records(cell, sidecar) for n in (r[0], r[2])}
+    turned = abut.by_wiring(layout, cell, sidecar, table) if mos else frozenset()
     has_wires = {}
 
     def may_swap(name):
@@ -73,7 +75,7 @@ def find(layout, cell, sidecar, table, moved):
             if (specs[a]["cell"], specs[a].get("library")) != (specs[b]["cell"], specs[b].get("library")):
                 continue
             try:
-                ways = abut.candidates(layout, cell, sidecar, table, a, b, flips=(False,))
+                ways = abut.candidates(layout, cell, sidecar, table, a, b, flips=(False,), turned=turned)
             except abut.AbutError:                  # another width, a guard ring of its own, rotated
                 continue
             for _, trans, side, term_a, term_b, net, swap_a, swap_b in ways:
@@ -88,6 +90,7 @@ def find(layout, cell, sidecar, table, moved):
                 snap.nets.append(net)
                 snap.strips.append(strip)
                 snap.swaps |= {n for n, on in ((a, swap_a), (b, swap_b)) if on}
+                snap.turned |= turned & {a, b}
     out = {}
     for at, ways in found.items():
         snap = min(ways.values(), key=lambda s: (len(s.wired), -len(s.joins), len(s.swaps)))

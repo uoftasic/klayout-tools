@@ -1013,7 +1013,7 @@ class Router:
 
 
 def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, limit=MAX_EXPAND, priority=None, only=None,
-                quick=False, further=True, **kw):
+                quick=False, further=True, swapped=None, **kw):
     """Route the flight lines of ``sdl.check`` (of ``nets``, or all) one at a time, inserting each and checking
     again: by priority group (``priority`` [[net, ...], ...], else the link's ``route_priority``; nets in no
     group last), and within a group the shortest first.
@@ -1027,8 +1027,8 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
 
     ``only(net, a, b)`` says which flight lines (between the Terminals ``a`` and ``b``) to route; the others are left
     alone. ``quick`` tries each line once, without the second orders and the longer search; ``further=False`` leaves
-    out only the longer search. ``width=`` (um) routes them all at that wire width (``Router``). Returns ([Route],
-    [(net, reason)]), the reasons of the nets still open."""
+    out only the longer search. ``swapped``: as in ``schematic.check.check``. ``width=`` (um) routes them all at that
+    wire width (``Router``). Returns ([Route], [(net, reason)]), the reasons of the nets still open."""
     from klayout_tools.schematic import check
     from . import priority as prio
     order = prio.rank(prio.groups(sidecar) if priority is None else priority)
@@ -1046,7 +1046,7 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
         have failed. Returns ([Route], {line: reason}, the last check)."""
         got, missed = [], {}
         while True:
-            res = check.check(layout, top, sidecar, table)
+            res = check.check(layout, top, sidecar, table, swapped=swapped)
             todo = [t for t in lines(res, some) if t[-1] not in missed and t[-1] not in skip]
             if not todo or (most is not None and len(missed) >= most):
                 return got, missed, res
@@ -1121,10 +1121,10 @@ def _take_out(layout, top, routes):
             shape.delete()
 
 
-def net_terminals(layout, top, sidecar, table):
+def net_terminals(layout, top, sidecar, table, extracted=None, swapped=None):
     """{net: [Terminal]}: every linked instance terminal, by its schematic net (``schematic.terminals.by_net``)."""
     from klayout_tools.schematic import terminals
-    return terminals.by_net(layout, top, sidecar, table)
+    return terminals.by_net(layout, top, sidecar, table, extracted, swapped)
 
 
 def _net_or_none(router, terminal):

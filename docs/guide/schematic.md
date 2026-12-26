@@ -25,8 +25,9 @@ check.to_rdb(res, "ota5t")    # open/short/floating categories with flight-line 
 | `xschem.py` | Netlists an xschem `.sch` in batch with the PDK's xschemrc, in LVS mode with `lvs_ignore 1`: an instance marked `lvs_ignore` (xschem-tools' stimulus sources, a testbench's supplies) is left out, as LVS leaves it out. Also reads the symbols' positions for **Use schematic positions** |
 | `devmap.py` + `maps/<pdk>.json` | Netlist model → library and PCell, with **expressions** (`"w": "W / nf"`) and **units**: lengths are turned into um first (`W=4u`, or a bare `W=4` in the PDK's netlist scale, 1e-6 on sky130A). Maps are generated from klayout-magic-pcells' manifests by `tools/schematic/build_maps.py` |
 | `importer.py` | Places new devices below existing geometry, in rows (p, n, other) or by xschem symbol position. Tags each instance with **user property 1 = `sdl:<name>`**, writes the sidecar `<layout>.kt.json` (schematic path and SHA-256, ports, per instance: model, PCell, parameters, net per terminal). On update: changed parameters are applied in place, new devices parked, removed ones reported and kept |
-| `terminals.py` | MOS terminals from geometry: S/D strips = diffusion − poly touching a gate, numbered from the left/bottom, D on even strips (Magic's convention, checked against the sky130A labels); G = each poly shape over diffusion, probed on the channel; B = the cell's tap when it has one. Drain-extended transistors: every strip beside a gate is a source, the bars in the drift wells are the drains |
+| `terminals.py` | MOS terminals from geometry: S/D strips = diffusion − poly touching a gate, numbered from the left/bottom, D on even strips (Magic's convention, checked against the sky130A labels); G = each poly shape over diffusion, probed on the channel; B = the cell's tap when it has one; a device wired the other way round has S on the even strips ([Source and drain swapped](#source-and-drain-swapped)). Drain-extended transistors: every strip beside a gate is a source, the bars in the drift wells are the drains |
 | `template.py` | Reads and checks a cell template, draws its outline, pins and pads, and writes the matching xschem symbol ([Cell templates](#cell-templates)) |
+| `source_drain.py` | Which transistors are wired with source and drain swapped, read from the wiring ([Source and drain swapped](#source-and-drain-swapped)) |
 | `check.py` | `LayoutToNetlist` over the conductors and cuts in `klayout_tools.pdk` (`CONDUCTORS`, `CONNECT`, `TOUCH`; diffusion cut by poly), each terminal probed; open = a net in several clusters (MST flight lines), short = a cluster holding several nets, floating = on no conductor. Top-level texts naming a port, on a metal's label layer, are terminals too |
 
 ## Cell templates
@@ -288,6 +289,44 @@ KLayout moves the individual selected objects together; wires that cross the roo
 and Reconnect room joins them again. The room's rectangle and text store its boundary, and schematic instance
 paths identify the members.
 
+### Source and drain swapped
+
+A MOS transistor's source and drain are drawn alike, and both LVS engines accept them swapped. The schematic names
+them, and Magic's cells start with the drain on the left. So a strip can be tied to the net next to it, whichever of the
+two the schematic calls it: the source's net to the left strip, when that is where the guard ring or the rail is.
+
+Draw such a wire with KLayout's own tools (a box from the strip to the ring). The check then takes the device as swapped
+instead of reporting a short: its flight lines go to the other strip, and the Route tool, Route all, Move Routed and
+Reconnect changed devices follow. The status bar names it: `XM2 wired with source and drain swapped, which LVS accepts`.
+Nothing is stored. The wiring alone says so, and without that wire the device is as the schematic has it again. The Route
+tool itself keeps to the nets the strips have at that moment, so the first wire that turns a device round is not drawn
+with it.
+
+A transistor that got more fingers can look the same: its old wires land on strips that would fit the other way round.
+[Reconnect changed devices](routing.md#reconnect-changed-devices) therefore keeps a swap only where source and drain are
+wired completely. With one of them still open it draws the device's wires again as the schematic has them.
+
+What decides (`schematic/source_drain.py`) is the metal whose net is known: port labels, gates, bodies, resistors, blocks.
+A device with a strip on another net's metal, where all its strips would be right the other way round, is swapped. Its
+strips then tell the nets of the metal they are on, which can decide the next device in a stack. A device that is wrong
+either way is a short, as before: its source tied to its drain, or both strips on one net. Where no known net is
+reached yet, the schematic's orientation stays, and a wire between two such devices can show as a short until one of
+their nets has a label or a gate on it.
+
+These keep the schematic's orientation:
+
+- matched devices, where the current has to flow the same way: the match groups and symmetric pairs of the
+  [constraint file](constraints.md), or, without a file, the current mirrors and differential pairs that are found in the
+  schematic (not two transistors that only share a supply). To allow a swap there, write a constraint file without
+  that group;
+- abutted transistors, whose shared strip fixes it, and CC_ARRAY;
+- power cells (PWR_FINGER, HW_FET) and models whose drain is drawn differently from the source: sky130A
+  `g5v0d16v0`, gf180mcuD `10v0_asym` and `_dss` (`ONE_WAY` in the rule table).
+
+Tested on every other MOS model of both PDKs with one to three fingers, and with one of two copies swapped: KLayout and
+netgen LVS match (`tests/schematic/test_source_drain.py`). A NAND gate drawn this way with the mouse is clean in both DRC
+decks and matches in both LVS engines (`tests/gui/test_source_drain_gui.py`).
+
 ### Abutment (PLC-3)
 
 Two linked transistors that share a net on an end source/drain strip can share that diffusion
@@ -298,7 +337,7 @@ More tools > Rooms and the layout sidebar's Rooms folder.
 
 | | |
 |---|---|
-| Abut selected transistors | Select two. The second moves to the first, on whichever side and mirroring moves it least. A device with an even number of fingers has its drain on both ends, so it is swapped (property `MOS_SWAP`, source on the ends) when the shared net is its source. One undo step, then the check. It refuses, and says why, when no end net is shared, when the end contacts differ in size (give them the same width), when the device would land on another instance, or when the two cells together break a spacing rule: on sky130A, one-finger devices at L 0.15 um have facing gate contacts 0.20 um apart (poly.2 wants 0.21), so use L 0.35 or more, or an even number of fingers |
+| Abut selected transistors | Select two. The second moves to the first, on whichever side and mirroring moves it least. A device with an even number of fingers has its drain on both ends, so it is swapped (property `MOS_SWAP`, source on the ends) when the shared net is its source. A device that is wired with source and drain swapped is abutted by the nets its strips have, and keeps them. One undo step, then the check. It refuses, and says why, when no end net is shared, when the end contacts differ in size (give them the same width), when the device would land on another instance, or when the two cells together break a spacing rule: on sky130A, one-finger devices at L 0.15 um have facing gate contacts 0.20 um apart (poly.2 wants 0.21), so use L 0.35 or more, or an even number of fingers |
 | Chain selected transistors in a row | Lines up two or more in the order that shares the most diffusion: each device is an edge between its source and drain nets, and an Euler trail through each connected group is a row with no break. The first device of the order stays where it is; each next one is abutted to the one before. Where no order can share, the next run starts 1 um to the right. The status bar gives the number of breaks and any pair that could not be abutted. One undo step |
 
 [Move Routed](routing.md#move-routed) does both by hand: a transistor dragged next to one it can share a strip with

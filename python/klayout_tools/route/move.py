@@ -58,7 +58,9 @@ class MovePlan:
 
 
 def _rejoin(layout, cell, sidecar, table, names, snap):
-    return abut.rejoin(layout, cell, sidecar, table, names, snap.joins if snap else (), snap.swaps if snap else ())
+    # a device wired with source and drain swapped keeps them so: from here on the abutment fixes it, not the wiring
+    return abut.rejoin(layout, cell, sidecar, table, names, snap.joins if snap else (),
+                       snap.swaps ^ snap.turned if snap else ())
 
 
 def _own(instances, li):

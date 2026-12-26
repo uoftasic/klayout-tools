@@ -136,6 +136,12 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 
 ## Schematic and RTL
 
+- [ ] **Source and drain swapped** (SCH-12): in a layout with flight lines and few wires, tie the left strip of a single
+  transistor whose source is ground to its guard ring with KLayout's Box on li (metal1). No short appears, the status
+  bar says `wired with source and drain swapped, which LVS accepts`, and the drain's flight line jumps to the right strip.
+  Finish the net with Route, then run LVS. Is it clear what happened, or does the turned flight line surprise? Try one
+  of a matched pair as well: that one is a short, as before. Lead: `schematic/source_drain.py`, `matched` for what is
+  left out.
 - [ ] **Schematic > Device setup…** on the buck: waffle for the 2000 µm high side shows its width warning at
   once; OK builds it under the "Working..." popup. Then finger → waffle → back
   to standard for XMLN2. Found: Show in layout zooms to the devices under the modal dialog.

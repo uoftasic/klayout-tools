@@ -35,6 +35,10 @@ TOUCH = []
 # plate) rather than on metal4; extraction subtracts them
 CUT_OUT = [("poly2", "res_mk"), ("via4", "fusetop")]
 
+# MOS cells whose drain is drawn differently from their source (drift region, salicide block): source and drain can't
+# be swapped
+ONE_WAY = ("*_asym", "*_dss")
+
 # The metal a MIM capacitor's top-plate terminal is on (``schematic.terminals.cap_terminals``: above the cut that lands
 # on the plate), by Magic cell: the router and the flight lines reach up to it when the link has one
 # (``schematic.check.routing_layers``). Magic's cap_mim_2p0fF is MIM option B, between metal4 and metal5.

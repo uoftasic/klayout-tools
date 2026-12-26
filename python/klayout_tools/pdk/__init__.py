@@ -59,6 +59,7 @@ class Table:
         self.connect = list(mod.CONNECT)
         self.touch = list(mod.TOUCH)
         self.cut_out = list(getattr(mod, "CUT_OUT", []))
+        self.one_way = tuple(getattr(mod, "ONE_WAY", ()))  # MOS cells (patterns) with a drain unlike their source
         self.mim_top = dict(getattr(mod, "MIM_TOP", {}))   # MIM cell -> metal of its top-plate terminal
         # capacitor layer -> (bottom-plate metal, rule to that metal on another net,
         # {cut: rule to the capacitor}, growth of the bottom plate, rule for metal joined to it or None)

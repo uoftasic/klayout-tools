@@ -344,7 +344,7 @@ def check(layout, top, sidecar, table, constraints, l2n=None, regions=None, tol=
         from klayout_tools.schematic.check import extract
         l2n, regions = extract(layout, top, table)
     from klayout_tools.schematic.terminals import terminals
-    terms = terminals(layout, top, sidecar, table)
+    terms = terminals(layout, top, sidecar, table, (l2n, regions))
 
     def terms_of(net):
         return [t for t in terms if sidecar["instances"].get(t.instance, {}).get("terminals", {}).get(t.name, "")

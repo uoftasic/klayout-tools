@@ -960,12 +960,12 @@ class RoutePlugin(pya.Plugin):
 
         from .interactive import Wiring
         ly, cell, sidecar, table = ctx
-        terms = maze.net_terminals(ly, cell, sidecar, table)
-        for terminal in port_terminals(ly, cell, set(sidecar.get("ports", ())), table):
-            terms.setdefault(terminal.name, []).append(terminal)
         try:
-            self.wiring = Wiring(maze.Router(ly, cell, table, width=route_width(),
-                                             layers=routing_layers(sidecar, table)), p, terms, slanted_bends())
+            router = maze.Router(ly, cell, table, width=route_width(), layers=routing_layers(sidecar, table))
+            terms = maze.net_terminals(ly, cell, sidecar, table, (router.l2n, router.regions))
+            for terminal in port_terminals(ly, cell, set(sidecar.get("ports", ())), table):
+                terms.setdefault(terminal.name, []).append(terminal)
+            self.wiring = Wiring(router, p, terms, slanted_bends())
         except maze.NoRoute as e:
             pya.Application.instance().main_window().message("Route: %s" % e, 5000)
             return False

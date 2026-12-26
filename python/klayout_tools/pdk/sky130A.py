@@ -54,6 +54,9 @@ CUT_OUT = [("poly", "poly_res"), ("diff", "diff_res"), ("li", "li_res"), ("met1"
            ("met2", "met2_res"), ("met3", "met3_res"), ("met4", "met4_res"), ("met5", "met5_res"),
            ("via3", "capm"), ("via4", "cap2m")]
 
+# MOS cells whose drain is drawn differently from their source (drain-extended): source and drain can't be swapped
+ONE_WAY = ("*g5v0d16v0",)
+
 # The metal a MIM capacitor's top-plate terminal is on (``schematic.terminals.cap_terminals``: above the cut that lands
 # on the plate), by Magic cell: the router and the flight lines reach up to it when the link has one
 # (``schematic.check.routing_layers``).

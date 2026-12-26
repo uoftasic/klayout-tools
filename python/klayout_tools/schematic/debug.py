@@ -94,9 +94,10 @@ def shorts(layout, top, sidecar, table):
     """[(sorted net names, extracted Net)] of every extracted net that holds terminals of several schematic nets;
     also (l2n, regions, [(Terminal, net name, Net)]) for ``short_path``."""
     from . import abstract, check
+    from .terminals import terminals
     l2n, regions = abstract.extract(layout, top, table)
     placed = []
-    for t in check.find_terminals(layout, top, sidecar, table):
+    for t in terminals(layout, top, sidecar, table, (l2n, regions)):
         net = sidecar["instances"][t.instance]["terminals"].get(t.name)
         reg = regions.get(t.layer)
         got = l2n.probe_net(reg, t.at) if net is not None and reg is not None else None

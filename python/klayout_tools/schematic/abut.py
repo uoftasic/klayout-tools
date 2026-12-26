@@ -27,7 +27,8 @@ import klayout.db as db
 from klayout_tools.core import props
 
 from .importer import instances_by_name
-from .terminals import _body, _region, mos_terminals
+from . import source_drain
+from .terminals import _body, _region, mos_terminals, placed
 
 FILL = "ABUT_FILL_"           # the cells with the implant fills beside shared strips
 KEY = "abut"                  # older link key: [[a, a's end terminal, b, b's end terminal], ...]
@@ -38,14 +39,15 @@ class AbutError(ValueError):
     pass
 
 
-def _strips(layout, inst, name, table):
-    """[(DBox, "D"|"S")] of a MOS instance's S/D strips, left to right, in the parent's coordinates. The box is
+def _strips(layout, inst, name, table, turned=()):
+    """[(DBox, "D"|"S")] of a MOS instance's S/D strips, left to right, in the parent's coordinates, those of the
+    devices ``turned`` with source and drain exchanged (``source_drain``: wired so). The box is
     the strip's contact column where it has one (that is what two abutted cells must share exactly: a contact
     half on another is a cut of the wrong size), else the diffusion strip."""
     out = []
     li = layout.find_layer(*table.layer(table.extract["sd_contact"]["layer"])) if table.extract else None
     cuts = _flat(layout, inst, li) if li is not None else db.Region()
-    for t in mos_terminals(layout, inst, name, table):
+    for t in source_drain.turn(mos_terminals(layout, inst, name, table), turned):
         if t.layer != "sd":
             continue
         inside = cuts & db.Region(t.box.to_itype(layout.dbu))
@@ -72,13 +74,18 @@ def _check_device(layout, inst, name, sidecar, table):
     return spec
 
 
-def ends(layout, top, sidecar, table, name):
-    """{"left": (DBox, terminal, net), "right": (...)} of device ``name``'s end strips."""
+def by_wiring(layout, top, sidecar, table):
+    """The devices in ``top`` that are wired with source and drain the other way round (``source_drain.swapped``)."""
+    return source_drain.swapped(layout, top, sidecar, table, placed(layout, top, sidecar, table))
+
+
+def ends(layout, top, sidecar, table, name, turned=()):
+    """{"left": (DBox, terminal, net), "right": (...)} of device ``name``'s end strips (``turned``: see ``_strips``)."""
     inst = instances_by_name(top).get(name)
     if inst is None:
         raise AbutError("no device %s in %s" % (name, top.name))
     spec = _check_device(layout, inst, name, sidecar, table)
-    strips = _strips(layout, inst, name, table)
+    strips = _strips(layout, inst, name, table, turned)
     if len(strips) < 2:
         raise AbutError("%s has no source/drain strips" % name)
     (lb, lt), (rb, rt) = strips[0], strips[-1]
@@ -239,22 +246,23 @@ def fill_implants(layout, top, table, a, ia, b, ib):
     return len(fills)
 
 
-def candidates(layout, top, sidecar, table, a, b, flips=(False, True)):
+def candidates(layout, top, sidecar, table, a, b, flips=(False, True), turned=()):
     """Every way ``b`` can abut ``a``: [(distance moved, new transformation, side of a, a's terminal, b's
     terminal, net, swap a, swap b)], closest first. A device with an even number of fingers has one terminal on
     both ends; it can be swapped (``props.MOS_SWAP``) so that terminal is the source, ``b`` always, ``a`` while it
-    is abutted to nothing yet. ``flips``: whether ``b`` may be as it is (False) and mirrored (True)."""
+    is abutted to nothing yet. ``flips``: whether ``b`` may be as it is (False) and mirrored (True). ``turned``: the
+    devices wired with source and drain swapped (``by_wiring``); a swap is then back to the schematic's."""
     insts = instances_by_name(top)
     ia, ib = insts[a], insts[b]
     sa, sb = sidecar["instances"][a], sidecar["instances"][b]
     if (sa["cell"], sa.get("library")) != (sb["cell"], sb.get("library")):
         raise AbutError("%s (%s) and %s (%s) are different devices" % (a, sa["cell"], b, sb["cell"]))
-    ea = ends(layout, top, sidecar, table, a)
+    ea = ends(layout, top, sidecar, table, a, turned)
     ends(layout, top, sidecar, table, b)                  # b's checks: MOS, not rotated, no own guard ring
     tol = 2 * layout.dbu
     here = ib.dcplx_trans
     to_cell = here.inverted()
-    strips_b = _strips(layout, ib, b, table)
+    strips_b = _strips(layout, ib, b, table, turned)
     other = {"D": "S", "S": "D"}
     even_a = ea["left"][1] == ea["right"][1]
     even_b = strips_b[0][1] == strips_b[-1][1]
@@ -298,10 +306,11 @@ def abut(layout, top, sidecar, table, a, b):
     land on another instance, or when the two cells together would break a spacing rule."""
     if a == b:
         raise AbutError("pick two devices")
-    cands = candidates(layout, top, sidecar, table, a, b)
+    wired = by_wiring(layout, top, sidecar, table)
+    cands = candidates(layout, top, sidecar, table, a, b, turned=wired)
     if not cands:
-        ea = ends(layout, top, sidecar, table, a)
-        eb = ends(layout, top, sidecar, table, b)
+        ea = ends(layout, top, sidecar, table, a, wired)
+        eb = ends(layout, top, sidecar, table, b, wired)
         raise AbutError("%s's end strips are on %s and %s, %s's on %s and %s: no net to share" % (
             a, ea["left"][2], ea["right"][2], b, eb["left"][2], eb["right"][2]))
     insts = instances_by_name(top)
@@ -322,8 +331,9 @@ def abut(layout, top, sidecar, table, a, b):
         flipped = abs(new.angle - old.angle) > 1e-6 or new.is_mirror() != old.is_mirror()
         swapped = []
         for inst, name, on in ((ia, a, swap_a), (ib, b, swap_b)):
-            if on:
+            if on != (name in wired):               # from here on the abutment fixes it, no longer the wiring
                 _set_swap(inst, not _swapped(inst))
+            if on:
                 swapped.append(name)
         kept = []
         for r in records(top, sidecar):

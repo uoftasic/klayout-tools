@@ -290,11 +290,11 @@ def wires(layout, top, sidecar, table, path):
     """[(layer name, Shape)] of the top cell's metal and cuts that belong to room ``path``: shapes touching its
     rectangle on a net of its devices (found by extraction)."""
     from .check import extract
-    from .terminals import inside_point, terminals as find_terminals
+    from .terminals import inside_point, placed
     room = read(layout, top)[path]
     l2n, regions = extract(layout, top, table)
     ours = set()
-    for t in find_terminals(layout, top, sidecar, table):
+    for t in placed(layout, top, sidecar, table):         # whatever their names
         if t.instance == path or t.instance.startswith(path + "/"):
             reg = regions.get(t.layer)
             net = l2n.probe_net(reg, t.at) if reg is not None else None

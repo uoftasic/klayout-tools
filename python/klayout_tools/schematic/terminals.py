@@ -303,9 +303,20 @@ def label_terminals(layout, inst, name, label_ld):
     return out
 
 
-def terminals(layout, top, sidecar, table):
+def terminals(layout, top, sidecar, table, extracted=None, swapped=None):
     """[Terminal] of every linked instance in ``top`` (MOS, poly resistors, MIM and MOM capacitors, diodes,
-    BJTs)."""
+    BJTs). A transistor wired with source and drain the other way round (``source_drain.swapped``) has its strips
+    named so. ``extracted``: (LayoutToNetlist, {layer: Region}) of ``top`` for that, when the caller has one;
+    ``swapped``: the names to take as swapped instead of reading them from the wiring."""
+    from . import source_drain
+    found = placed(layout, top, sidecar, table)
+    if swapped is None:
+        swapped = source_drain.swapped(layout, top, sidecar, table, found, extracted)
+    return source_drain.turn(found, swapped)
+
+
+def placed(layout, top, sidecar, table):
+    """``terminals`` by their place in the cells alone: strips alternate drain, source, whatever is wired to them."""
     from .importer import instances_by_name
     from . import well_groups
     out = []
@@ -324,10 +335,10 @@ def terminals(layout, top, sidecar, table):
     return out + well_groups.body_terminals(layout, top, sidecar, table)
 
 
-def by_net(layout, top, sidecar, table):
-    """{net: [Terminal]}: every linked instance terminal, by its schematic net."""
+def by_net(layout, top, sidecar, table, extracted=None, swapped=None):
+    """{net: [Terminal]}: every linked instance terminal, by its schematic net (``terminals``)."""
     out = {}
-    for t in terminals(layout, top, sidecar, table):
+    for t in terminals(layout, top, sidecar, table, extracted, swapped):
         net = sidecar["instances"][t.instance]["terminals"].get(t.name)
         if net is not None:
             out.setdefault(net, []).append(t)
