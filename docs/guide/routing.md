@@ -67,7 +67,7 @@ neither order is legal the leg has right angles as before, and goes round an obs
 
 The maze route on Ctrl, Route all and the other tools draw right angles only. They keep the 45° stretches that are
 there, measure from the stretch itself and connect to it. Move with routing extends such a wire or cuts it square.
-Drag Segment moves the runs that lie between two right-angled bends, and Unroute branch removes the wire.
+Drag Segment moves the runs that don't meet a 45° stretch, and Unroute branch removes the wire.
 Unroute connection refuses it.
 
 **Routing by the router:**
@@ -340,8 +340,6 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
   (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
 * 45° bends in the router (Ctrl, Route all), in Drag Segment and in Unroute connection.
 * Differential and paired routing, symmetric routes.
-* Dragging a run that ends at a pin or via (a jog there), flipping a corner, splitting a run, and dragging
-  wires without a centreline record ([Drag Segment](#drag-segment), RTE-10 phases B and C).
 * Long connections across big designs are slow (the buck's 66 connections take 32 s); the grid could be
   non-uniform (shape edges and track lines only).
 
@@ -446,10 +444,10 @@ is then joined to the gate only once its own metal is finished. The netlist stay
 
 * With wires selected, only their nets are changed; otherwise the whole cell. All jumps are one undo step.
 * A net with gates at both ends of the wire gets a jump at each.
-* A jump goes into wires the router drew, at their width, and is checked for width, spacing, area and shorts like a
+* A jump goes into routed wires, those made editable included, at their width, and is checked for width, spacing, area and shorts like a
   dragged run. The status bar lists the jumps and, for a gate it could not help, the reason: metal in a device or
-  block, a wire without a centreline record (drawn by hand, or adopted), no room, or no metal above (the
-  layout's highest metal, [layout limits](schematic.md)).
+  block, a wire that branches or changes its width, no room, or no metal above (the layout's highest metal,
+  [layout limits](schematic.md)).
 * Where no jump fits, connect an antenna diode: add it in the schematic between the gate's net and the body (on
   sky130A `sky130_fd_pr/diode.sym`, model `diode_pw2nd_05v5`), run **Update from schematic (ECO)** and route it on
   the long wire's metal or below. It has to be in the schematic, or LVS reports it as an extra device.
@@ -568,28 +566,48 @@ Whole-net unroute, trimming obsolete wire stubs, and ECO rip-up are follow-ups.
 ### Drag Segment
 
 Choose **Drag route segment** in **klayout-tools > More tools > Route** or the sidebar's Route folder (RTE-10).
-Hovering outlines the run a press takes: the straight piece of a routed wire between two bends. Press on it and
-drag, or click it and move the cursor: the run moves across itself only, in steps of the routing grid
-(0.05 µm) or in line with another run of the wire, with the vias at its corners, and the two runs on either side get
-longer or shorter. Once the cursor
-rests, the wire is drawn again as the router draws a leg (notches, corner gaps and necks filled) and checked:
-green when clean, red with the problem marked otherwise. The checks are the router's own (width, spacing and
-minimum area against the metal around it), cut spacing for vias that move, no short to another net, and every
-piece of metal the wire joined still joined. Release or click to place it, as one undo step; the wire keeps
-its branch, so Unroute and Move with routing treat it as before. On red, the drop leaves the run picked: drag
-on, nudge with the arrow keys (Shift: ten steps) and press Enter, or press Esc or right-click to cancel.
+Hovering outlines the run a press takes: a straight piece of a routed wire. Press on it and drag, or click it and move
+the cursor: the run moves across itself only, in steps of the routing grid (0.05 µm), with the vias at its corners, and
+the two runs on either side get longer or shorter. Once the cursor rests, the wire is drawn again as the router draws a
+leg (notches, corner gaps and necks filled) and checked: green when clean, red with the problem marked otherwise. The
+checks are the router's own (width, spacing and minimum area against the metal around it), the spacing beside wide
+metal, holes that are too small, the spacing and overlap of vias that move, no short to another net, and every piece of metal the wire joined still joined. Release or click to
+place it, as one undo step; the wire keeps its branch, so Unroute and Move with routing treat it as before. On red, the
+drop leaves the run picked: drag on, or nudge with the arrow keys (Shift: ten steps) and press Enter. A right click
+cancels; Esc cancels and goes back to Select.
 
-Dragging a run until it lines up with the next parallel run removes the step between them, and the two become
-one run. Legs drawn click by click with the Route tool are joined end to end, so a run can span several clicks.
+- **A run that ends where the wire lands** (on a pin, a pad or a wire that stays), or where the wire goes straight on
+  through a via, moves too. The end stays, and a short piece across, a jog, joins it to the run.
+- **Wires that land on the run go along**, in the same undo step and shown in the same colours. One that comes in across
+  the run gets longer or shorter; one that lies along it has its last run moved too, with a jog where that run ends on
+  something that stays; wires on those follow in turn. A trunk whose ends only hold such wires moves whole, without
+  jogs. Vias of anything that can't go along, such as a device's own, must stay covered by the run.
+- **Lining up.** A line through another corner or an end of the same wire pulls the run onto it from about 10 pixels
+  (at most 0.5 µm), shown by a dashed line; hold Ctrl to move without it. A run that lines up with the next parallel run
+  becomes one with it, and the step between them goes; a jog goes the same way.
+- **Split a run.** Double click inside a run to put a mark there, a yellow cross, then drag the part on either side of
+  it. Two marks and a drag between them make a detour. A double click on a mark takes it away. The marks are not saved:
+  the next edit, a right click or another tool removes them.
+- **Flip a corner.** With the cursor on a corner, which is then highlighted, press `/` or `B`: the wire goes the other
+  way round, as with the same keys while routing. Each run keeps its layer, so a via at the corner goes to the new one.
+  Where the wire then comes back to a place it already reached, the way round goes. When the other side is not free, the
+  problem is marked and nothing changes.
+
+A port label on the wire goes with it, and its pin shape is drawn again on the wire's metal. Legs drawn click by click
+with the Route tool are joined end to end, so a run can span several clicks. Parts of a wire that stay where they are
+keep their shapes, so a contact drawn to fit between its neighbours still fits.
+
+Wires with no centreline record can be dragged as well: those routed before the record existed, made editable from a
+design script's wiring (the reference designs are stored that way), drawn by hand and then made editable, or changed
+since they were routed. Their centreline is read from their shapes, and recorded with the first drag. Metal that belongs
+to no route has to be made editable first (**Make wiring editable** in **More tools > Route**).
 
 What it refuses, with the reason in the status bar:
 
-- a run that ends where the wire lands (on a pin, a pad or another wire); only runs between two bends move;
-- a run whose neighbour across a via continues straight on another metal;
-- a 45° stretch, and the runs that meet one;
-- wires with no centreline record: routed before this tool existed, made editable from a design script's
-  wiring (the reference designs are stored that way), drawn by hand, or changed since they were routed.
-  Unroute and route them again to drag them.
+- a 45° stretch, and the runs and corners that meet one;
+- a wire with no record that is not one line from end to end: it branches (three vias on one piece, a T), forms a ring,
+  or changes its width along the way. Such a wire doesn't go along with another one either, so a trunk it lands on only
+  moves as far as its vias stay covered. Unroute it and route it again to drag it.
 
 Each routed leg records the centreline it was drawn from on its first shape (`ROUTE_PATH`, user property 128:
 its member range and its corners and vias in database units), so the record survives GDS and OASIS save and

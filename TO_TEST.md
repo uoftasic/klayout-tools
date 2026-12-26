@@ -54,6 +54,17 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Drag Segment and Move Routed previews** (RTE-10): the pick box is an outline now; the green or red of the
   new wire shows at normal zoom. A run whose corner has a 50 nm backtrack (a hand-routed leg ending on a pin
   centre) drags.
+- [ ] **Bends with Drag Segment** (RTE-10): on a routed 5T OTA drag a run that ends on a pin: a jog appears and the pin
+  stays joined. Double click twice inside a long run and drag the part between the two crosses. Press `/` with the cursor
+  on a corner: it flips. Drag a run near the line through another corner of its wire: it is pulled there, with a dashed
+  line; with Ctrl it isn't. Does the pull start too early or too late, and is a corner easy enough to hit when zoomed
+  out? A port label goes with its wire. One Undo takes each edit back. Leads: `SNAP_PX`, `SNAP_MAX` and `DOUBLE_CLICK` in
+  `route/drag_ui.py`.
+- [ ] **Drag Segment on a trunk of a reference design** (RTE-10): open `ota5t` (either PDK) and drag the trunk that joins
+  the input pair's sources up or down: the wires that land on it get longer or shorter in the same preview, no stub
+  stays at its old ends, and one Undo takes all of it back. Drag a stub at a trunk's end sideways: the trunk's end goes
+  along. Is it clear which wires will move, and does a red preview say why it can't be placed? Leads: `carried` and
+  `_free` in `route/drag.py`, `_show_plan` in `route/drag_ui.py`.
 - [ ] **Move Routed on the buck:** plans measured at a median 1.8 s (12 plans, load 6 on 6 cores), a drop 2.9 s.
   Re-time on an idle machine.
 - [ ] **Route to an RTL block's power** in `buck_ctrl` (RTL-6): works (Ctrl-hover, Ctrl+click, key `4`, Unroute,

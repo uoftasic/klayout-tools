@@ -149,6 +149,28 @@ class TestJumps(unittest.TestCase):
                     self.assertEqual(len(self.nets(layout, top, table, pads, metal)), 1)
                     self.assertEqual(jumps.repair(layout, top, table), ([], []))
 
+    def test_a_label_where_the_jump_goes(self):
+        """A port's label on the part that goes up to the next metal moves to the metal that stays."""
+        import klayout.db as db
+        from klayout_tools.route import jumps
+        from klayout_tools.schematic import check
+        for pdk in PDKS:
+            with self.subTest(pdk=pdk):
+                at = None
+                for _ in range(2):                          # once to see where the jump goes, once with the label there
+                    layout, top, table = setup(pdk)
+                    metal = [m for m, _, _, _ in table.stack if m in ("met1", "metal1")][0]
+                    a = gate(layout, top, table, metal, 0)
+                    wire(layout, top, table, metal, a, pad(layout, top, table, metal, 300, a.y))
+                    if at is not None:
+                        top.shapes(layout.layer(*table.label[metal])).insert(db.DText("G", at.x, at.y))
+                    (done,), failed = jumps.repair(layout, top, table)
+                    self.assertEqual(failed, [])
+                    at = done.at
+                port, = check.port_terminals(layout, top, ["G"], table)
+                self.assertGreater(port.at.distance(at), 0.1)
+                self.assertEqual(len(self.nets(layout, top, table, [port.at, a], metal)), 1)
+
     def test_a_wide_wire(self):
         from klayout_tools.route import jumps
         from klayout_tools.route.branches import widths
@@ -158,6 +180,24 @@ class TestJumps(unittest.TestCase):
         done, failed = jumps.repair(layout, top, table)
         self.assertEqual((len(done), failed), (2, []))
         self.assertEqual(set(widths(layout, top).values()), {0.6})
+
+    def test_a_wire_without_a_record(self):
+        """As the reference designs' wires, made editable from their shapes: the centreline is read from them."""
+        from klayout_tools.core import props
+        from klayout_tools.route import jumps
+        for width in (None, 0.6):
+            with self.subTest(width=width):
+                layout, top, table = setup("sky130A")
+                pads = [gate(layout, top, table, "met1", x) for x in (0, 300)]
+                wire(layout, top, table, "met1", *pads, width=width)
+                gone = 0
+                for shape in top.shapes(layout.layer(*table.layer("met1"))).each():
+                    if shape.property(props.ROUTE_PATH) is not None:
+                        shape.set_property(props.ROUTE_PATH, None)
+                        gone += 1
+                self.assertEqual(gone, 1)
+                done, failed = jumps.repair(layout, top, table)
+                self.assertEqual((len(done), failed), (2, []))
 
     def test_only_the_wires_asked_for(self):
         import klayout.db as db

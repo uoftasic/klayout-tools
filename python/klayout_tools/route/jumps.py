@@ -10,8 +10,8 @@ stays as it was.
 
 The antennas come from ``schematic.antennas``, which measures every gate, and are measured again after each round of
 jumps: with gates at both ends of a wire, the first jump frees one of them and the next the other. A jump goes into a
-wire the router drew and recorded: the wire is drawn again (``drag.redraw``) along its centreline with "up, across,
-down" added, on a copy of the layout, and checked as a drag is.
+routed wire whose centreline is recorded or can be read from its shapes (``drag.chains``): the wire is drawn again
+(``drag.redraw``) with "up, across, down" added, on a copy of the layout, and checked as a drag is.
 """
 
 from dataclasses import dataclass, field
@@ -46,7 +46,7 @@ class JumpPlan:
 
 
 def _chains(layout, cell, table, antenna):
-    """The recorded wires with a run on the antenna's metal, joined to its gates."""
+    """The wires (``drag.chains``) with a run on the antenna's metal, joined to its gates."""
     metal, li = antenna.regions[antenna.layer], layout.find_layer(*table.layer(antenna.layer))
     keys = {tag[0] for shape in cell.shapes(li).each()
             if (tag := ownership(shape)) is not None and not (db.Region(shape.polygon) & metal).is_empty()}
@@ -156,7 +156,8 @@ def plan_jump(layout, cell, table, antenna):
 
 def commit(layout, cell, table, plan):
     """Replace the wire by the one with the jump, in the same branch. Returns the new (layer name, Shape) handles."""
-    return drag.commit(layout, cell, table, drag.DragPlan(plan.chain, 0, None, plan.nodes, plan.shapes))
+    labels = drag.labels(layout, cell, table, plan.chain, plan.nodes, plan.shapes)
+    return drag.commit(layout, cell, table, drag.DragPlan(plan.chain, 0, None, plan.nodes, plan.shapes, labels=labels))
 
 
 def repair(layout, cell, table, within=None):
