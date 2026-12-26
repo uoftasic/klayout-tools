@@ -68,7 +68,9 @@ limits.check(layout, cell, table)                                              #
 1. **Clip.** `clip.py` flattens the area plus the halo into a temporary
    cell.
 2. **Tier 0.** `tier0.py` runs Region width/space checks, in a few
-   milliseconds.
+   milliseconds. They measure as both decks do, corner to corner too
+   (Euclidian): two squares diagonally apart, or a neck between two inner
+   corners.
 3. **Tier 1.** The GUI writes the clip as GDS and sends it to one persistent
    `klayout -b` process per PDK. Each request runs the PDK deck from scratch
    inside that process. If the worker fails, the GUI retries with a fresh

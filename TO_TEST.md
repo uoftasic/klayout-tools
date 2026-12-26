@@ -33,6 +33,12 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   and Make wiring editable does not adopt it. Leads: `route/branches.py` `adopt` (its metal list),
   `tools/route/adopt_designs.py`. The Route status hint "1-3: layer (0: li)" does not mention `4`.
 
+## Live DRC (VER-1)
+
+- [ ] **A diagonal gap** (VER-1): with Live DRC on, move a met1 square so that only its corner comes near another's, 0.07
+  um away in x and in y: the marker appears at once (tier 0) and stays when the deck has run. Lead:
+  `verify/tier0.py`.
+
 ## Placement (PLC-1, PLC-2, PLC-3, SCH-4)
 
 - [ ] **Standard cells** (SCH-4): import an xschem schematic that uses `sky130_fd_sc_hd` cells next to a few

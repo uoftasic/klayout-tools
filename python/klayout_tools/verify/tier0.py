@@ -30,7 +30,9 @@ def pcell_failures(layout, cell):
 
 
 def check(layout, cell, pdk):
-    """[(rule, DEdgePair)] for every width/space violation in ``cell``, then ``pcell_failures``."""
+    """[(rule, DEdgePair)] for every width/space violation in ``cell``, then ``pcell_failures``. Euclidian, as both
+    PDKs' decks measure these layers: corner to corner too, across a diagonal gap and across the neck between two inner
+    corners."""
     table = TIER0.get(pdk, {})
     out = []
     for (l, d), (name, w, s) in table.items():
@@ -41,8 +43,8 @@ def check(layout, cell, pdk):
         if reg.is_empty():
             continue
         wu, su = int(round(w / layout.dbu)), int(round(s / layout.dbu))
-        for ep in reg.width_check(wu, False, db.Metrics.Projection).each():
+        for ep in reg.width_check(wu, False, db.Metrics.Euclidian).each():
             out.append(("%s width < %g" % (name, w), ep.to_dtype(layout.dbu)))
-        for ep in reg.space_check(su, False, db.Metrics.Projection).each():
+        for ep in reg.space_check(su, False, db.Metrics.Euclidian).each():
             out.append(("%s space < %g" % (name, s), ep.to_dtype(layout.dbu)))
     return out + pcell_failures(layout, cell)

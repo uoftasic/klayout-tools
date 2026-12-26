@@ -1,6 +1,7 @@
 """Headless tests: klayout -b -r tests/verify/run.py  (or python3 tests/verify/run.py
 with the klayout module installed). Needs the sky130A deck for tier 1."""
 
+import glob
 import os
 import sys
 import tempfile
@@ -42,6 +43,45 @@ class TestTier0(unittest.TestCase):
         self.assertEqual(rules, ["met1 space < 0.14"])          # not the far one, no clip artefact
         b = res[0][0][1].bbox()
         self.assertTrue(b.inside(db.DBox(0.9, -0.1, 1.2, 1.1)))
+
+    def corner_to_corner(self, pdk_name, layer, distance, neck=False):
+        """The tier-0 rules on two squares whose nearest corners are ``distance`` um apart in x and in y, or with
+        ``neck`` overlap by that much."""
+        ly = db.Layout()
+        ly.dbu = 0.001
+        top = ly.create_cell("TOP")
+        shapes, d = top.shapes(ly.layer(*layer)), -distance if neck else distance
+        shapes.insert(db.DBox(0, 0, 2, 2))
+        shapes.insert(db.DBox(2 + d, 2 + d, 4 + d, 4 + d))
+        res = engine.check_area(ly, top, db.DBox(-1, -1, 5, 5), pdk_name, tiers=(0,))
+        return [r for r, _ in res[0]]
+
+    def test_corner_to_corner(self):
+        """A diagonal gap, and the neck where two squares overlap at a corner, just under and just over the rule."""
+        for pdk_name, layer, name, rule, under, over in (("sky130A", M1, "met1", 0.14, 0.095, 0.1),
+                                                         ("gf180mcuD", (34, 0), "Metal1", 0.23, 0.16, 0.165)):
+            self.assertLess(under * 2 ** 0.5, rule)
+            self.assertGreater(over * 2 ** 0.5, rule)
+            for neck, kind in ((False, "space"), (True, "width")):
+                with self.subTest(pdk=pdk_name, kind=kind):
+                    self.assertEqual(set(self.corner_to_corner(pdk_name, layer, under, neck)),
+                                     {"%s %s < %g" % (name, kind, rule)})
+                    self.assertEqual(self.corner_to_corner(pdk_name, layer, over, neck), [])
+
+    def test_reference_designs_have_no_markers(self):
+        from klayout_tools.verify import tier0
+        designs = os.path.join(os.path.dirname(os.path.dirname(HERE)), "designs")
+        checked = 0
+        for path in sorted(glob.glob(os.path.join(designs, "*", "*", "*.gds"))):
+            pdk_name = os.path.basename(os.path.dirname(path))
+            if pdk_name not in pdk.TIER0:
+                continue
+            with self.subTest(os.path.basename(path), pdk=pdk_name):
+                ly = db.Layout()
+                ly.read(path)
+                self.assertEqual([r for top in ly.top_cells() for r, _ in tier0.check(ly, top, pdk_name)], [])
+                checked += 1
+        self.assertGreater(checked, 10)
 
     def test_clean_area(self):
         ly, top = layout_with_violations()
