@@ -121,7 +121,7 @@ def plan_jump(layout, cell, table, antenna):
         length = -(-int(round((side + space) / dbu)) // pitch) * pitch
         half = int(round(side / 2 / dbu))
         for i in chain.runs():
-            if chain.nodes[i][0] != metal:
+            if chain.nodes[i][0] != metal or drag.slanted(chain.nodes[i][1], chain.nodes[i + 1][1]):
                 continue
             for start, end in _places(chain.nodes[i][1], chain.nodes[i + 1][1], length, pitch, dbu):
                 gap = db.Box(start, end).enlarged(*((-half, half) if start.y == end.y else (half, -half)))

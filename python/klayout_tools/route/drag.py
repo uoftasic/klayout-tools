@@ -9,8 +9,9 @@ minimum area (``_new_violations``), cut spacing, shorts to other nets, and the c
 ``commit`` replaces the old legs' shapes by the new ones, in the same branch, as one leg.
 
 Refused, with the reason: a run that ends where the wire lands (a pin, a pad or another wire: phase B adds a
-jog there), a run whose neighbour across a via continues straight, and wires with no record or with a record
-the shapes no longer match (routed before RTE-10, adopted, hand-drawn or edited since).
+jog there), a run whose neighbour across a via continues straight, a 45 degree stretch (RTE-20) and the runs beside
+it, and wires with no record or with a record the shapes no longer match (routed before RTE-10, adopted, hand-drawn
+or edited since).
 
     chain, run = pick(layout, cell, table, at)           # at: a DPoint over a routed wire
     plan = plan_drag(layout, cell, table, chain, run, db.Vector(0, 500))
@@ -25,6 +26,7 @@ import klayout.db as db
 from klayout_tools.core import props
 from klayout_tools.schematic.terminals import inside_point
 
+from . import slant
 from .branches import Branch, ownership, width_of
 from .maze import Router
 
@@ -118,7 +120,7 @@ def _covered(layout, table, nodes, shapes):
         if la != lb:
             continue
         li = layout.find_layer(*table.layer(la))
-        line = db.Region(db.Box(a, b).enlarged(1, 1)) if a != b else db.Region(db.Box(a, a).enlarged(1, 1))
+        line = db.Region(slant.strip(a, b, 1, 1) if slanted(a, b) else db.Box(a, b).enlarged(1, 1))
         if li not in metal or not (line - metal[li]).is_empty():
             return False
     return True
@@ -141,6 +143,11 @@ def chains(layout, cell, table, key):
     return out
 
 
+def slanted(a, b):
+    """Whether the run between two Points is a 45 degree stretch."""
+    return a.x != b.x and a.y != b.y
+
+
 def _half_width(table, name, width, dbu):
     w = table.width_space(name)[0]
     if width:
@@ -149,7 +156,7 @@ def _half_width(table, name, width, dbu):
 
 
 def run_box(table, chain, run, dbu):
-    """The DBox the wire of run ``run`` covers."""
+    """The DBox the wire of run ``run`` covers (the one around it for a 45 degree stretch)."""
     name, a = chain.nodes[run]
     b = chain.nodes[run + 1][1]
     hw = _half_width(table, name, chain.width, dbu)
@@ -180,14 +187,19 @@ def pick(layout, cell, table, at, layers=None):
                 name = chain.nodes[i][0]
                 if layout.find_layer(*table.layer(name)) not in hits[key]:
                     continue
-                if run_box(table, chain, i, dbu).contains(at):
-                    a, b = chain.nodes[i][1], chain.nodes[i + 1][1]
+                a, b = chain.nodes[i][1], chain.nodes[i + 1][1]
+                half = _half_width(table, name, chain.width, dbu)
+                if run_box(table, chain, i, dbu).contains(at) and (
+                        not slanted(a, b) or db.Edge(a, b).distance_abs(p) <= half):
                     rank = (order.get(name, -1), -db.Edge(a, b).euclidian_distance(p))
                     if best is None or rank > best[0]:
                         best = (rank, chain, i)
     if best is None:
         raise DragError("this wire has no centreline to drag (routed before dragging was added, made editable, "
                         "or changed since): unroute and route it again")
+    if slanted(*(best[1].nodes[k][1] for k in (best[2], best[2] + 1))):
+        raise DragError("a 45 degree stretch can't be dragged: drag a straight run between two right-angled bends, or "
+                        "unroute the wire and draw it again")
     return best[1], best[2]
 
 
@@ -218,6 +230,8 @@ def moved(chain, run, offset):
     horizontal = a.y == b.y
     for k, j, via in ((lo - 1, lo, lo != run), (hi + 1, hi, hi != run + 1)):
         p, q = nodes[k][1], nodes[j][1]
+        if slanted(p, q):
+            raise DragError("the wire goes on at 45 degrees at this run's end: drag a run between two right-angled bends")
         if (p.x == q.x) != horizontal:
             raise DragError("the wire goes on straight %s at this run's end: drag a run between two bends"
                             % ("through the via" if via else "(it turns back on itself there)"))
@@ -247,8 +261,9 @@ def redraw(layout, cell, table, chain, nodes, square_metals=None, layers=None):
     pitch = int(round(PITCH / dbu))
     if any(p.x % pitch or p.y % pitch for _, p in nodes):
         raise DragError("this wire is off the routing grid")
-    if square_metals is None:
-        square_metals = ("met1",) if table.name == "sky130A" else ()
+    if square_metals is None:           # as the Route tool measured a wire with a 45 degree stretch
+        leans = any(a[0] == b[0] and slanted(a[1], b[1]) for a, b in zip(nodes, nodes[1:]))
+        square_metals = ("met1",) if table.name == "sky130A" and not leans else ()
     from klayout_tools.schematic import abstract
     scratch = db.Layout()
     scratch.assign(layout)

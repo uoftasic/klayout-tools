@@ -161,24 +161,27 @@ def _wire_fit_boxes(metal, width, dbu):
     """Candidate wire centres on pads and tracks. Compact dimensions use their midpoint."""
     boxes = []
     half = width / 2
+
+    def add(x0, x1, y0, y1):
+        if x1 - x0 <= 4 * width:
+            x0 = x1 = (x0 + x1) / 2
+        if y1 - y0 <= 4 * width:
+            y0 = y1 = (y0 + y1) / 2
+        boxes.append(db.DBox(x0 * dbu, y0 * dbu, x1 * dbu, y1 * dbu))
+
     for poly in metal.each_merged():
-        for part in poly.decompose_trapezoids():
-            if part.is_box():
+        if not poly.is_rectilinear():               # a wire with 45 degree stretches: wherever its end square fits
+            inner = width // 2 - 1
+            outside = db.Region(poly.bbox().enlarged(width, width)) - db.Region(poly)
+            fits = db.Region(poly) - outside.minkowski_sum(db.Box(-inner, -inner, inner, inner))
+            for part in (part for p in fits.each() for part in p.decompose_trapezoids()):
                 b = part.bbox()
-                if min(b.width(), b.height()) < width:
-                    continue
-                x0, x1 = b.left + half, b.right - half
-                y0, y1 = b.bottom + half, b.top - half
-                if x1 - x0 <= 4 * width:
-                    x0 = x1 = (x0 + x1) / 2
-                if y1 - y0 <= 4 * width:
-                    y0 = y1 = (y0 + y1) / 2
-                boxes.append(db.DBox(x0 * dbu, y0 * dbu, x1 * dbu, y1 * dbu))
-            else:
-                p = inside_point(part, 1)
-                if _wire_fits(db.Region(part), width, p):
-                    p = db.DPoint(p.x * dbu, p.y * dbu)
-                    boxes.append(db.DBox(p, p))
+                add(b.left, b.right, b.bottom, b.top)
+            continue
+        for part in poly.decompose_trapezoids():
+            b = part.bbox()
+            if min(b.width(), b.height()) >= width:
+                add(b.left + half, b.right - half, b.bottom + half, b.top - half)
     return boxes
 
 

@@ -23,6 +23,11 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   fixed, a via sits at the cursor and the wire goes on in met2; Shift+`V` comes back down. One Undo or Backspace takes
   the leg and its via. Over another net's met2 it is refused and the status bar says why. The keys come from your own keyboard
   layout, so check Shift+`V` too. Lead: `RoutePlugin.key_event` and `via` in `route/ui.py`.
+- [ ] **45° bends in Route** (RTE-20): press `A` while drawing a wire on met1, and again: the bend changes at once and the
+  status bar names it. `/` turns it round, `V` works at the end of a stretch, and the next wire has the same bends. On li
+  the wire keeps right angles. Is `A` easy to find and remember, and is it clear why a leg falls back to right angles next
+  to other metal? Then run Live DRC and Verify > DRC visible area on what you drew. Leads: `KEY_BENDS` in `route/ui.py`,
+  `Wiring._slanted_leg` in `route/interactive.py`.
 - [ ] **Move with routing inside a block** (XM6 in `miller_output`, edited inside `ota_miller`): refused with a
   message naming `ota_miller` and the nets its wiring lands on; a device nothing above lands on (XM3 in
   `miller_input`) still moves and the top cell stays clean (RTE-3).

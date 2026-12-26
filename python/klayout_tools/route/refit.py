@@ -30,7 +30,7 @@ from klayout_tools.schematic import check
 from klayout_tools.schematic.importer import instance_name, instances_by_name
 from klayout_tools.schematic.terminals import inside_point
 
-from . import hier, stubs
+from . import hier, slant, stubs
 from .branches import Branch, adopt, ownership, width_of
 from .maze import Router, _take_out, fix_min_area, label_ports, net_terminals, route_opens
 
@@ -380,6 +380,13 @@ def _pieces_back(layout, cell, table, li, rest, kept):
     """Insert what is left of a deleted wire shape with the properties ``kept``: one tag per shape, so the pieces after
     the first get the next free members of its branch; its centreline no longer holds. Returns them."""
     now = {key: v for key, v in kept.items() if key != props.ROUTE_PATH}
+    if slant.is_slanted(rest):                          # no 45 degree tips where it was cut (RTE-20)
+        info = layout.get_info(li)
+        width, space = (round(v / layout.dbu) for v in table.width_space(
+            table.layer_name((info.layer, info.datatype)))[:2])
+        needed = slant.pads(layout, cell, table, rest.bbox(), lambda _, s: (db.Region(s.polygon) - rest).is_empty())
+        rest = slant.cut(rest, db.Region(), needed.get(li, db.Region()), width, space,
+                         max(round(table.grid / layout.dbu), 1))
     out = []
     for piece in rest.each():
         if out:

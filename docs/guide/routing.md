@@ -23,6 +23,7 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | `V`, Shift+`V` | Fixes the corner at the cursor, places a via there and goes on one metal up (Shift: down). The leg and its via are one undo step. Where there is no such layer, or the via would be too close to something, nothing is placed and the status bar says why (`met2 space 0.05 (min 0.14)`) |
 | `1` `2` `3` (`0`: li) | The next leg on that metal, through the via stack at the last corner (refused where a via would break a rule) |
 | `/` or `B` | The bend the other way round |
+| `A` | 45° bends instead of right angles, and back; the status bar shows which. Kept for the next wires, like the width (see [45° bends](#45-bends)) |
 | `[` `]` | The wire one step narrower or wider (see [Wire width](#wire-width)) |
 | Backspace | Takes the last leg back |
 | Right click | Ends the wire (the legs stay), staying in Route for the next one |
@@ -35,6 +36,25 @@ shaded. A wire may touch the edge of the shading, so its outline shows the room 
 the same obstacles and distances (`maze.Router.walls`); it changes with the layer and the wire's width, and goes when
 the wire ends. Where a wall stops the wire, a red line shows the gap that is left and a label its value and the
 minimum: `met1 space 0.18 (min 0.14)`. Wires move in steps of 0.05 µm, so the gap can be a little over the minimum.
+
+### 45° bends
+
+With `A` switched on, a leg is a straight run and a 45° stretch to the cursor; `/` or `B` puts the stretch first. Where
+neither order is legal the leg has right angles as before, and goes round an obstacle with them.
+
+- sky130A's li takes right angles only (Magic's deck), and the status bar says so. Every other routing metal of the two
+  PDKs can be at 45°.
+- The stretch is at least the wire's width across, with its corners on the manufacturing grid.
+- Two 45° wires side by side keep 1.21 times the spacing, because Magic asks for that much
+  ([finding 45](../reference/upstream-findings.md)). Everywhere else the distance is the rule's.
+- Where a stretch leaves the side of a pad or a wire, the sharp notch beside it is filled with a small triangle so that
+  the spacing holds. In a crowded place Magic's `drc(full)` can still report a spacing error there that the KLayout deck
+  does not find: 13 reports in 4,338 legs with a 45° stretch drawn at random (Magic 8.3.706).
+
+The maze route on Ctrl, Route all and the other tools draw right angles only. They keep the 45° stretches that are
+there, measure from the stretch itself and connect to it. Move with routing extends such a wire or cuts it square.
+Drag Segment moves the runs that lie between two right-angled bends, and Unroute branch removes the wire.
+Unroute connection refuses it.
 
 **Routing by the router:**
 
@@ -271,6 +291,7 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
   else grows with the design (S-17) comes next.
 * One width for every net a route or Route all touches. Next: width per net class from the constraint file
   (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
+* 45° bends in the router (Ctrl, Route all), in Drag Segment and in Unroute connection.
 * Differential and paired routing, symmetric routes.
 * Dragging a run that ends at a pin or via (a jog there), flipping a corner, splitting a run, and dragging
   wires without a centreline record ([Drag Segment](#drag-segment), RTE-10 phases B and C).
@@ -517,6 +538,7 @@ What it refuses, with the reason in the status bar:
 
 - a run that ends where the wire lands (on a pin, a pad or another wire); only runs between two bends move;
 - a run whose neighbour across a via continues straight on another metal;
+- a 45° stretch, and the runs that meet one;
 - wires with no centreline record: routed before this tool existed, made editable from a design script's
   wiring (the reference designs are stored that way), drawn by hand, or changed since they were routed.
   Unroute and route them again to drag them.

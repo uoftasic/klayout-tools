@@ -255,6 +255,7 @@ EXTRACT = {
 # 0/90 degrees; x.3a allows 45 on li, the metals, wells and implants.
 ALLOWS_45_FET = False
 ALLOWS_45_METAL = True
+ONLY_90 = ("li",)               # Magic's deck has x.2 for li too: right angles only
 
 # The PDK's DRC deck: (path under the PDK, top-cell variable, {variable: value}).
 DRC_DECK = ("libs.tech/klayout/drc/sky130A_mr.drc", "top_cell",

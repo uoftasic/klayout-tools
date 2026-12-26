@@ -171,6 +171,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-17 | Route all finishes what a wire drawn earlier closed in: the wires around a failed connection taken out and routed again in other orders, away from other nets' contacts, kept only when fewer connections stay open; joints at narrow gate pads widened away from the metal beside them. Every sky130A transistor and inverter of a sweep over L and number of fingers routes, on which 56 of 216 ended with an open | Done | Must | — | — | [routing.md](guide/routing.md#a-connection-that-fails) |
 | RTE-18 | `V` in the Route tool: the leg to the cursor, a via there and on one metal up (Shift+`V`: down), as one undo step; refused with the reason where there is no such layer or the via would break a rule | Done | Should | — | — | [routing.md](guide/routing.md#in-klayout) |
 | RTE-19 | Feedback while a device is dragged with Move Routed: its shapes and the ends of its flight lines follow the cursor, and it snaps to the smallest spacing, to a line with a neighbour or to a strip it can share, with the active snap drawn and named; Ctrl turns snapping off | Done | Should | — | — | [routing.md](guide/routing.md#move-routed) |
+| RTE-20 | 45° bends for wires drawn by hand in the Route tool: `A` switches between them and right angles, with the same live checks; li on sky130A stays at right angles. The router, Drag Segment and Unroute connection draw or take none | Done | Could | — | — | [routing.md](guide/routing.md#45-bends) |
 
 ### VER: Verification and extraction
 

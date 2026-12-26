@@ -51,6 +51,7 @@ class Table:
         self.model_prefix = mod.MODEL_PREFIX
         self.allows_45_fet = mod.ALLOWS_45_FET
         self.allows_45_metal = mod.ALLOWS_45_METAL
+        self.only_90 = tuple(getattr(mod, "ONLY_90", ()))       # conductors that may not have 45 degree edges
         self.drc_deck = mod.DRC_DECK
         self.em_ma_per_cut = dict(mod.EM_MA_PER_CUT)
         self.conductors = tuple(mod.CONDUCTORS)
@@ -82,6 +83,10 @@ class Table:
     def layer_name(self, ld):
         """The table's name of a (layer, datatype), or None."""
         return next((n for n, v in self.layers.items() if v == tuple(ld)), None)
+
+    def allows_45(self, metal):
+        """Whether wires on a routing metal may have 45 degree edges."""
+        return self.allows_45_metal and metal not in self.only_90
 
     def width_space(self, layer):
         """(min width, min space) in um of a layer, from its ``<layer>_w`` /

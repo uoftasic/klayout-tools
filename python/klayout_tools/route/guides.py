@@ -29,6 +29,7 @@ PULL_PX, HOLD_PX, BETTER_PX = 8, 12, 4
 REACH = 0.1
 NEIGHBOURS = 8          # the nearest devices are lined up with, not every one on the screen
 OUTLINES = 300
+STEP = 50               # dbu: how finely 45 degree edges are followed
 FINE = 0.2              # um per pixel past which spacings are too small to see, and shapes too many to pair
 EPS = 1e-6
 SPACE, ALIGN = "space", "align"
@@ -368,7 +369,17 @@ def _holds(outer, inner):
 
 
 def _boxes(region):
-    return [piece.bbox() for poly in region.merged().each() for piece in poly.decompose_trapezoids()]
+    """[Box] that cover ``region``; a 45 degree stretch in steps of STEP, not by the one box around it."""
+    out = []
+    for poly in region.merged().each():
+        for piece in poly.decompose_trapezoids():
+            b = piece.bbox()
+            if piece.is_box():
+                out.append(b)
+                continue
+            for y in range(b.bottom, b.top, STEP):
+                out += [p.bbox() for p in (db.Region(piece) & db.Region(db.Box(b.left, y, b.right, y + STEP))).each()]
+    return out
 
 
 def _array(boxes):

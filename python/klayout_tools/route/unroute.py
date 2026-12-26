@@ -18,7 +18,8 @@ clicked. This works on the routing's geometry instead of its branch tags:
 
 The shapes are then cut to what is left (their branch and width properties kept), the cuts that went are deleted,
 and the pieces it left behind that are under the minimum area grown as Grow small metal does (never metal drawn in
-an instance, such as a device pad). One undo step in the GUI.
+an instance, such as a device pad). One undo step in the GUI. Wiring with 45 degree stretches (RTE-20) is refused, as
+the pieces are rectangles.
 
     from klayout_tools.route import unroute
     removed = unroute.connection(layout, cell, table, at)       # {layer name: um2 removed}
@@ -117,6 +118,9 @@ def plan(layout, cell, table, at, sidecar=None, layer=None):
     if seed is None:
         raise NoConnection("click a routed wire (one the Route tool drew, or made editable)")
     comp = _owned_component(cell, metals, cuts, *seed)
+    if any(not s.polygon.is_rectilinear() for _, li in metals for s in comp.get(li, [])):
+        raise NoConnection("this wiring has 45 degree stretches, which can't be taken out by connection: use Unroute "
+                           "branch")
     dbu = layout.dbu
     regions = {li: db.Region([s.polygon for s in comp.get(li, [])]).merged() for _, li in metals}
     foreign = {}                                            # metal that isn't the router's: pins, devices, hand-drawn

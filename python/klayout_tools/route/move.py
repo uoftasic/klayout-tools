@@ -13,6 +13,7 @@ from klayout_tools.schematic.terminals import Terminal, inside_point
 
 from klayout_tools.core import props
 
+from . import slant
 from .branches import UnrouteError, ownership, removable_shapes, widths as branch_widths
 from .maze import NoRoute, Router, label_ports, net_terminals
 
@@ -154,22 +155,13 @@ def _trim(layout, cell, table, box, keep_points, mine=lambda li, shape: True):
     ``mine(layer index, shape)`` accepts (the moved device's nets) are cut. The metal around a cut that stays is kept,
     and no strip under the minimum width is left along the edge of ``box``."""
     out, cuts = [], {layout.find_layer(*table.layer(c)) for _, c, _ in table.connect}
+    grid = max(round(table.grid / layout.dbu), 1)
 
     def goes(li, shape):
         return ownership(shape) is not None and mine(li, shape) \
             and not any(k == li and shape.polygon.inside(at) for k, at in keep_points)
 
-    around = {}                                 # layer index -> the metal the cuts that stay need
-    for k, (lower, cut, below, above) in enumerate(table.stack[:-1]):
-        li = layout.find_layer(*table.layer(cut))
-        if li is None:
-            continue
-        for metal, enclosure in ((lower, below), (table.stack[k + 1][0], above)):
-            grow = round(table.um(enclosure) / layout.dbu)
-            stay = db.Region([s.polygon for s in cell.shapes(li).each_touching(box.enlarged(grow, grow))
-                              if not s.bbox().touches(box) or not goes(li, s)])
-            index = layout.find_layer(*table.layer(metal))
-            around[index] = around.get(index, db.Region()) + stay.sized(grow)
+    around = slant.pads(layout, cell, table, box, lambda li, s: not s.bbox().touches(box) or not goes(li, s))
     region = db.Region(box)
     seen = set()
     for lower, cut, upper in table.connect:
@@ -185,9 +177,14 @@ def _trim(layout, cell, table, box, keep_points, mine=lambda li, shape: True):
                 value = shape.property(props.ROUTE_BRANCH)
                 pieces = []
                 if li not in cuts:
-                    thin = max(0, round((table.width_space(name)[0] or 0) / layout.dbu) // 2 - 1)
-                    left = db.Region(shape.polygon) - (region - around.get(li, db.Region()))
-                    pieces = list(left.sized(-thin).sized(thin).each())
+                    width, space = (round((v or 0) / layout.dbu) for v in table.width_space(name)[:2])
+                    needed = around.get(li, db.Region())
+                    if shape.polygon.is_rectilinear():
+                        thin = max(0, width // 2 - 1)
+                        left = (db.Region(shape.polygon) - (region - needed)).sized(-thin).sized(thin)
+                    else:                       # a wire with a 45 degree stretch (RTE-20)
+                        left = slant.cut(db.Region(shape.polygon), region, needed, width, space, grid)
+                    pieces = list(left.each())
                 kept = []
                 for k, polygon in enumerate(pieces):
                     # one tag per shape: the pieces after the first get members of their own

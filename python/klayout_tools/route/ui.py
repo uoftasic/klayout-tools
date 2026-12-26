@@ -9,6 +9,7 @@ The "Route" tool (toolbar) wires by hand, Altium-style
 * move: the wire follows the cursor from the last fixed point with one 90
   degree bend (round a wall if the bend can't be legal); red: only the part
   up to the wall is legal;
+* A (RTE-20): 45 degree bends instead, and back: a straight run and a 45 degree stretch (/ or B: the stretch first);
 * while a wire is drawn, the area its metal may not enter on its layer is shaded (``route.halo``), and a wire stopped
   by a wall shows the gap with its value;
 * click: fixes that corner (the leg is inserted, one undo step); a click on
@@ -48,7 +49,8 @@ from klayout_tools.core.busy import working
 from klayout_tools.schematic.check import routing_layers
 from . import branches, maze, stubs
 from . import nets as route_nets
-from .settings import route_width, set_route_width  # noqa: F401 (part of this module's API)
+from .settings import (route_width, set_route_width, set_slanted_bends,  # noqa: F401 (part of this module's API)
+                       slanted_bends)
 
 TOOL = "klayout_tools_route"
 UNROUTE_TOOL = "klayout_tools_unroute"
@@ -86,6 +88,14 @@ def ask_route_width(view):
         plugin._status()
     pya.Application.instance().main_window().message("Route: %s" % _width_text(), 5000)
     return route_width()
+
+
+def _bend_text(wiring=None):
+    if not slanted_bends():
+        return "90 degree bends"
+    if wiring is not None and not wiring.can_slant():
+        return "90 degree bends (all %s allows)" % wiring.layer_name()
+    return "45 degree bends"
 
 
 def _sdl():
@@ -713,11 +723,12 @@ GAP_COLOUR = 0xd02020                        # the gap at a wall
 # reaches the tool as drag_cancel.
 KEY_DIGITS = {0x30 + n: n for n in range(10)}
 KEY_FLIP = (0x2f, 0x42)                              # / B
+KEY_BENDS = 0x41                                     # A
 KEY_BACKSPACE, KEY_ESCAPE = 0x01000003, 0x01000000
 _unroute_what = {"mode": "branch"}       # what a plain click takes in the Unroute tool: "branch" or "connection"
 KEY_NARROWER, KEY_WIDER = 0x5b, 0x5d                 # [ ]
 KEY_VIA = 0x56                                       # V, Shift+V
-KEYS_USED = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "/", "B", "Backspace", "[", "]", "V", "Shift+V"]
+KEYS_USED = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "/", "B", "A", "Backspace", "[", "]", "V", "Shift+V"]
 
 
 class RoutePlugin(pya.Plugin):
@@ -796,14 +807,14 @@ class RoutePlugin(pya.Plugin):
     def _status(self, extra=""):
         w = self.wiring
         if w is None:
-            msg = "Route (%s) - click metal: start a wire; Ctrl+click a flight line: route it; [ ]: width" \
-                  % _width_text()
+            msg = "Route (%s, %s) - click metal: start a wire; Ctrl+click a flight line: route it; [ ]: width; " \
+                  "A: 45 or 90 degree bends" % (_width_text(), _bend_text())
             pya.Application.instance().main_window().message(msg + ("  " + extra if extra else ""), 20000)
             return
-        msg = "Route %s on %s, %s - Ctrl: maze to cursor; click: corner, on %s metal: end; V, Shift+V: via up, down; " \
+        msg = "Route %s on %s, %s, %s - Ctrl: maze to cursor; click: corner, on %s metal: end; V, Shift+V: via up, down; " \
               "1-3: layer (0: li); " \
-              "/ or B: bend; [ ]: width; Backspace: back; right click: end; Esc: end and Select" % (
-                  w.net or "(no net)", w.layer_name(), _width_text(w.width()), w.net or "the net's")
+              "/ or B: bend; A: 45 or 90 degrees; [ ]: width; Backspace: back; right click: end; Esc: end and Select" % (
+                  w.net or "(no net)", w.layer_name(), _width_text(w.width()), _bend_text(w), w.net or "the net's")
         pya.Application.instance().main_window().message(msg + ("  " + extra if extra else ""), 20000)
 
     def _wiring_valid(self):
@@ -945,7 +956,7 @@ class RoutePlugin(pya.Plugin):
             terms.setdefault(terminal.name, []).append(terminal)
         try:
             self.wiring = Wiring(maze.Router(ly, cell, table, width=route_width(),
-                                             layers=routing_layers(sidecar, table)), p, terms)
+                                             layers=routing_layers(sidecar, table)), p, terms, slanted_bends())
         except maze.NoRoute as e:
             pya.Application.instance().main_window().message("Route: %s" % e, 5000)
             return False
@@ -1149,6 +1160,13 @@ class RoutePlugin(pya.Plugin):
             elif (self.ghost is not None or self.ghost_failed is not None) and self.last is not None:
                 self._clear_ghost()
                 self._ghost(self.last)
+            return True
+        if key == KEY_BENDS and not buttons:
+            on = set_slanted_bends(not slanted_bends())
+            if self._wiring_valid():
+                self.wiring.slanted = on
+                self._preview()
+            self._status()
             return True
         if not self._wiring_valid():
             return False

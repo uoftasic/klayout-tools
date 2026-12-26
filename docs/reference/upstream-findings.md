@@ -335,3 +335,17 @@ cells drawn by `magic::gencell`, W 4, L 0.6, one finger.
   input section that turns them into `ldndiff` / `ldpdiff` again. Suggested fix: add it.
 * The bare n-channel cell fails both decks: KLayout DF.3a_MV, DF.6_MV, DF.12, MDN.7, MDN.7a, MDN.10d, NP.5b and
   PL.4_MV; Magic DF.1a, DF.3a, PL.2, PL.4, PL.5a and PL.6.
+
+## Found while drawing 45° wires (roadmap RTE-20, `tests/route/test_slant.py`)
+
+### 45. Magic: the spacing between two parallel 45° edges is not the rule's
+
+Kind: bug (false DRC errors, and missed ones). Status: not filed. Magic 8.3.706, `drc euclidean on`, `drc(full)`; two wires
+of minimum width and 6 µm long side by side at 45°, moved apart in steps of 5 nm along x, distance measured across them.
+
+* sky130A met1 (0.14 µm): reported up to 0.166 µm, accepted from 0.170 µm, along (1, 1) and along (1, -1).
+* gf180mcuD metal1 (0.23 µm): along (1, -1) reported up to 0.276 µm and accepted from 0.279 µm; along (1, 1) accepted from
+  0.209 µm, under the rule.
+* That is 1.21 times the rule, and 0.91 times on the one diagonal. met2, met3, metal2 and metal3 give the same factors
+  in steps of 10 nm. The KLayout decks of both PDKs measure the distance itself.
+* The corner of a right-angled shape that faces a 45° edge is accepted from the rule's distance on.

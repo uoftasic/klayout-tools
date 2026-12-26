@@ -49,6 +49,7 @@ import numpy as np
 from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS as DEFAULT_LAYERS
 
+from . import slant
 from .branches import Branch, ownership
 from .halo import Wall
 
@@ -295,7 +296,11 @@ class Router:
         Manual snaps keep minimum-width centrelines and reach them from the closest grid row or column."""
         inset = max(hw - 1, 0) if snap else hw
         slack = min(self.p // 2, inset) if snap else 0
-        for bx in self._boxes(region.sized(-inset)):
+        for piece in slant.pieces(region.sized(-inset)):
+            if not piece.is_box():
+                self._mark_piece(mask, piece)
+                continue
+            bx = piece.bbox()
             gx = gy = 0
             if slack:
                 # When an interval has no grid node, admit the closest one.
@@ -305,8 +310,29 @@ class Router:
                     gy = slack
             self._mark(mask, bx, gx, strict=False, grow_y=gy)
         if not mask.any():
-            for bx in self._boxes(region):
-                self._mark(mask, bx, 0, strict=False)
+            self._mark_inside(mask, region)
+
+    def _mark_inside(self, mask, region):
+        """Set the nodes of ``mask`` on the metal ``region``."""
+        for piece in slant.pieces(region):
+            if piece.is_box():
+                self._mark(mask, piece.bbox(), 0, strict=False)
+            else:
+                self._mark_piece(mask, piece)
+
+    def _mark_piece(self, mask, piece):
+        """Set the nodes of ``mask`` inside the convex Polygon ``piece``."""
+        for where, xs, ys in self._nodes(mask, piece.bbox()):
+            mask[where] |= slant.distance(piece, xs, ys) == 0
+
+    def _nodes(self, mask, box):
+        """One (slices of ``mask``, x, y) of the nodes in ``box``, or none if there are none."""
+        p, x0, y0 = self.p, self.x0, self.y0
+        i0, i1 = max(-(-(box.left - x0) // p), 0), min((box.right - x0) // p, mask.shape[1] - 1)
+        j0, j1 = max(-(-(box.bottom - y0) // p), 0), min((box.top - y0) // p, mask.shape[0] - 1)
+        if i0 <= i1 and j0 <= j1:
+            xs, ys = np.meshgrid(x0 + np.arange(i0, i1 + 1) * p, y0 + np.arange(j0, j1 + 1) * p)
+            yield (slice(j0, j1 + 1), slice(i0, i1 + 1)), xs, ys
 
     @staticmethod
     def _boxes(region):
@@ -336,9 +362,17 @@ class Router:
 
     def _metal_walls(self, layer, others):
         """The Walls of other nets' metal on ``layer``: the wide-metal spacing next to wide shapes and wide wires."""
-        for b in self._boxes(others):
-            wide = layer.wide_wire or min(b.width(), b.height()) >= layer.wide
-            yield Wall(b, layer.s_wide if wide else layer.s, layer.name in self.square_metals)
+        square = layer.name in self.square_metals
+        for poly in others.each():
+            thin = layer.wide // 2 - 1
+            wide_part = None if layer.wide_wire or poly.is_rectilinear() or min(
+                poly.bbox().width(), poly.bbox().height()) < layer.wide else db.Region(poly).sized(-thin).sized(thin)
+            for piece in slant.pieces(db.Region(poly)):
+                b = piece.bbox()
+                wide = layer.wide_wire or min(b.width(), b.height()) >= layer.wide
+                if not piece.is_box():
+                    wide = layer.wide_wire or wide_part is not None and not (wide_part & db.Region(piece)).is_empty()
+                yield Wall(b, layer.s_wide if wide else layer.s, square, shape=None if piece.is_box() else piece)
 
     def _plate_walls(self, mim, caps):
         """The Walls that keep metal of the bottom plate's layer away from the capacitors ``caps`` (Region)."""
@@ -362,7 +396,11 @@ class Router:
     def _mark_walls(self, mask, walls, inner):
         """Set the nodes where a square of half-size ``inner`` is too close to one of ``walls``."""
         for wall in walls:
-            if wall.square:
+            if wall.shape is not None:
+                square = db.Polygon(db.Box(-inner, -inner, inner, inner))
+                for where, xs, ys in self._nodes(mask, wall.box.enlarged(inner + wall.space, inner + wall.space)):
+                    mask[where] |= slant.near(wall.shape, square, xs, ys, wall.space, wall.square)
+            elif wall.square:
                 self._mark(mask, wall.box, inner + wall.space)
             else:
                 self._keep_away(mask, wall.box, inner, wall.space)
@@ -818,9 +856,21 @@ class Router:
             hw = L[z].w // 2
             corners = [run[0]] + [q1 for q0, q1, q2 in zip(run, run[1:], run[2:])
                                   if (q1[1] - q0[1], q1[2] - q0[2]) != (q2[1] - q1[1], q2[2] - q1[2])] + [run[-1]]
-            for c0, c1 in zip(corners, corners[1:]):
-                add(L[z].name, db.Box(node(c0[1], c0[2]), node(c1[1], c1[2])).enlarged(hw, hw))
-                out.length += (abs(c1[1] - c0[1]) + abs(c1[2] - c0[2])) * p * dbu
+            stretches = [(node(*c0[1:]), node(*c1[1:])) for c0, c1 in zip(corners, corners[1:])]
+            leans = [False] + [a.x != b.x and a.y != b.y for a, b in stretches] + [False]
+            for k, (a, b) in enumerate(stretches):
+                out.length += a.distance(b) * dbu
+                if leans[k + 1]:              # at 45 degrees (RTE-20), with the wire's end square where the run ends
+                    add(L[z].name, slant.strip(a, b, hw, slant.half(L[z].w, self.grid)))
+                    for at in ([a] if k == 0 else []) + ([b] if k == len(stretches) - 1 else []):
+                        add(L[z].name, db.Box(at, at).enlarged(hw, hw))
+                    continue
+                box = db.Box(a, b).enlarged(hw, hw)
+                if a != b and (leans[k] or leans[k + 2]):        # it stops at a 45 degree bend, mitred by the strip
+                    along = db.Vector(hw * ((b.x > a.x) - (b.x < a.x)), hw * ((b.y > a.y) - (b.y < a.y)))
+                    box = db.Box(a if leans[k] else a - along, b if leans[k + 2] else b + along).enlarged(
+                        abs(along.y), abs(along.x))
+                add(L[z].name, box)
         placed = {}
         for q0, q1 in changes:                       # a via between the two layers
             lo = min(q0[0], q1[0])
@@ -863,17 +913,27 @@ class Router:
                 continue
             metric = db.Metrics.Square if layer.name in self.square_metals else db.Metrics.Euclidian
             r.merge()
-            u = (r + own[z]).merged()
-            h = layer.s // 2 + 1
-            r = (r + (u.sized(h).sized(-h) - u).interacting(r)).merged()
-            # corner to corner gaps under the spacing (which sizing leaves open): the box between the two
-            # corners, where it keeps the spacing to every other net
-            keep = others[z].sized(layer.s_wide)
-            for ep in (r + own[z]).merged().space_check(layer.s, False, metric).each():
-                box = db.Region(ep.bbox())
-                if box.interacting(r).is_empty() or not (box & keep).is_empty():
-                    continue
-                r = (r + box).merged()
+            h, keep = layer.s // 2 + 1, others[z].sized(layer.s_wide)
+            slants = slant.is_slanted(r) or slant.is_slanted(own[z])
+            for _ in range(3 if slants else 1):         # what fills a gap beside a 45 degree edge can leave another
+                before = r
+                if slants:
+                    r = self._fill_notches(layer, r, own[z], others[z], metric)
+                u = (r + own[z]).merged()
+                gaps = (u.sized(h).sized(-h) - u).interacting(r)
+                if slants:                              # what the sizing leaves along 45 degree edges is no gap
+                    gaps = db.Region([g for g in gaps.each() if g.is_rectilinear() and all(
+                        v % self.grid == 0 for q in g.each_point_hull() for v in (q.x, q.y))])
+                r = (r + gaps).merged()
+                # corner to corner gaps under the spacing (which sizing leaves open): the box between the two
+                # corners, where it keeps the spacing to every other net
+                for ep in (r + own[z]).merged().space_check(layer.s, False, metric).each():
+                    box = db.Region(self._on_grid(ep.bbox()))
+                    if box.interacting(r).is_empty() or not (box & keep).is_empty():
+                        continue
+                    r = (r + box).merged()
+                if (r ^ before).is_empty():
+                    break
             # necks: where a wire end overhangs a corner of metal narrower than the wire, two inner corners
             # come closer than the width across metal; a box of the width between them closes the neck
             keep_s = layer.s_wide if layer.wide_wire else layer.s
@@ -898,7 +958,26 @@ class Router:
                 if patch.is_empty():
                     break
                 r = (r + patch).merged()
+            if slants:                        # the boxes may have made new ones
+                r = self._fill_notches(layer, r, own[z], others[z], metric)
             shapes[layer.name] = r
+
+    def _on_grid(self, box):
+        """``box`` with its edges moved outwards onto the manufacturing grid."""
+        g = self.grid
+        return db.Box(box.left // g * g, box.bottom // g * g, -(-box.right // g) * g, -(-box.top // g) * g)
+
+    def _fill_notches(self, layer, r, own, others, metric):
+        """The new metal ``r`` with the 45 degree notches filled that it leaves with ``own`` (``slant.notches``), where
+        that keeps the spacing to every other net."""
+        for _ in range(3):
+            fill = [t for t in slant.notches((r + own).merged(), layer.s, self.grid)
+                    if not (new := db.Region(t)).interacting(r).is_empty() and (new & others).is_empty()
+                    and new.separation_check(others, layer.s, False, metric).is_empty()]
+            if not fill:
+                break
+            r = (r + db.Region(fill)).merged()
+        return r
 
     def _new_violations(self, shapes):
         """Width/space violations near the route that the route brings, and route pieces under the minimum area."""
@@ -911,6 +990,7 @@ class Router:
             near = r.bbox().enlarged(layer.s_wide * 2, layer.s_wide * 2)
             before = (self._region(layer.name) & db.Region(near)).merged()
             after = (before + r).merged()
+            slants = slant.is_slanted(r)
             metric = db.Metrics.Square if layer.name in self.square_metals else db.Metrics.Euclidian
 
             def errs(reg):
@@ -919,6 +999,9 @@ class Router:
                     found[str(ep)] = ("%s width < %g" % (layer.name, layer.w_min * dbu), ep.to_dtype(dbu))
                 for ep in reg.space_check(layer.s, False, metric).each():
                     found[str(ep)] = ("%s space < %g" % (layer.name, layer.s * dbu), ep.to_dtype(dbu))
+                for ep in slant.beside(reg, layer.s).each() if slants else ():
+                    found[str(ep)] = ("%s space < %.3g at 45 degrees" % (
+                        layer.name, layer.s * slant.PARALLEL * dbu), ep.to_dtype(dbu))
                 return found
 
             old = errs(before)

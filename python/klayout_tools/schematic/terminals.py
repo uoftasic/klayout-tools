@@ -55,7 +55,10 @@ def inside_point(poly, dbu):
         poly = db.Polygon(poly)          # a SimplePolygon has neither decomposition
     pieces = poly.decompose_convex()
     best = max(pieces, key=lambda q: q.area())
-    return best.bbox().to_dtype(dbu).center()
+    if best.is_box():
+        return best.bbox().to_dtype(dbu).center()
+    corners = list(best.each_point())           # with 45 degree edges the centre of the box can be outside
+    return db.DPoint(sum(p.x for p in corners) * dbu / len(corners), sum(p.y for p in corners) * dbu / len(corners))
 
 
 def _region(layout, cell, ld):
