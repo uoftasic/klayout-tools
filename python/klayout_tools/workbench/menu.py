@@ -27,7 +27,7 @@ Resize RTL Room.
 
 import pya
 
-from klayout_tools.core import actions
+from klayout_tools.core import actions, edits
 
 ROOT = "klayout_tools"
 TITLE = "klayout-tools"
@@ -198,6 +198,7 @@ def install():
         from klayout_tools.verify import ui as verify_ui
         from klayout_tools.workbench import doctor, erc, generators, layer_panel, limits, lvs, overlay_view, pex, sidebar, signoff, tapeout_checks, template, template_check
         from klayout_tools.workbench import rust_verify
+        edits.install()                    # tells the live checks of an edit at once
         sdl = schematic_ui.install()
         if sdl.rtl is None:
             sdl.rtl = RtlUI(sdl).install()

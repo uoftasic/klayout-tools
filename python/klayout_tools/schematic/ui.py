@@ -29,11 +29,12 @@ the view and the marker browser.
 import contextlib
 import errno
 import os
+import time
 
 import pya
 
 from klayout_tools import pdk as pdk_rules
-from klayout_tools.core import actions, overlay_store, overlays, props
+from klayout_tools.core import actions, edits, overlay_store, overlays, props
 from klayout_tools.core.busy import working
 
 from klayout_tools.core import dirty
@@ -58,6 +59,7 @@ ACTION_IDS = {
 }
 RDB_NAME = "SDL connectivity"
 TICK_MS = 150
+QUICK_MS = 100          # a check up to this long follows an edit at once; a longer one waits for a quiet tick
 FOLLOW_MS = 300          # SCH-1: polling xschem while it answers
 FOLLOW_IDLE_MS = 3000    # ... and while it does not (no xschem, or no listen port)
 LISTEN_IDLE_MS = 500     # SCH-9: while xschem-tools has a connection open, check it for idle and unsent replies
@@ -130,6 +132,7 @@ class SdlUI:
         self.prev = None
         self.prev_key = None
         self.settling = False         # an edit was seen; check on the next quiet tick
+        self.check_ms = 0             # how long the last check took
         self.paused_context = None
         self.timer = pya.QTimer(self.mw)
         self.timer.interval = TICK_MS
@@ -210,6 +213,7 @@ class SdlUI:
             a.on_triggered = cb
             actions.register(ACTION_IDS[name], a)
             self._actions.append(a)
+        edits.watch(self._edited)
         if self.follow:
             self.follow_timer.start()
         self.start_listener()
@@ -262,7 +266,11 @@ class SdlUI:
         pya.MessageBox.info("Schematic-driven layout", sess.report_text(rep) + note, pya.MessageBox.Ok)
         self.check(show_browser=False)
 
-    def check(self, show_browser=True):
+    def check(self, show_browser=True, seen=None):
+        """Check connectivity and draw the result. ``seen``: the ``_live_state`` the live check has just taken; other
+        callers' edits are then not checked a second time by the live check."""
+        started = time.monotonic()
+        self.settling = False
         v, cv = self._view()
         if v is None:
             return None
@@ -282,6 +290,10 @@ class SdlUI:
         self.last = res
         self.last_context = (id(v), cv.index(), cv.cell.cell_index())
         self._publish(v, cv, res, show_browser)
+        self.check_ms = 1000 * (time.monotonic() - started)
+        if self.live:
+            self.prev_key, self.prev = seen or self._live_state(v, cv, ln)
+        edits.happened()                     # most tools check right after their edit: Live DRC looks now, too
         return res
 
     def update(self):
@@ -1748,7 +1760,12 @@ class SdlUI:
             label.text_frame_enabled = False
             self.room_markers.append(label)
 
-    def _tick(self):
+    def _edited(self):
+        if self.live:
+            self.timer.start()
+            self._tick(edited=True)
+
+    def _tick(self, edited=False):
         from klayout_tools.core import busy
         if busy.active():                    # a step is running (its popup is painting): next turn
             return
@@ -1785,26 +1802,27 @@ class SdlUI:
                 self.last = None
             self.prev = self.prev_key = None
             return
-        sidecar = link["sidecar"]
-        key = (id(v), cv.index(), cell.cell_index(), id(sidecar))
+        key, state = self._live_state(v, cv, link)
+        fresh = key != self.prev_key or self.prev is None        # a new cell, view or link: check at once
+        changed = state != self.prev
+        self.prev_key, self.prev = key, state
+        if changed and not fresh and not (edited and self.check_ms <= QUICK_MS):
+            # Edited: wait for a quiet tick, so a burst of edits costs one check, not one per tick. Right after an
+            # edit that KLayout or a tool told of (``core.edits``) a quick check doesn't wait.
+            self.settling = True
+        elif changed or fresh or self.settling:
+            self.check(show_browser=False, seen=(key, state))
+
+    @staticmethod
+    def _live_state(view, cv, link):
+        """(what is being watched, what the live check last saw of it)."""
+        ly, cell, sidecar = cv.layout(), cv.cell, link["sidecar"]
         # A cheap fingerprint, not a flattened snapshot: this runs every tick, also when nothing changed.
         geometry = dirty.fingerprint(ly, cell)
         # Port label edits can change the checked nets (a huge top cell is fingerprinted without its texts).
         ports = chk.port_terminals(ly, cell, set(sidecar.get("ports", [])), pdk_rules.get(link["pdk"]))
         labels = sorted((p.name, p.layer, p.at.x, p.at.y) for p in ports)
-        previous = self.prev
-        self.prev = geometry, labels
-        if key != self.prev_key or previous is None:
-            # A new cell, view or link: check at once.
-            self.prev_key = key
-            self.settling = False
-            self.check(show_browser=False)
-        elif previous != self.prev:
-            # Edited: wait for a quiet tick, so a burst of edits costs one check, not one per tick.
-            self.settling = True
-        elif self.settling:
-            self.settling = False
-            self.check(show_browser=False)
+        return (id(view), cv.index(), cell.cell_index(), id(sidecar)), (geometry, labels)
 
 
 _instance = None

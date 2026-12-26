@@ -10,7 +10,7 @@ klayout-tools > More tools > Verify (Live DRC is also in the top-level menu):
 | Entry | Key | What it does |
 |---|---|---|
 | DRC visible area | Ctrl+Alt+D | Checks the view. Tier 0 (in-process width/space) at once, then the PDK's KLayout deck in the background. Opens the Marker Browser on "Live DRC" |
-| Live DRC | Ctrl+Alt+L | On/off. Polls the visible geometry every 150 ms. Tier 0 checks the changed area on the first poll that sees an edit. The deck waits for one quiet poll. The checked area is at least 5 um across, plus a 2 um halo. Markers elsewhere stay |
+| Live DRC | Ctrl+Alt+L | On/off. Tier 0 checks the changed area right after an edit made in KLayout or with a tool of this package, and at the latest on the next look at the visible geometry, every 150 ms. The deck waits for one quiet poll. The checked area is at least 5 um across, plus a 2 um halo. Markers elsewhere stay |
 | Clear live DRC markers | | Clears the overlays and Live DRC entries in the Marker Browser. Discards checks already in flight. |
 
 Live updates replace markers near the changed geometry. When a move spans several devices, the old and new
@@ -82,7 +82,11 @@ limits.check(layout, cell, table)                                              #
    layout causes those.
 5. **Dirty area.** `core/dirty.py` XORs the view's geometry against the
    previous snapshot. KLayout has no "layout changed" event, so polling
-   the geometry catches every kind of edit.
+   the geometry catches every kind of edit. `core/edits.py` saves the wait
+   for most of them: KLayout's editor hooks tell of a box, path, polygon or
+   instance drawn, moved or partially edited, its Edit menu of undo, delete,
+   paste and the like, and the tools of this package of their own edits.
+   Scripts are left to the polling.
 
 ## Design rules
 
@@ -117,8 +121,9 @@ On the routed OTA, introduce and remove a metal spacing error. Measure from each
 or clearing. Repeat at five edits per second and report the 95th-percentile latency and the actual update rate.
 Time each engine separately to see which checks can sustain that rate.
 
-1. **Tier 0 at once (implemented).** A 150 ms poll leaves time for clipping, checking and painting within the
-   200 ms target. Tier 0 runs while the deck is busy and prepares its clip in memory.
+1. **Tier 0 at once (implemented).** Tier 0 runs when an edit is told of, and a 150 ms poll leaves time for clipping,
+   checking and painting within the 200 ms target for the others. It runs while the deck is busy and prepares its clip
+   in memory.
 2. **A persistent deck worker (implemented).** The GUI keeps a `klayout -b` process per PDK and submits one
    clip at a time. On both PDKs, the same process reproduced the fresh-process reports for a gap,
    its repair and the reopened gap.
@@ -136,6 +141,22 @@ On a routed sky130A OTA with a seeded metal1 gap, the 150 ms polling baseline ob
 appear/clear transitions at 5.04 Hz. Tier 0 p95 was 145 ms, with a 181 ms maximum from the geometric edit to
 marker publication in the offscreen GUI.
 With the worker enabled, all 40 updates arrived at 4.97 Hz, with 155 ms p95 and a 218 ms maximum.
+
+From the click that ends a box drawn with KLayout's Box tool, or from Edit > Undo, to the tier-0 markers and to the end
+of the connectivity check, in the GUI under Xvfb (40 edits each, median and 95th percentile, Dec 26, 2026, KLayout
+0.30.14):
+
+| | Polling only | Told of the edit |
+|---|---|---|
+| 5T OTA, tier 0 | 91 ms, 155 ms | 42 ms, 55 ms |
+| 5T OTA, tier 0 after Undo | 96 ms, 155 ms | 55 ms, 68 ms |
+| 5T OTA, connectivity | 250 ms, 300 ms | 33 ms, 41 ms |
+| Buck, tier 0 | 352 ms, 432 ms | 379 ms, 581 ms |
+| Buck, connectivity | 455 ms, 542 ms | 108 ms, 764 ms |
+
+On the buck, finding out where the edit was takes about 250 ms of this, because the whole visible layout is flattened
+for it (VER-2); the connectivity check now comes first. A connectivity check that takes longer than 100 ms still waits
+for a quiet poll, so that a burst of edits costs one check.
 
 | PDK | KLayout fresh, including startup | KLayout warm, deck and report | Magic warm, read/check/report |
 |---|---|---|---|
@@ -161,8 +182,7 @@ QT_QPA_PLATFORM=offscreen PDK=sky130A LV_BENCH_OUT=/tmp/live-drc-timing.json \
 - Implemented short rule labels (`m1.2`, `via.4a`) next to markers when zoomed in, and measured values for tier 0. The
   Marker Browser keeps the full text.
 
-**While moving.** The native KLayout Move commits its geometry on release. Live DRC sees that edit on the next
-poll. [Move Routed](routing.md#move-routed) previews a linked device and route changes on a copy of the layout
+**While moving.** The native KLayout Move commits its geometry on release, and Live DRC checks it then. [Move Routed](routing.md#move-routed) previews a linked device and route changes on a copy of the layout
 using local routing checks. On commit, live DRC checks the edited areas as usual. Verification of Move Routed
 on working layouts is deferred.
 

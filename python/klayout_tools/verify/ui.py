@@ -3,9 +3,10 @@
 * "DRC visible area" (Ctrl+Alt+D): tier 0 at once, then the PDK deck in a
   background QProcess; the results go to the marker database "Live DRC"
   (shown in the Marker Browser) and as red markers on the canvas.
-* "Live DRC" (Ctrl+Alt+L, checkable): poll for edits, check tier 0 on the
-  first changed tick and start the deck after one quiet tick. Views
-  larger than MAX_VIEW_UM on a side are skipped.
+* "Live DRC" (Ctrl+Alt+L, checkable): poll for edits (``core.edits`` tells
+  of most of them at once), check tier 0 on the first changed tick and
+  start the deck after one quiet tick. Views larger than MAX_VIEW_UM on a
+  side are skipped.
 * "Live RustDRC": run RustDRC on a snapshot of the
   active cell after edits settle.
 * "Clear live DRC markers".
@@ -14,7 +15,7 @@
 import shutil
 
 import pya
-from klayout_tools.core import actions, threads
+from klayout_tools.core import actions, edits, threads
 
 from . import deck, dirty, engine, pdk, results, rust, tapeout
 from .worker import DeckWorker
@@ -89,6 +90,7 @@ class LiveDRC:
         actions.register("verify.drc_live_rust", self.a_rust)
         actions.register("verify.drc_clear", c)
         actions.register("verify.save_tapeout", t)
+        edits.watch(self._edited)
 
     # -- running -----------------------------------------------------------------
     def _view(self):
@@ -476,6 +478,12 @@ class LiveDRC:
         if self.rust_waiting and self.proc is None:
             self.rust_waiting = False
             self._run_rust(view, cv, key, fingerprint)
+
+    def _edited(self):
+        """Look at an edit now, not on the next poll; the deck keeps its quiet poll after it."""
+        if self.live:
+            self.timer.start()
+            self._tick()
 
     def _tick(self):
         from klayout_tools.core import busy

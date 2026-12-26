@@ -43,7 +43,7 @@ import os
 
 import pya
 
-from klayout_tools.core import actions as core_actions
+from klayout_tools.core import actions as core_actions, edits
 from klayout_tools.core.busy import working
 
 from klayout_tools.schematic.check import routing_layers
@@ -936,6 +936,7 @@ class RoutePlugin(pya.Plugin):
                 show_layers(self.view)
             finally:
                 self.view.commit()
+            edits.happened()
             if not leg.finish:
                 _recheck()
                 self._show_destination(at, refresh=True)
@@ -981,6 +982,7 @@ class RoutePlugin(pya.Plugin):
         finally:
             # always close the undo step: LayoutView.cancel() would leave it open, and the next edit would join it
             self.view.commit()
+        edits.happened()
         if failed is not None:
             pya.Application.instance().main_window().message("Route: %s" % failed, 5000)
             self.stop()
@@ -1019,6 +1021,7 @@ class RoutePlugin(pya.Plugin):
                 show_layers(self.view)
             finally:
                 self.view.commit()
+            edits.happened()
         else:
             self.wiring.commit_leg(leg)
         self._status()
@@ -1186,6 +1189,7 @@ class RoutePlugin(pya.Plugin):
                 self.wiring.back()
             finally:
                 self.view.commit()
+            edits.happened()
             self._status()
         elif key == KEY_ESCAPE:
             if not self._cancel_destination():
