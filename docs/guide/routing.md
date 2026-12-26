@@ -80,6 +80,34 @@ Unroute connection refuses it.
 refresh SDL connectivity. The router reports residual rule-table violations, and the full PDK decks cover
 additional rules.
 
+## Spacing in KLayout's own tools
+
+KLayout's Box, Polygon, Path, Instance, Move and Partial tools get the same feedback as the Route tool, in any layout
+whose technology is sky130A or gf180mcuD, with or without a schematic link (`route.clearance`, `route.native_ui`):
+
+- **Shading.** While a shape on one layer is drawn, moved or stretched, the places where it may not go are shaded: what
+  is on that layer grown by its spacing rule, the wide-metal one included. MIM capacitors count on their plate's metal.
+- **Gaps.** Where the shape is too close to something, a red line shows the gap and a label its value and the minimum:
+  `met2 space 0.10 (min 0.14)`. A device or another cell is checked on its wells, diffusion, poly and metals together,
+  and gets these lines without the shading. Up to four gaps are shown, those that miss the most first.
+- **Flight lines.** With flight lines on the screen, those that end on a moved device follow it. A line that ends on a
+  wire stays there, as KLayout's Move leaves the wires behind; [Move with routing](#move-routed) takes them along. After
+  the move the connectivity is checked again, whether Live connectivity is on or not.
+
+What the shape touches is taken as one piece with it, so its shading goes: a box drawn onto a wire of another net is a
+short, which the flight lines and LVS tell, not a spacing error. Each layer is taken by itself, so rules between layers
+(poly to diffusion, enclosures) are left to [Live DRC](live-drc.md). Nothing snaps and nothing is refused.
+
+Zoomed out past 0.2 µm a pixel, only the flight lines follow. Nothing is shown for more than 5,000 moving shapes or
+20,000 shapes of the layer on the screen. **Show spacing while editing** in **klayout-tools > More tools > Route**
+switches all of it off and on; the choice is kept between sessions.
+
+`tests.route.test_clearance` puts 150 random boxes and wires on each of 9 layers of the 5T OTAs of both PDKs: a gap is
+reported exactly where KLayout's own spacing check finds one. `tests.gui.test_native_gui` uses each tool with the mouse
+in both PDKs. Boxes drawn on the 5T OTA with their side on the edge of the shading (li, met1, met2; metal1 to metal3) are
+clean in KLayout and Magic DRC, and 5 nm closer both report every one. A mouse step takes 2 ms with a transistor of the 5T OTA and 21 ms with the buck's low-side PWR_FINGER
+(under Xvfb, KLayout 0.30.14).
+
 ## Routing order
 
 **klayout-tools > More tools > Route > Routing order...** sets which nets **Route all flight lines** routes

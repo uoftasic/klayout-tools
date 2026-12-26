@@ -49,9 +49,8 @@ import numpy as np
 from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS as DEFAULT_LAYERS
 
-from . import slant
+from . import halo, slant
 from .branches import Branch, ownership
-from .halo import Wall
 
 # cost per um along x and along y
 COST = {"li": (4.0, 4.0), "met1": (1.5, 1.5), "met2": (3.0, 1.0), "met3": (1.0, 3.0), "met4": (3.0, 1.0),
@@ -140,6 +139,23 @@ class Route:
         self.branch = (branch.order, branch.uid)
 
 
+def layer_rules(table, name, dbu):
+    """The _Layer of the layer ``name``: its width, spacing and area rules in dbu."""
+    w, s = (v or 0 for v in table.width_space(name))
+    wide, area = table.rules.get(name + "_s_wide"), table.rules.get(name + "_area")
+    return _Layer(name, int(round(w / dbu)), int(round(s / dbu)), int(round((wide.value if wide else s) / dbu)),
+                  int(round(wide.wide / dbu)) if wide else 1 << 40, area.value if area else 0.0,
+                  COST.get(name, (1.0, 1.0)), int(round(w / dbu)))
+
+
+def mim_rules(table, dbu):
+    """[_Mim]: what keeps metal and cuts away from the PDK's MIM capacitors."""
+    return [_Mim(cap, metal, int(round(table.um(rule) / dbu)),
+                 {cut: int(round(table.um(key) / dbu)) for cut, key in cuts.items()},
+                 int(round(table.um(grow) / dbu)), int(round(table.um(joined) / dbu)) if joined else 0)
+            for cap, (metal, rule, cuts, grow, joined) in table.mim_keepout.items()]
+
+
 def _closer(a, b, space):
     """Whether boxes ``a`` and ``b`` overlap or come closer than ``space`` (Euclidean, as the decks measure)."""
     dx = max(0, b.left - a.right, a.left - b.right)
@@ -159,15 +175,7 @@ class Router:
         self.square_metals = set(square_metals)
         # the layout's highest metal (core.limits) holds for every tool that routes
         names = limits.allowed(layout, table, layers or DEFAULT_LAYERS[table.name])
-        self.layers = []
-        for n in names:
-            w, s = table.width_space(n)
-            wide = table.rules.get(n + "_s_wide")
-            area = table.rules.get(n + "_area")
-            self.layers.append(_Layer(n, int(round(w / dbu)), int(round(s / dbu)),
-                                      int(round((wide.value if wide else s) / dbu)),
-                                      int(round(wide.wide / dbu)) if wide else 1 << 40,
-                                      area.value if area else 0.0, COST.get(n, (1.0, 1.0)), int(round(w / dbu))))
+        self.layers = [layer_rules(table, n, dbu) for n in names]
         stack = {m: (cut, lo, hi) for m, cut, lo, hi in table.stack}
         self.vias = []
         for lo, hi in zip(names, names[1:]):
@@ -180,10 +188,7 @@ class Router:
                                   (int(arr.wide), int(round(arr.value / dbu))) if arr else None))
         self.width = None
         self.set_width(width)
-        self.mims = [_Mim(cap, metal, int(round(table.um(rule) / dbu)),
-                          {cut: int(round(table.um(key) / dbu)) for cut, key in cuts.items()},
-                          int(round(table.um(grow) / dbu)), int(round(table.um(joined) / dbu)) if joined else 0)
-                     for cap, (metal, rule, cuts, grow, joined) in table.mim_keepout.items()]
+        self.mims = mim_rules(table, dbu)
         # The capacitors whose bottom plate is on the net being wired: a wire in progress may pass them, as it can
         # still join the plate. Empty for finished wiring, which has to touch the plate or keep away.
         self.own_plates = db.Region()
@@ -361,26 +366,10 @@ class Router:
             mask[j0:j1 + 1, i0:i1 + 1] |= near
 
     def _metal_walls(self, layer, others):
-        """The Walls of other nets' metal on ``layer``: the wide-metal spacing next to wide shapes and wide wires."""
-        square = layer.name in self.square_metals
-        for poly in others.each():
-            thin = layer.wide // 2 - 1
-            wide_part = None if layer.wide_wire or poly.is_rectilinear() or min(
-                poly.bbox().width(), poly.bbox().height()) < layer.wide else db.Region(poly).sized(-thin).sized(thin)
-            for piece in slant.pieces(db.Region(poly)):
-                b = piece.bbox()
-                wide = layer.wide_wire or min(b.width(), b.height()) >= layer.wide
-                if not piece.is_box():
-                    wide = layer.wide_wire or wide_part is not None and not (wide_part & db.Region(piece)).is_empty()
-                yield Wall(b, layer.s_wide if wide else layer.s, square, shape=None if piece.is_box() else piece)
+        return halo.metal_walls(layer, others, layer.name in self.square_metals)
 
     def _plate_walls(self, mim, caps):
-        """The Walls that keep metal of the bottom plate's layer away from the capacitors ``caps`` (Region)."""
-        for bx in self._boxes(caps):
-            yield Wall(bx.enlarged(mim.grow, mim.grow), mim.space - mim.grow, what="a MIM capacitor", inside=mim.grow)
-        if mim.plate_space and not caps.is_empty():
-            for bx in self._boxes(self._region(mim.metal).interacting(caps)):       # Magic grows the drawn plate square
-                yield Wall(bx, mim.plate_space, True, "a MIM bottom plate")
+        return halo.plate_walls(mim, caps, self._region(mim.metal) if not caps.is_empty() else caps)
 
     def walls(self, z, own, others, window):
         """[Wall]: what the wires of layer ``z`` keep away from in ``window`` (dbu Box): the metal ``others`` (Region)

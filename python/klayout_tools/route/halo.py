@@ -55,6 +55,35 @@ def _nearest(a0, a1, b0, b1):
     return middle, middle
 
 
+def metal_walls(layer, others, square=False):
+    """The Walls of the shapes ``others`` on ``layer`` (``maze.layer_rules``): the wide-metal spacing next to wide
+    shapes and wide wires."""
+    for poly in others.each():
+        thin = layer.wide // 2 - 1
+        wide_part = None if layer.wide_wire or poly.is_rectilinear() or min(
+            poly.bbox().width(), poly.bbox().height()) < layer.wide else db.Region(poly).sized(-thin).sized(thin)
+        for piece in slant.pieces(db.Region(poly)):
+            b = piece.bbox()
+            wide = layer.wide_wire or min(b.width(), b.height()) >= layer.wide
+            if not piece.is_box():
+                wide = layer.wide_wire or wide_part is not None and not (wide_part & db.Region(piece)).is_empty()
+            yield Wall(b, layer.s_wide if wide else layer.s, square, shape=None if piece.is_box() else piece)
+
+
+def _boxes(region):
+    return [piece.bbox() for piece in slant.pieces(region)]
+
+
+def plate_walls(mim, caps, metal):
+    """The Walls that keep metal of the bottom plate's layer (``metal``, a Region) away from the MIM capacitors ``caps``
+    (``maze.mim_rules``)."""
+    for bx in _boxes(caps):
+        yield Wall(bx.enlarged(mim.grow, mim.grow), mim.space - mim.grow, what="a MIM capacitor", inside=mim.grow)
+    if mim.plate_space and not caps.is_empty():
+        for bx in _boxes(metal.interacting(caps)):       # Magic grows the drawn plate square
+            yield Wall(bx, mim.plate_space, True, "a MIM bottom plate")
+
+
 def halo(walls, window):
     """The boxes of ``walls`` grown by their distances, with round corners where the rule is Euclidean, as one merged
     Region (dbu) within ``window``: metal that overlaps it is too close to something."""
@@ -77,7 +106,11 @@ def gap(walls, layer, end, ahead, dbu):
     if short <= 0:
         return None
     wall = walls[k]
-    distance, a, b = wall.apart(end)
+    return told(wall, layer, *wall.apart(end), dbu)
+
+
+def told(wall, layer, distance, a, b, dbu):
+    """The Gap for ``distance`` (dbu) between the points ``a`` (x, y) of a shape on ``layer`` and ``b`` of ``wall``."""
     value, least = (distance + wall.inside) * dbu, (wall.space + wall.inside) * dbu
     what = "to " + wall.what if wall.what else "space"
     return Gap(db.DEdge(a[0] * dbu, a[1] * dbu, b[0] * dbu, b[1] * dbu), value, least,

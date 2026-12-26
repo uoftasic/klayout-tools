@@ -730,6 +730,29 @@ KEY_VIA = 0x56                                       # V, Shift+V
 KEYS_USED = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "/", "B", "A", "Backspace", "[", "]", "V", "Shift+V"]
 
 
+def shading(view, region, dbu):
+    """[Marker]: ``region`` (dbu) shaded as where metal may not go."""
+    out = []
+    for poly in region.each():
+        m = pya.Marker(view)
+        m.set(poly.to_dtype(dbu))
+        m.color = m.frame_color = HALO_COLOUR
+        m.dither_pattern = HALO_DITHER
+        m.line_width = 1
+        m.vertex_size = 0
+        out.append(m)
+    return out
+
+
+def gap_markers(view, gap, clear=0.0):
+    """[Marker]: a ``halo.Gap`` as a line between the two shapes, with its value beside the first, ``clear`` um off."""
+    line = pya.Marker(view)
+    line.set(gap.edge)
+    line.line_width, line.vertex_size = 2, 4
+    line.color = line.frame_color = GAP_COLOUR
+    return [line, _label(view, gap.text, gap.edge.p1, gap.edge.d(), clear)]
+
+
 class RoutePlugin(pya.Plugin):
     mode = TOOL
 
@@ -780,28 +803,14 @@ class RoutePlugin(pya.Plugin):
         key = (id(w), w.builds, w.z) if w is not None else None
         if key == self.halo_key:
             return
-        self.halo, self.halo_key = [], key
-        if w is None:
-            return
-        for poly in w.halo().each():
-            m = pya.Marker(self.view)
-            m.set(poly.to_dtype(w.dbu))
-            m.color = m.frame_color = HALO_COLOUR
-            m.dither_pattern = HALO_DITHER
-            m.line_width = 1
-            m.vertex_size = 0
-            self.halo.append(m)
+        self.halo_key = key
+        self.halo = shading(self.view, w.halo(), w.dbu) if w is not None else []
 
     def _draw_gap(self, leg):
         """The gap between a wire stopped at a wall and that wall, with its value."""
         gap = self.wiring.gap(leg)
-        if gap is None:
-            return
-        line = pya.Marker(self.view)
-        line.set(gap.edge)
-        line.line_width, line.vertex_size = 2, 4
-        line.color = line.frame_color = GAP_COLOUR
-        self.markers += [line, _label(self.view, gap.text, gap.edge.p1, gap.edge.d(), self.wiring.width() / 2)]
+        if gap is not None:
+            self.markers += gap_markers(self.view, gap, self.wiring.width() / 2)
 
     def _status(self, extra=""):
         w = self.wiring
@@ -1322,6 +1331,7 @@ def install(schematic_ui):
     workbench passes it, so route needs no UI module of another package."""
     from .drag_ui import TOOL as DRAG_TOOL, DragFactory
     from .move_ui import TOOL as MOVE_TOOL, MoveFactory
+    from . import native_ui
 
     global _factory, _unroute_factory, _move_factory, _drag_factory, _schematic_ui
     _schematic_ui = schematic_ui
@@ -1332,6 +1342,7 @@ def install(schematic_ui):
     _unroute_factory = UnrouteFactory()
     _move_factory = MoveFactory(_plugins)
     _drag_factory = DragFactory(_plugins)
+    native_ui.install(s)
     mw = pya.Application.instance().main_window()
     for name, title, shortcut, cb in (("route_tool", "Route tool", None, lambda view: view.switch_mode(TOOL)),
                                       ("route_all", "Route all flight lines", "Ctrl+Alt+R", route_all),

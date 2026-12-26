@@ -28,6 +28,12 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   the wire keeps right angles. Is `A` easy to find and remember, and is it clear why a leg falls back to right angles next
   to other metal? Then run Live DRC and Verify > DRC visible area on what you drew. Leads: `KEY_BENDS` in `route/ui.py`,
   `Wiring._slanted_leg` in `route/interactive.py`.
+- [ ] **Spacing in KLayout's own tools** (RTE-21): with a sky130A layout open, draw a box on met1 beside a wire, move a
+  shape towards another, and stretch one with Partial. The shading shows where it may not go and a red line the gap that
+  is too small. Is it a help or in the way when you draw a lot, and does the mouse keep up on your own layouts? Move a
+  transistor of the 5T OTA with KLayout's Move: with flight lines on the screen they follow it, and Esc puts them back.
+  **Show spacing while editing** (More tools > Route) switches it off. Leads: `route/native_ui.py` (`SLOW_MS`, `LINES`),
+  `route/clearance.py`.
 - [ ] **Move with routing inside a block** (XM6 in `miller_output`, edited inside `ota_miller`): refused with a
   message naming `ota_miller` and the nets its wiring lands on; a device nothing above lands on (XM3 in
   `miller_input`) still moves and the top cell stays clean (RTE-3).

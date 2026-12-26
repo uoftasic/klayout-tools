@@ -123,7 +123,7 @@ class SdlUI:
         self.short_markers = []       # Locate short's path, until the next check
         self.room_overlay = None
         self.show_rooms = False
-        self.carried = (frozenset(), pya.DVector())     # devices drawn elsewhere for now, and how far off (``carry``)
+        self.carried = (frozenset(), pya.DVector(), None)   # devices drawn elsewhere for now, how far off (``carry``)
         self.show_conn = True         # "Show connectivity": flight lines and markers drawn (the check still runs)
         self.show_names = False       # "Show device names": each linked instance's schematic name on it
         self.name_markers = []
@@ -1551,16 +1551,18 @@ class SdlUI:
         return all(boxes[owner].enlarged(0.001, 0.001).contains(at)
                    for _, _, ends, owners in self.flights for at, owner in zip(ends, owners) if owner in boxes)
 
-    def carry(self, names=(), by=None):
+    def carry(self, names=(), by=None, boxes=None):
         """Draw the flight lines with their ends on the devices ``names`` moved by ``by`` (a DVector, um), as the last
-        check found them; without arguments, back where they were. For a move that isn't made yet (RTE-19)."""
-        before, _ = self.carried
-        self.carried = (frozenset(names), by or pya.DVector())
-        now, by = self.carried
+        check found them; without arguments, back where they were. For a move that isn't made yet (RTE-19). ``boxes``
+        ({name: DBox}): the devices go without their wires, so a line that ends on a wire outside its box stays."""
+        before = self.carried[0]
+        self.carried = (frozenset(names), by or pya.DVector(), boxes)
+        now, by, _ = self.carried
         for marker, k, ends, owners in self.flights:
             if not any(o in now or o in before for o in owners):
                 continue
-            p, q = (at + by if owner in now else at for at, owner in zip(ends, owners))
+            p, q = (at + by if owner in now and (boxes is None or boxes[owner].enlarged(0.001, 0.001).contains(at))
+                    else at for at, owner in zip(ends, owners))
             marker.set(pya.DEdge(p, q))
             label, net, _ = self.net_labels[k]
             self.net_labels[k] = (label, net, pya.DPoint((p.x + q.x) / 2, (p.y + q.y) / 2))
