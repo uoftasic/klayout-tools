@@ -17,13 +17,19 @@ Live updates replace markers near the changed geometry. When a move spans severa
 positions each get a check halo, and markers between them stay as they were. **DRC visible area** checks the
 whole viewport, including pads away from the edit.
 
-Violations show as red markers on the canvas. Zoom in to see labels beside them: the measured and the smallest
-allowed value for tier 0 (`met1 space 0.10 (min 0.14)`), the short rule name for the deck (`m1.2`). The Marker Browser
-shows the results
-with categories `T0 <layer> width/space < x` and `T1 <deck rule>`. A tier-0 entry also has the measured value; its
-category stays the same from check to check. The
-PDK is the layout's technology, then `$PDK`: sky130A (`sky130A_mr.drc`) and
-gf180mcuD (`gf180mcu.drc`, decks=all,-density, variant D).
+Violations are drawn in red on the canvas: the two edges that are too close, or the outline of the shape where a rule
+reports one. Those that an edit brought have bold edges, until the first edit after the deck has reported them; the
+others have thin ones. Zoom in for the details:
+
+- a label with the measured and the smallest allowed value for tier 0 (`met1 space 0.10 (min 0.14)`), or the short rule
+  name and the measured value for the deck (`m1.2 0.10`). Where labels would overlap, new violations get theirs first;
+- for tier 0, a dashed line, black or white against the background, where one of the two edges would have to be: the one
+  that was drawn or moved last. It is the nearest place that satisfies this rule between these two edges, and says
+  nothing about other shapes near it. A corner-to-corner gap has none, since there are many ways out.
+
+The Marker Browser shows the results with categories `T0 <layer> width/space < x` and `T1 <deck rule>`. A tier-0 entry
+also has the measured value; its category stays the same from check to check. The PDK is the layout's technology, then
+`$PDK`: sky130A (`sky130A_mr.drc`) and gf180mcuD (`gf180mcu.drc`, decks=all,-density, variant D).
 
 The Layout sidebar's **Verify** tab shows when the deck is queued, running, or running in a fresh
 process. If the deck is unavailable, its process fails, or its report is missing or unreadable,
@@ -31,7 +37,7 @@ Verify shows the reason alongside the available results.
 The last completed deck results remain available during a refresh. When refreshed results still
 contain the selected violation, the sidebar keeps it selected without changing the viewport.
 
-![live DRC catching a 0.08 um met1 gap](../img/live_drc.png)
+![Two met2 boxes too close to the wiring of the 5T OTA: the right one was just drawn](../img/live_drc.png)
 
 ## Layout limits
 
@@ -174,13 +180,8 @@ QT_QPA_PLATFORM=offscreen PDK=sky130A LV_BENCH_OUT=/tmp/live-drc-timing.json \
   klayout -e -rm pymacros/klayout_tools.lym -rm tools/verify/benchmark_gui.py
 ```
 
-**Markers that say more, without new colours.** The layers already use most colours, so:
-
-- the tier as the line style: tier 0 (fast, provisional) dashed, the deck (confirmed) solid;
-- each marker in the colour of the layer it is about (as the layer list shows it), with a bold hatch and a red
-  halo, so the offending layer reads at a glance;
-- Implemented short rule labels (`m1.2`, `via.4a`) next to markers when zoomed in, and measured values for tier 0. The
-  Marker Browser keeps the full text.
+**Markers.** Red stays the only colour, because the layers already use most of them. What a marker says beyond its place
+is in the line width (new or old), the dashed line and the label; `verify/marks.py` has the geometry.
 
 **While moving.** The native KLayout Move commits its geometry on release, and Live DRC checks it then. [Move Routed](routing.md#move-routed) previews a linked device and route changes on a copy of the layout
 using local routing checks. On commit, live DRC checks the edited areas as usual. Verification of Move Routed

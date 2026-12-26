@@ -59,6 +59,11 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   does its entry in the Marker Browser (Info box), under the category `T0 met1 space < 0.14`. Crowded labels should still be
   readable where many markers are close together. Lead: `results.describe`, `ui.LiveDRC._draw_labels`.
 
+- [ ] **What the marks say** (VER-1): in a layout with a few violations, draw a wire too close to another. Its two edges are
+  bold red, the older violations stay thin, and zoomed in a dashed line shows where the drawn edge would have to be: move
+  it there with Partial, and the marks go. Is new against old clear enough on your layer colours, and is the dashed line
+  a help or clutter? Leads: `verify/marks.py`, `WIDTH`, `NEW_WIDTH` and `TARGET_MIN_PX` in `verify/ui.py`.
+
 ## Placement (PLC-1, PLC-2, PLC-3, SCH-4)
 
 - [ ] **Standard cells** (SCH-4): import an xschem schematic that uses `sky130_fd_sc_hd` cells next to a few

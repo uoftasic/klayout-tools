@@ -2,5 +2,5 @@
 Kept so existing ``from klayout_tools.verify import dirty`` imports keep working."""
 
 from klayout_tools.core.dirty import (  # noqa: F401
-    FULL_HASH_CHILD, FULL_HASH_TOP, affected, cell_print, changed, fingerprint, snapshot,
+    FULL_HASH_CHILD, FULL_HASH_TOP, affected, cell_print, changed, difference, fingerprint, snapshot,
 )

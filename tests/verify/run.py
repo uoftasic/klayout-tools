@@ -159,7 +159,7 @@ class TestDirty(unittest.TestCase):
         from klayout_tools.verify import results
         left = db.Region(db.Box(-8000, 0, -7000, 1000))
         right = db.Region(db.Box(8000, 0, 9000, 1000))
-        scope = dirty.affected({M1: left}, {M1: right}, 2, 0.001)
+        scope = dirty.affected(dirty.difference({M1: left}, {M1: right}), 2, 0.001)
         self.assertTrue(results.in_scope(db.DBox(-6, 0, -6, 1), scope, 0.001))
         self.assertTrue(results.in_scope(db.DBox(8, 0, 9, 1), scope, 0.001))
         self.assertFalse(results.in_scope(db.DBox(0, 0, 0.2, 0.2), scope, 0.001))
@@ -206,6 +206,98 @@ class TestReport(unittest.TestCase):
                 ("PCell failed: a < b", db.DBox(0, 0, 1, 1), "PCell failed: a < b"),
                 ("PCell failed: a < 2", db.DBox(0, 0, 1, 1), "PCell failed: a < 2")):
             self.assertEqual(results.describe(rule, shape), text)
+
+
+    def test_short(self):
+        """A deck marker's label: the rule's name, and how far its two edges are apart."""
+        from klayout_tools.verify import results
+
+        def across(x):
+            return db.DEdgePair(db.DEdge(0, 0, 0, 1), db.DEdge(x, 1, x, 0))
+
+        for shape, text in ((across(0.1), "m1.2 0.10"), (across(0.1697), "m1.2 0.169"), (across(0), "m1.2"),
+                            (db.DBox(0, 0, 1, 1), "m1.2")):
+            self.assertEqual(results.short("m1.2 : min. m1 spacing : 0.14um", shape), text)
+
+
+class TestMarks(unittest.TestCase):
+    """What live DRC draws of a violation (verify.marks)."""
+
+    RULE = "met1 space < 0.14"
+    SIDE = db.DEdgePair(db.DEdge(0, 0, 0, 1), db.DEdge(0.1, 1.5, 0.1, 0.5))
+
+    def test_edges(self):
+        from klayout_tools.verify import marks
+        box = db.DBox(0, 0, 1, 1)
+        self.assertEqual(marks.edges(self.SIDE), [self.SIDE.first, self.SIDE.second])
+        self.assertEqual(marks.edges(box), [box])
+
+    def test_target_is_the_smallest_legal_place(self):
+        from klayout_tools.verify import marks
+        self.assertEqual(marks.target(self.RULE, self.SIDE), db.DEdge(0.14, 1.5, 0.14, 0.5))
+        turned = db.DEdgePair(db.DEdge(0, 0, 1, 1), db.DEdge(1.1, 1, 0.1, 0))       # 45 degrees: 0.0707 apart
+        moved = marks.target(self.RULE, turned)
+        self.assertAlmostEqual(moved.distance_abs(turned.first.p1), 0.14, places=6)
+        self.assertAlmostEqual(moved.distance_abs(turned.second.p1), 0.14 - 0.1 / 2 ** 0.5, places=6)
+
+    def test_target_is_beside_the_edited_edge(self):
+        from klayout_tools.verify import marks
+        left, right = db.Region(db.Box(-1000, 0, 0, 1000)), db.Region(db.Box(100, 500, 1000, 1500))
+        self.assertEqual(marks.target(self.RULE, self.SIDE, left), db.DEdge(-0.04, 0, -0.04, 1))
+        for edit in (right, left + right, db.Region()):
+            self.assertEqual(marks.target(self.RULE, self.SIDE, edit), db.DEdge(0.14, 1.5, 0.14, 0.5))
+
+    def test_no_target(self):
+        from klayout_tools.verify import marks
+
+        def pair(*c):
+            return db.DEdgePair(db.DEdge(*c[:4]), db.DEdge(*c[4:]))
+
+        for rule, shape in ((self.RULE, pair(0, 0, 0, 1, 0.1, 1.05, 0.1, 1.01)),            # corner to corner
+                            (self.RULE, pair(0, 0, 0, 1, 0.05, 1, 0.5, 1)),                 # not parallel
+                            (self.RULE, pair(1, 1, 1, 1, 1.1, 1.1, 1.1, 1.1)),              # two points
+                            (self.RULE, db.DBox(0, 0, 1, 1)), ("m1.2", self.SIDE)):         # a box, a deck rule
+            self.assertIsNone(marks.target(rule, shape), (rule, shape))
+
+    def test_checked_violations_are_legal_at_the_target(self):
+        """On both PDKs, for spaces and widths: with the edge at the target, the quick check finds nothing."""
+        from klayout_tools.verify import marks, tier0
+        for name, layer in (("sky130A", M1), ("gf180mcuD", (34, 0))):
+            for gap, wide in ((0.1, 1.0), (1.0, 0.1)):                  # too close, too narrow
+                with self.subTest(name, gap=gap):
+                    ly = db.Layout()
+                    ly.dbu = 0.001
+                    top = ly.create_cell("TOP")
+                    shapes = top.shapes(ly.layer(*layer))
+                    shapes.insert(db.DBox(0, 0, 2, 2))
+                    last = shapes.insert(db.DBox(2 + gap, 0, 2 + gap + wide, 2))
+                    (rule, shape), = tier0.check(ly, top, name)
+                    edge = marks.target(rule, shape, db.Region(last.bbox()))
+                    self.assertIsNotNone(edge)
+                    box = last.dbox
+                    if gap < wide:
+                        last.dbox = db.DBox(edge.x1, 0, box.right, 2)
+                    else:
+                        last.dbox = box + edge.p1 + edge.p2
+                    self.assertEqual(tier0.check(ly, top, name), [])
+
+    def test_brought(self):
+        from klayout_tools.verify import marks
+        self.assertFalse(marks.brought(self.SIDE, None, 0.001))
+        self.assertFalse(marks.brought(self.SIDE, db.Region(), 0.001))
+        self.assertTrue(marks.brought(self.SIDE, db.Region(db.Box(100, 0, 1000, 1500)), 0.001))
+        self.assertFalse(marks.brought(self.SIDE, db.Region(db.Box(300, 0, 1000, 1500)), 0.001))
+
+    def test_brought_of(self):
+        """The same answer for many markers at once, points and overlapping ones too."""
+        from klayout_tools.verify import marks
+        point = db.DEdgePair(db.DEdge(3, 3, 3, 3), db.DEdge(3, 3, 3, 3))
+        found = [(self.RULE, self.SIDE.transformed(db.DTrans(k * 0.25, 0))) for k in range(20)] + [(self.RULE, point)]
+        found += [found[3], ("m1.2", db.DBox(0, 0, 9, 9))]
+        for edit in (db.Region(db.Box(400, 0, 900, 700)), db.Region(db.Box(3000, 3000, 3100, 3100)),
+                     db.Region([db.Box(0, 0, 10, 10), db.Box(4000, 0, 4010, 900)]), db.Region(), None):
+            self.assertEqual(marks.brought_of(found, edit, 0.001),
+                             [m for m in found if marks.brought(m[1], edit, 0.001)])
 
 
 class TestPcellFailures(unittest.TestCase):

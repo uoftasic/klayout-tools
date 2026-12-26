@@ -1,6 +1,6 @@
 """Markers: keep those that belong to the window, name what they measure, put them in a report."""
 
-from math import hypot
+from math import floor, hypot
 
 import klayout.db as db
 
@@ -64,6 +64,12 @@ def describe(rule, shape):
     except ValueError:
         return rule
     return rule if value is None else "%s %s (min %s)" % (what, um(value, below=least), um(least))
+
+
+def short(rule, shape):
+    """A deck marker's label: its rule's name and, for two edges that are apart, how far: "m1.2 0.10"."""
+    name, value = rule.split()[0].rstrip(":"), measured(shape)
+    return "%s %s" % (name, um(floor(value * 1000 + 1e-3) / 1000)) if value else name
 
 
 def to_rdb(rdb, cell_name, results, title="Live DRC"):

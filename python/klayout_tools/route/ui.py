@@ -43,7 +43,7 @@ import os
 
 import pya
 
-from klayout_tools.core import actions as core_actions, edits
+from klayout_tools.core import actions as core_actions, colours, edits
 from klayout_tools.core.busy import working
 
 from klayout_tools.schematic.check import routing_layers
@@ -688,6 +688,7 @@ def label(view):
 
 
 def _recheck():
+    edits.happened()
     s = _sdl()
     if s is not None:
         s.check(show_browser=False)
@@ -703,15 +704,13 @@ def _label(view, text, at, away=None, clear=0.0):
     """A Marker with ``text`` beside ``at`` (DPoint), on the side away from the vector ``away`` and ``clear`` um off it:
     black, or white where the view's background is dark, with an outline in the background's colour that keeps it
     readable over a drawing."""
-    background = view.get_config("background-color")
-    dark = background.startswith("#") and sum(int(background[k:k + 2], 16) for k in (1, 3, 5)) < 3 * 128
     px = view.box().width() / max(view.viewport_width(), 1)              # um
     right, up = away is None or away.x <= 0, away is None or away.y <= 0
     x = at.x + clear + 8 * px if right else at.x - clear - (len(text) * LABEL_CHAR_PX + 8) * px
     y = at.y + clear + 6 * px if up else at.y - clear - (LABEL_PX + 6) * px
     m = pya.Marker(view)
     m.set_text(pya.DText(text, pya.DTrans(x, y), LABEL_PX * px, -1))
-    m.color = m.frame_color = 0xffffff if dark else 0x000000
+    m.color = m.frame_color = colours.contrast(view)
     m.halo, m.vertex_size, m.text_frame_enabled = 1, 0, False
     return m
 

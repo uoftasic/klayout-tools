@@ -1,5 +1,6 @@
 # KLayout macro (klayout -e -rm tests/gui/live_drc_gui.py, under Xvfb) for tests/gui/test_live_drc_gui.py (VER-1): Live
 # DRC on, two met1 squares drawn too close, then moved until only their corners are: the entries and labels of tier 0.
+# Then what is drawn of an old gap and of one that an edit brings.
 # Writes $DRC_OUT (JSON) and ends KLayout with os._exit.
 
 import json
@@ -73,6 +74,60 @@ def run():
         notes["corner"] = look((1.07, 1.07, 2.07, 2.07))
         picture("corner", mw)
         notes["clean"] = look((1.1, 1.1, 2.1, 2.1))
+
+        # Live, one edit after another. The deck's reports are given here: tools/verify/gui_check.py runs the real one.
+        while live.proc is not None:
+            events()
+        live.clear()
+        shapes.clear()
+        for box in ((0, 0, 1, 1), (1.1, 0, 2, 1), (3, 0, 4, 1)):            # an old gap at x = 1
+            shapes.insert(pya.DBox(*box))
+        view.zoom_box(pya.DBox(-1, -1, 7, 3))
+        live.a_live.checked = True
+        live.toggle_live()
+        live.timer.stop()
+        live.run = lambda *args, **kw: None
+        window = pya.DBox(-1, -1, 7, 3)
+        live._check_fast(view, cv, window)
+        old, new = "(1.1,0;1.1,1)/(1,1;1,0)", "(4.1,0;4.1,1)/(4,1;4,0)"
+
+        def pair(text):
+            return pya.DEdgePair.from_s(text)
+
+        def marks():
+            """[the x of an edge, its width in pixels], and the x of the lines where an edge has to be."""
+            drawn = [part for markers in live.last_result.values() for _, shape in markers
+                     for part in (shape.first, shape.second)]
+            return {"edges": sorted([round(e.x1, 3), m.line_width] for e, m in zip(drawn, live.markers, strict=True)),
+                    "labels": len(live.labels), "targets": len(live.targets)}
+
+        def edit(change):
+            change()
+            live._tick()
+            return marks()
+
+        def report(*found):
+            live._publish(view, cv, window, {1: [("m1.2", pair(t)) for t in found]}, final=True)
+            return marks()
+
+        added = []
+        notes["old"] = marks()
+        notes["added"] = edit(lambda: added.append(shapes.insert(pya.DBox(4.1, 0, 5, 1))))
+        view.zoom_box(pya.DBox(3.5, -0.2, 4.7, 1.2))
+        notes["zoomed in"] = marks()
+        picture("new", mw)
+        view.zoom_box(window)
+        notes["far"] = edit(lambda: shapes.insert(pya.DBox(6, 0, 6.5, 1)))         # still the same burst
+        notes["reported"] = report(old, new)
+        notes["next"] = edit(lambda: shapes.insert(pya.DBox(6, 2, 6.5, 2.5)))      # another edit, not at the gap
+        notes["has to be at"] = [round(edge.x1, 3) for edge in live.legal.values()]
+        view.zoom_box(pya.DBox(-30, -30, 30, 30))
+        notes["zoomed out"] = marks()
+        view.zoom_box(window)
+        notes["moved"] = edit(lambda: setattr(added[0], "dbox", pya.DBox(4.14, 0, 5, 1)))
+        notes["repaired"] = report(old)
+        live.clear()
+        notes["cleared"] = [len(live.markers), len(live.labels), len(live.targets), len(live.new)]
     except Exception:          # noqa: BLE001
         notes["error"] = traceback.format_exc()
     with open(OUT, "w") as f:
