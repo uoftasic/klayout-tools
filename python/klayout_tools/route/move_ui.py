@@ -1,7 +1,9 @@
 """Pick up, nudge, and place a linked device with its route extensions.
 
 A transistor dragged near a place where it can share a source or drain strip with a neighbour jumps there
-(``snap``), and one that is abutted to others takes its row along; picked with Shift it goes alone (PLC-3).
+(``snap``), and one that is abutted to others takes its row along; picked with Shift it goes alone (PLC-3). Otherwise
+a device stops at the smallest spacing to what is there, or in line with a neighbour (``guides``, RTE-19); Ctrl turns
+the snapping off. Its shapes and the ends of its flight lines follow the mouse.
 """
 
 import time
@@ -12,6 +14,7 @@ from klayout_tools.schematic.importer import instance_name, instances_by_name
 
 from . import snap as snapping
 from .branches import adopt
+from .guides import ALIGN, FINE, Guides
 from .maze import NoRoute
 from .move import group_at, plan_move
 from .stubs import remove as remove_stubs
@@ -27,6 +30,7 @@ PREVIEW_MS, PREVIEW_MAX_MS = 130, 800
 CACHE = 64
 # A strip to share pulls the device in from this many pixels on the screen, at most this far in the layout (um)
 SNAP_PX, SNAP_MAX = 14, 1.0
+MOVING, HELD, REFUSED = 0xffd000, 0x30d060, 0xff4936
 
 
 class MovePlugin(pya.Plugin):
@@ -39,15 +43,9 @@ class MovePlugin(pya.Plugin):
         self.timer = pya.QTimer(self.mw)
         self.timer.interval = PREVIEW_MS
         self.timer.timeout = self.preview
-        self.markers = []
-        self.name = None
-        self.companions = []
-        self.dragging = False
-        self.plans = {}
-        self.snaps = None
-        self.refused = {}
-        self.why = None
+        self.body = []              # [(marker, shape)]: the devices' box and shapes, moved along
         self.adoption = None
+        self._forget()
 
     def activated(self):
         self.set_cursor(pya.Cursor.Cross)
@@ -63,7 +61,13 @@ class MovePlugin(pya.Plugin):
         self.adoption = None
         self.timer.stop()
         self.timer.interval = PREVIEW_MS
+        if self.body:
+            self._carry()
+        self._forget()
+
+    def _forget(self):
         self.markers = []
+        self.body = []
         self.name = None
         self.companions = []
         self.dragging = False
@@ -71,6 +75,15 @@ class MovePlugin(pya.Plugin):
         self.snaps = None
         self.refused = {}
         self.why = None
+        self.guides = None          # (what is on the screen, Guides)
+        self.holds = []             # what holds the devices where they are (guides.Hold)
+
+    def _carry(self, names=(), by=None):
+        """The flight lines of the devices ``names`` drawn ``by`` further, or all where they were."""
+        from .ui import _sdl
+
+        if _sdl() is not None:
+            _sdl().carry(names, by)
 
     def drag_cancel(self):
         self.reset()
@@ -102,7 +115,7 @@ class MovePlugin(pya.Plugin):
 
     def pick(self, at, alone=False):
         """Pick what is at ``at`` (a DPoint); ``alone``: one device out of the row it is abutted in."""
-        from .ui import _context
+        from .ui import _context, _recheck, _sdl
 
         ctx = _context(self.view)
         if ctx is None:
@@ -125,8 +138,14 @@ class MovePlugin(pya.Plugin):
         self.anchor = at
         self.delta = pya.Vector()
         self.step = max(1, round(table.grid / layout.dbu))
-        self.plans = {}
-        self.snaps, self.refused = None, {}
+        devices = {instance_name(i): i.dbbox() for i in [instance] + self.companions}
+        if _sdl() is not None and not _sdl().lines_end_on(devices):
+            _recheck()
+        for shape in [self.box] + self._guides().outline(self._pixel()):
+            marker = pya.Marker(self.view)
+            marker.dither_pattern = 1          # hollow: KLayout's pattern 0 is a solid fill that hides the preview
+            marker.vertex_size = 0
+            self.body.append((marker, shape))
         self._show()
         if " row " in what:
             what += "; Shift+click takes %s alone" % self.name
@@ -148,43 +167,78 @@ class MovePlugin(pya.Plugin):
             self.snaps = snapping.find(self.layout, self.cell, self.sidecar, self.table, self._names())
         return self.snaps
 
-    def _pull(self, delta):
-        """``delta`` (dbu), or that of a strip to share near it. ``why``: the reason the one near can't be."""
-        self.why = None
+    def _pixel(self):
+        """The size of a pixel on the screen, dbu."""
+        return 1 / self.view.viewport_trans().mag / self.layout.dbu
+
+    def _guides(self):
+        """What there is to snap to in the part of the layout on the screen."""
+        on_screen = self.view.box()
+        if self.guides is None or self.guides[0] != on_screen:
+            movers = [instances_by_name(self.cell)[self.name]] + self.companions
+            self.guides = (on_screen, Guides(self.layout, self.cell, self.table, movers, movers[0],
+                                             on_screen.to_itype(self.layout.dbu),
+                                             fine=self._pixel() * self.layout.dbu <= FINE))
+        return self.guides[1]
+
+    def _pull(self, delta, free=False):
+        """``delta`` (dbu), or that of something to snap to near it: a strip to share, else the smallest spacing or a
+        line with a neighbour (``holds``). ``why``: the reason the strip near can't be shared. ``free``: no snapping."""
+        self.why, held, self.holds = None, self.holds, []
+        if free:
+            self.mw.message("Move Routed: snapping is off while Ctrl is held", 3000)
+            return delta
         reach = min(SNAP_PX / self.view.viewport_trans().mag, SNAP_MAX) / self.layout.dbu
         near = snapping.nearest(self._snaps(), delta, reach)
-        if near is None:
-            return delta
-        at = (near.delta.x, near.delta.y)
-        if at not in self.refused:
-            self.refused[at] = snapping.refusal(self.layout, self.cell, self.table, near)
-        if self.refused[at]:
+        if near is not None:
+            at = (near.delta.x, near.delta.y)
+            if at not in self.refused:
+                self.refused[at] = snapping.refusal(self.layout, self.cell, self.table, near)
             self.why = self.refused[at]
-            self.mw.message("Move Routed: " + self.why, 7000)
-            return delta
-        self.mw.message("Move Routed: drop here and " + near.text(), 7000)
-        return near.delta
+            if not self.why:
+                self.mw.message("Move Routed: drop here and %s (Ctrl: no snapping)" % near.text(), 7000)
+                return near.delta
+        delta, self.holds = self._guides().snap(delta, self._pixel(), held)
+        said = [self.why] if self.why else []
+        said += [h.text for h in self.holds]
+        if said:
+            self.mw.message("Move Routed: %s%s" % ("; ".join(said), " (Ctrl: no snapping)" if self.holds else ""), 7000)
+        return delta
 
     def _refusal(self, error):
         """What to say about a move that can't be made: beside a strip that can't be shared, why not comes first."""
         return "%s (%s)" % (self.why, error) if self.why else str(error)
 
     def _show(self, plan=None, error=False):
+        from .ui import _label
+
         self.markers = []
-        color = 0xff4936 if error else 0xffd000
-        marker = pya.Marker(self.view)
-        marker.set(self.box.moved(self.delta.to_dtype(self.layout.dbu)))
-        marker.frame_color = color
-        marker.dither_pattern = 1          # hollow: KLayout's pattern 0 is a solid fill that hides the preview
-        self.markers.append(marker)
+        color, held = (REFUSED, REFUSED) if error else (MOVING, HELD)
+        by = self.delta.to_dtype(self.layout.dbu)
+        for marker, shape in self.body:
+            marker.set(shape.moved(by))
+            marker.color = marker.frame_color = color
+        self._carry(self._names(), by)
+        for hold in self.holds:
+            marker = pya.Marker(self.view)
+            marker.set(hold.line)
+            marker.color = marker.frame_color = held
+            marker.line_width, marker.vertex_size = 2, 4
+            if hold.kind == ALIGN:
+                marker.line_style = 2
+            middle = hold.line.p1 + hold.line.d() * 0.5
+            self.markers += [marker, _label(self.view, hold.text, hold.label, middle - hold.label)]
         shared = self._snap()
         for strip in shared.strips if shared else ():
             marker = pya.Marker(self.view)
             marker.set(strip)
-            marker.color = marker.frame_color = 0xff4936 if error else 0x30d060
+            marker.color = marker.frame_color = held
             marker.line_width = 3
             marker.dither_pattern = 3
             self.markers.append(marker)
+        if shared and shared.strips:
+            box = shared.strips[0].bbox()
+            self.markers.append(_label(self.view, shared.text(), pya.DPoint(box.right, box.top)))
         if plan:
             for shape in plan.removed:
                 marker = pya.Marker(self.view)
@@ -292,10 +346,12 @@ class MovePlugin(pya.Plugin):
         if notes:
             self.mw.message("Move Routed: placed; " + "; ".join(notes), 5000)
 
-    def _move_to(self, p):
+    def _move_to(self, p, buttons=0):
         d = (p - self.anchor).to_itype(self.layout.dbu)
-        delta = self._pull(pya.Vector(round(d.x / self.step) * self.step, round(d.y / self.step) * self.step))
-        if delta != self.delta:
+        before = [h.text for h in self.holds]
+        delta = self._pull(pya.Vector(round(d.x / self.step) * self.step, round(d.y / self.step) * self.step),
+                           free=bool(buttons & pya.ButtonState.ControlKey))
+        if delta != self.delta or before != [h.text for h in self.holds]:
             self.delta = delta
             self._show()
             self.timer.start()
@@ -309,7 +365,7 @@ class MovePlugin(pya.Plugin):
     def mouse_button_released_event(self, p, buttons, prio):
         if prio and self.dragging:
             self.dragging = False
-            self._move_to(p)
+            self._move_to(p, buttons)
             self.place()
             return True
         return False
@@ -318,7 +374,7 @@ class MovePlugin(pya.Plugin):
         if not prio:
             return False
         if self.name is not None:
-            self._move_to(p)
+            self._move_to(p, buttons)
             return True
         return False
 
@@ -332,7 +388,7 @@ class MovePlugin(pya.Plugin):
             if self.name is None:
                 self.pick(p, bool(buttons & pya.ButtonState.ShiftKey))
             else:
-                self._move_to(p)
+                self._move_to(p, buttons)
                 self.place()
         else:
             return False
@@ -346,7 +402,7 @@ class MovePlugin(pya.Plugin):
             x, y = ARROWS[key]
             step = self.step * (10 if buttons & pya.ButtonState.ShiftKey else 1)
             self.delta += pya.Vector(x * step, y * step)
-            self.why = None
+            self.why, self.holds = None, []
             self._show()
             self.timer.start()           # held or repeated arrows: one plan once they stop
         elif self.name is not None and key in ENTER:

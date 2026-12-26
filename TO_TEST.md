@@ -72,6 +72,13 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   is neither too weak nor in the way when placing a device close by on purpose, and the green strip is easy to see.
   Leads: `SNAP_PX` and `SNAP_MAX` in `route/move_ui.py`. Taking a row along by default, with Shift for one device,
   feels right.
+- [ ] **Snapping in Move Routed** (RTE-19): drag XM1 of the 5T OTA slowly past XM5 and along XM2. It stops at the
+  smallest spacing and in line with its neighbours, with a green line and its text; the pull helps and is not in the way,
+  on a mouse and on a touchpad. Ctrl held while dragging: no snapping, also with the button let go. Leads: `PULL_PX`,
+  `HOLD_PX`, `BETTER_PX` and `NEIGHBOURS` in `route/guides.py`.
+- [ ] **What a dragged device shows** (RTE-19): its shapes and flight lines keep up with the mouse on the Miller OTA and
+  the buck (measured under Xvfb: 6 to 8 ms a step on the Miller OTA), and the yellow outline is easy to see over the
+  layout, on a dark background too. Zoom with the wheel while dragging: the snapping still fits what is on the screen.
 
 ## Generators
 

@@ -58,7 +58,7 @@ def run():
         u.mw = Window()
         actions.trigger("rooms.fold")               # as a menu click, with nothing selected
         events()
-        notes["asked"], notes["all"], notes["message"] = asked, fingers(), messages[-1]
+        notes["asked"], notes["all"], notes["message"] = asked, fingers(), [m for m in messages if "port" not in m][-1]
         notes["parameters"] = len(u.last.parameters) if u.last else None
         if os.environ.get("FOLD_PNG"):
             v.zoom_fit()

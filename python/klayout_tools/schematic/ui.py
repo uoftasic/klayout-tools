@@ -115,12 +115,13 @@ class SdlUI:
         self.app = pya.Application.instance()
         self.mw = self.app.main_window()
         self.session = sess.Session(write_on_change=False)      # the sidecar is written on design save (PLT-5)
-        self.markers, self.net_labels = [], []
+        self._clear_lines()
         self.room_markers = []
         self._room_joined = {}        # (layout, cell, room) -> nets joined across its edge at Select room (SCH-5)
         self.short_markers = []       # Locate short's path, until the next check
         self.room_overlay = None
         self.show_rooms = False
+        self.carried = (frozenset(), pya.DVector())     # devices drawn elsewhere for now, and how far off (``carry``)
         self.show_conn = True         # "Show connectivity": flight lines and markers drawn (the check still runs)
         self.show_names = False       # "Show device names": each linked instance's schematic name on it
         self.name_markers = []
@@ -1350,7 +1351,7 @@ class SdlUI:
         return what, found
 
     def clear(self):
-        self.markers, self.net_labels = [], []
+        self._clear_lines()
         self.short_markers = []
         self.mw.message("SDL: flight lines cleared", 2000)
 
@@ -1455,7 +1456,8 @@ class SdlUI:
         self.show_conn = bool(self.a_show.is_checked())
         v = self.mw.current_view()
         if not self.show_conn:
-            self.markers, self.net_labels, self.short_markers = [], [], []
+            self._clear_lines()
+            self.short_markers = []
             self.mw.message("SDL: connectivity hidden (Show connectivity to draw it again)", 4000)
         elif v is not None and self.last is not None and v.active_cellview().cell is not None:
             cv = v.active_cellview()
@@ -1464,13 +1466,18 @@ class SdlUI:
             else:
                 self.check(show_browser=False)
 
-    def _draw(self, view, res):
+    def _clear_lines(self):
+        """Take away what the last check drew."""
         self.markers, self.net_labels = [], []
+        self.flights = []             # the flight lines: (marker, index in net_labels, ends, the ends' instances)
+
+    def _draw(self, view, res):
+        self._clear_lines()
         self.short_markers = []
         if not self.show_conn:
             return
         for net, lines in sorted(res.opens.items()):
-            for p, q in lines:
+            for (p, q), ends in zip(lines, res.pairs[net]):
                 m = pya.Marker(view)
                 m.set(pya.DEdge(p, q))
                 m.color = 0xffd000
@@ -1481,9 +1488,12 @@ class SdlUI:
                 label = pya.Marker(view)
                 label.color = label.frame_color = 0xb08800
                 self.markers.append(label)
+                self.flights.append((m, len(self.net_labels), (p, q), tuple(t.instance for t in ends)))
                 self.net_labels.append((label, net, pya.DPoint((p.x + q.x) / 2, (p.y + q.y) / 2)))
         self._watch_zoom(view)
         self._size_labels(view)
+        if self.carried[0]:
+            self.carry(*self.carried)
         for box in res.short_regions:
             m = pya.Marker(view)
             m.set(box)
@@ -1523,6 +1533,27 @@ class SdlUI:
             m.vertex_size = 6
             self.markers.append(m)
 
+    def lines_end_on(self, boxes):
+        """Whether the flight lines drawn still end on the devices ``boxes`` ({name: DBox}): not after an edit that the
+        check hasn't seen (an undo with live connectivity off)."""
+        return all(boxes[owner].enlarged(0.001, 0.001).contains(at)
+                   for _, _, ends, owners in self.flights for at, owner in zip(ends, owners) if owner in boxes)
+
+    def carry(self, names=(), by=None):
+        """Draw the flight lines with their ends on the devices ``names`` moved by ``by`` (a DVector, um), as the last
+        check found them; without arguments, back where they were. For a move that isn't made yet (RTE-19)."""
+        before, _ = self.carried
+        self.carried = (frozenset(names), by or pya.DVector())
+        now, by = self.carried
+        for marker, k, ends, owners in self.flights:
+            if not any(o in now or o in before for o in owners):
+                continue
+            p, q = (at + by if owner in now else at for at, owner in zip(ends, owners))
+            marker.set(pya.DEdge(p, q))
+            label, net, _ = self.net_labels[k]
+            self.net_labels[k] = (label, net, pya.DPoint((p.x + q.x) / 2, (p.y + q.y) / 2))
+            self._size_label(*self.net_labels[k])
+
     LABEL_PX = 12          # flight-line net names: their height on screen
 
     def _size_labels(self, view=None):
@@ -1531,12 +1562,15 @@ class SdlUI:
         if view is None or not self.net_labels:
             return
         mag = view.viewport_trans().mag or 1.0
-        size = self.label_size = self.LABEL_PX / mag
-        for marker, net, at in self.net_labels:
-            t = pya.DText(net, pya.DTrans(pya.DVector(at.x, at.y)))
-            t.size = size
-            t.halign, t.valign = pya.HAlign.HAlignCenter, pya.VAlign.VAlignBottom
-            marker.set(t)
+        self.label_size = self.LABEL_PX / mag
+        for label in self.net_labels:
+            self._size_label(*label)
+
+    def _size_label(self, marker, net, at):
+        t = pya.DText(net, pya.DTrans(pya.DVector(at.x, at.y)))
+        t.size = self.label_size
+        t.halign, t.valign = pya.HAlign.HAlignCenter, pya.VAlign.VAlignBottom
+        marker.set(t)
 
     def _watch_zoom(self, view):
         if not hasattr(self, "_zoom_views"):
@@ -1747,7 +1781,7 @@ class SdlUI:
         self.paused_context = context
         if link is None or paused:
             if self.prev_key is not None:
-                self.markers, self.net_labels = [], []
+                self._clear_lines()
                 self.last = None
             self.prev = self.prev_key = None
             return

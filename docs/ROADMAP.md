@@ -170,6 +170,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-16 | Wiring keeps clear of MIM capacitors: the router, the Route tool, Drag Segment, Move Routed and Grow small metal know the distances of cuts and of the bottom plate's metal to a capacitor, on both PDKs | Done | Must | — | — | [routing.md](guide/routing.md#how-it-routes) |
 | RTE-17 | Route all finishes what a wire drawn earlier closed in: the wires around a failed connection taken out and routed again in other orders, away from other nets' contacts, kept only when fewer connections stay open; joints at narrow gate pads widened away from the metal beside them. Every sky130A transistor and inverter of a sweep over L and number of fingers routes, on which 56 of 216 ended with an open | Done | Must | — | — | [routing.md](guide/routing.md#a-connection-that-fails) |
 | RTE-18 | `V` in the Route tool: the leg to the cursor, a via there and on one metal up (Shift+`V`: down), as one undo step; refused with the reason where there is no such layer or the via would break a rule | Done | Should | — | — | [routing.md](guide/routing.md#in-klayout) |
+| RTE-19 | Feedback while a device is dragged with Move Routed: its shapes and the ends of its flight lines follow the cursor, and it snaps to the smallest spacing, to a line with a neighbour or to a strip it can share, with the active snap drawn and named; Ctrl turns snapping off | Done | Should | — | — | [routing.md](guide/routing.md#move-routed) |
 
 ### VER: Verification and extraction
 
@@ -348,7 +349,8 @@ Not scheduled. An item moves into a workstream when it is needed.
 
 - **Editing:** live R and C while routing ([§3](design/layout-features.md#3-electrically-aware-editing)), a native multi-gate
   MOS row with folding ([§1 stage B](design/layout-features.md#1-abutment-chaining-and-folding)), a dedicated
-  room-pick mode, a translucent room fill (shelved).
+  room-pick mode, a translucent room fill (shelved), placing devices one by one with the current one highlighted in
+  xschem.
 - **Devices and generators:** a sense FET in HW_FET (PWR_FINGER's is PWR-11) and segmented FET (HW_FET and PWR_FINGER), capacitor DAC generator,
   custom MOM capacitor, series and stacked unit devices, spiral inductors and transformers, and the preliminary
   generators in [layout-features.md](design/layout-features.md#preliminary-to-check) (metal shunt with Kelvin taps,

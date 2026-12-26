@@ -78,6 +78,7 @@ RULES = {
     "diff_tap_s_mv": R(0.37, "diff/tap.15b", "mg", note="thick-oxide n-diffusion to p-tap"),
     "diff_s_mv": R(0.30, "diff/tap.15a", "mg", note="MV diffusion spacing"),
     "ndiff_nwell_s": R(0.34, "difftap.9", "drm", note="LV n-diffusion to unrelated n-well"),
+    "ptap_nwell_s": R(0.13, "difftap.11", "drm", note="p-tap to n-well"),
     "ndiff_nwell_s_mv": R(0.43, "diff/tap.24", "mg", note="MV n-diffusion to n-well"),
     # ---- poly
     "poly_w": R(0.15, "poly.1a", kind="width", on="poly"),

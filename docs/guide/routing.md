@@ -405,7 +405,25 @@ Drag a linked device, or click it once and move the cursor to preview its new pl
 | A transistor [abutted](schematic.md#abutment-plc-3) to others | The whole row, with its implant fills, and the ring when the row is alone in it |
 | The same with Shift held | That transistor alone |
 
-The status bar names what was picked.
+The status bar names what was picked. While it moves, its outline and the shapes inside it (wells, diffusion, poly and
+metals) follow the cursor, and so do the ends of its flight lines: the lines are those of the last check, drawn to where
+the device is now. The new wires appear when the cursor rests.
+
+**What it snaps to** (`route.guides`). The device stops at a useful place near the cursor, on x and y separately. The
+place is drawn in green with its text, and the status bar says the same:
+
+| Snap | Drawn as | Text |
+|---|---|---|
+| A strip to share with a neighbour (below) | The strip | `XM2 shares X1 with XM1` |
+| The smallest spacing to what is there | The gap | `nwell space 1.27 to XM3` |
+| An edge or the centre in line with one of the eight nearest linked devices | A dashed line | `left edges in line with XM1` |
+
+A strip goes before a spacing, and a spacing before a line. The spacings are those of the rule table: each layer to
+itself, n- and p-active to n-well, metal to a MIM capacitor, and no device onto another. Wells are kept as far apart as
+wells on different nets. Wires on the device's own nets are left out, because they are drawn again. Snapping starts 8
+pixels from the place (at most half the spacing) and ends at 12, and another place takes over when it is 4 pixels nearer.
+Only what is on the screen counts, and past 0.2 µm per pixel (a view about 250 µm wide) only lines, strips and the
+devices' boxes, so zoom in for fine steps. **Hold Ctrl to turn all snapping off**; the arrow keys never snap.
 
 **Sharing a strip with a neighbour** (`route.snap`). A linked transistor dragged near a place where one of its end
 source/drain strips can share a neighbour's jumps onto it, from 14 pixels away and at most 1 µm. Both must be the same

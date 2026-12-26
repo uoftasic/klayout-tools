@@ -35,11 +35,14 @@ class TestSnapGui(unittest.TestCase):
             self.assertNotIn("error", notes, notes.get("error"))
             far, near, third, row, alone = (notes[k] for k in ("far", "near", "third", "row", "alone"))
             self.assertEqual([d["refused"] for d in (far, near, third, row, alone)], [[]] * 5)
+            # the flight lines are carried from where the device is, also after an undo the check hasn't seen
+            self.assertEqual([d["lines"] for d in (far, near, third, row, alone)], [True] * 5)
             self.assertEqual((far["snap"], far["records"], far["undone"]), (None, [], True))
             self.assertEqual(near["snap"], "XM2 shares X1 with XM1")
+            self.assertGreaterEqual(near["markers"], 2)                 # the strip and its text
             self.assertEqual(near["records"], [["XM1", "XM2"]])
-            for got, want in zip(near["pulled"], (-0.12, 0.15)):        # to within a pixel of the mouse
-                self.assertAlmostEqual(got, want, delta=2 / notes["px_per_um"])
+            for got, want in zip(near["pulled"], (-7, 8)):       # pixels, to within one of the mouse
+                self.assertAlmostEqual(got, want, delta=2)
             self.assertNotIn("X1", near["open"])
             self.assertEqual(near["broken"], 0)
             self.assertEqual(near["undone"], [True, []])

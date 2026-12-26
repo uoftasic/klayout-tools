@@ -510,7 +510,7 @@ def run():
         assert mv.mode_name() == MOVE_TOOL
         move.mouse_click_event(a.at, pya.ButtonState.LeftButton, True)
         mv.send_key_press_event(0x01000013, 0)
-        assert moved_y() == 0 and move.markers
+        assert moved_y() == 0 and move.body
         mv.send_key_press_event(0x01000004, 0)
         assert moved_y() == 5 and u.last.clean
         mw.cm_undo()
@@ -525,7 +525,7 @@ def run():
         mv.send_mouse_press_event(pixel(a.at), pya.ButtonState.LeftButton)
         mv.send_mouse_move_event(pixel(end), pya.ButtonState.LeftButton)
         move.preview()
-        assert moved_y() == 0 and len(move.markers) > 1
+        assert moved_y() == 0 and move.body and move.markers
         mv.send_mouse_release_event(pixel(end), pya.ButtonState.LeftButton)
         assert abs(moved_y() - 1800) <= 35 and u.last.clean, moved_y()
         mw.cm_undo()

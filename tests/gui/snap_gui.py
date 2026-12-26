@@ -61,8 +61,10 @@ def run():
             moving = sorted(tool._names())
             v.send_mouse_move_event(pixel(end), LEFT | keys)
             tool.preview()
+            ends = [at for _, _, both, owners in u.flights for at, owner in zip(both, owners) if owner == name]
+            on = all(where()[name].contains(at) for at in ends)
             snap = tool._snap()
-            held = {"moving": moving, "snap": snap.text() if snap else None, "markers": len(tool.markers),
+            held = {"moving": moving, "lines": on, "snap": snap.text() if snap else None, "markers": len(tool.markers),
                     "refused": [str(p) for p in tool.plans.values() if isinstance(p, Exception)]}
             if shot:
                 events(5)
@@ -78,7 +80,6 @@ def run():
         box = where()["XM1"] + where()["XM2"] + where()["XM3"]
         v.zoom_box(box.enlarged(2.0, 4.0))
         events()
-        notes["px_per_um"] = v.viewport_trans().mag
         actions.trigger("route.move_routed")
         tool = rui.plugin_of(v, move_ui.TOOL)
         start = where()
@@ -101,18 +102,19 @@ def run():
         events()
         notes["far"]["undone"] = where() == start
         # near it: onto it
-        off = (0.12, -0.15)
+        px = 1 / v.viewport_trans().mag         # um: how large the window is, and so the zoom, varies
+        off = (7 * px, -8 * px)
         to = beside("XM1", "XM2", "X1", off)
         notes["near"] = drag("XM2", to, shot=os.environ.get("SNAP_PNG"))
         x2 = where()["XM2"].center() - start["XM2"].center() - to
-        notes["near"].update(records=records(), pulled=[round(x2.x, 3), round(x2.y, 3)],
+        notes["near"].update(records=records(), pulled=[round(x2.x / px, 3), round(x2.y / px, 3)],
                              open=sorted(u.last.pairs), broken=len(u.last.abutments))
         mw.cm_undo()
         events()
         notes["near"]["undone"] = [where() == start, records()]
         # XM2 beside XM1 again, then XM3 beside XM2
         drag("XM2", to)
-        notes["third"] = drag("XM3", beside("XM2", "XM3", "X2", (-0.1, 0.1)))
+        notes["third"] = drag("XM3", beside("XM2", "XM3", "X2", (-6 * px, 6 * px)))
         notes["third"].update(records=records(), open=sorted(u.last.pairs), broken=len(u.last.abutments))
         # the row, by its middle device
         row = where()
@@ -140,7 +142,7 @@ def run():
         short = where()
         said = []
         with patch.object(tool, "mw", Mock(wraps=mw, message=lambda text, ms: said.append(text))):
-            notes["short"] = drag("XM2", beside("XM1", "XM2", "X1", (0.1, 0.1)))
+            notes["short"] = drag("XM2", beside("XM1", "XM2", "X1", (6 * px, 6 * px)))
         notes["short"].update(moved=sorted(moved(short)), said=said[-1], picked=tool.name)
         v.switch_mode("select")
     except Exception:          # noqa: BLE001
