@@ -9,6 +9,8 @@ The "Route" tool (toolbar) wires by hand, Altium-style
 * move: the wire follows the cursor from the last fixed point with one 90
   degree bend (round a wall if the bend can't be legal); red: only the part
   up to the wall is legal;
+* while a wire is drawn, the area its metal may not enter on its layer is shaded (``route.halo``), and a wire stopped
+  by a wall shows the gap with its value;
 * click: fixes that corner (the leg is inserted, one undo step); a click on
   another point on the net's metal (any layer) ends the wire there, with vias down
   or up as needed;
@@ -683,6 +685,28 @@ def _recheck():
 # preview colours per routing layer (the rest grey); illegal (cut short) legs are drawn red and dashed
 COLOURS = {"li": 0x9f6fff, "met1": 0x2f8fff, "met2": 0xff4fd0, "met3": 0x2fbf5f, "met4": 0xffa020,
            "metal1": 0x2f8fff, "metal2": 0xff4fd0, "metal3": 0x2fbf5f, "metal4": 0xffa020}
+LABEL_PX, LABEL_CHAR_PX = 14, 8              # the height of the text beside the cursor, the width of a character
+
+
+def _label(view, text, at, away=None, clear=0.0):
+    """A Marker with ``text`` beside ``at`` (DPoint), on the side away from the vector ``away`` and ``clear`` um off it:
+    black, or white where the view's background is dark, with an outline in the background's colour that keeps it
+    readable over a drawing."""
+    background = view.get_config("background-color")
+    dark = background.startswith("#") and sum(int(background[k:k + 2], 16) for k in (1, 3, 5)) < 3 * 128
+    px = view.box().width() / max(view.viewport_width(), 1)              # um
+    right, up = away is None or away.x <= 0, away is None or away.y <= 0
+    x = at.x + clear + 8 * px if right else at.x - clear - (len(text) * LABEL_CHAR_PX + 8) * px
+    y = at.y + clear + 6 * px if up else at.y - clear - (LABEL_PX + 6) * px
+    m = pya.Marker(view)
+    m.set_text(pya.DText(text, pya.DTrans(x, y), LABEL_PX * px, -1))
+    m.color = m.frame_color = 0xffffff if dark else 0x000000
+    m.halo, m.vertex_size, m.text_frame_enabled = 1, 0, False
+    return m
+
+
+HALO_COLOUR, HALO_DITHER = 0xc04040, 4       # where a wire's metal may not go
+GAP_COLOUR = 0xd02020                        # the gap at a wall
 # keys while wiring, all unbound in KLayout's default shortcuts (tests/gui checks): the digits pick the layer
 # (metal n, 0 for li), / or B flips the bend, Backspace takes a leg back. Esc is KLayout's Edit > Cancel, which
 # reaches the tool as drag_cancel.
@@ -703,6 +727,8 @@ class RoutePlugin(pya.Plugin):
         self.wiring = None
         self._wiring_cell = None
         self.markers = []
+        self.halo = []               # the shading of where the wire's metal may not go (``_draw_halo``)
+        self.halo_key = None         # the wire, grid and layer it was drawn for
         self.last = None             # the last cursor position
         self.maze_cursor = False
         self.ghost = None            # (connection key, connectivity result, previewed route)
@@ -735,6 +761,36 @@ class RoutePlugin(pya.Plugin):
                 m.line_style = 2
             self.markers.append(m)
 
+    def _draw_halo(self):
+        """Shade where the wire's metal may not go on its layer (RTE-1). Grown once for a wire, layer, width and window,
+        not on every mouse move; taken away when the wire ends."""
+        w = self.wiring
+        key = (id(w), w.builds, w.z) if w is not None else None
+        if key == self.halo_key:
+            return
+        self.halo, self.halo_key = [], key
+        if w is None:
+            return
+        for poly in w.halo().each():
+            m = pya.Marker(self.view)
+            m.set(poly.to_dtype(w.dbu))
+            m.color = m.frame_color = HALO_COLOUR
+            m.dither_pattern = HALO_DITHER
+            m.line_width = 1
+            m.vertex_size = 0
+            self.halo.append(m)
+
+    def _draw_gap(self, leg):
+        """The gap between a wire stopped at a wall and that wall, with its value."""
+        gap = self.wiring.gap(leg)
+        if gap is None:
+            return
+        line = pya.Marker(self.view)
+        line.set(gap.edge)
+        line.line_width, line.vertex_size = 2, 4
+        line.color = line.frame_color = GAP_COLOUR
+        self.markers += [line, _label(self.view, gap.text, gap.edge.p1, gap.edge.d(), self.wiring.width() / 2)]
+
     def _status(self, extra=""):
         w = self.wiring
         if w is None:
@@ -754,6 +810,7 @@ class RoutePlugin(pya.Plugin):
             self.wiring = None
             self._wiring_cell = None
             self._clear()
+            self._draw_halo()
             return False
         cv = self.view.active_cellview()
         if cv.cell is None or (self._wiring_cell is not None and (cv.index(), cv.cell.cell_index()) != self._wiring_cell):
@@ -784,6 +841,8 @@ class RoutePlugin(pya.Plugin):
                 self.stop()
                 return None
             self._draw(leg.boxes, leg.ok, ghost=self.maze_cursor)
+            self._draw_halo()
+            self._draw_gap(leg)
             return leg
         return None
 
@@ -814,6 +873,7 @@ class RoutePlugin(pya.Plugin):
         w = self.wiring
         preview = w.maze_to(at, self.destination, finish=self._at_destination(at), refresh=refresh)
         self.destination_preview = (at, preview)
+        self._draw_halo()
         self._draw(preview.first.boxes if preview.first else (), width=2)
         if preview.continuation:
             self._draw(preview.continuation.boxes, ghost=True, append=True)
@@ -889,6 +949,7 @@ class RoutePlugin(pya.Plugin):
         cv = self.view.active_cellview()
         self._wiring_cell = (cv.index(), cv.cell.cell_index())
         self.last = p
+        self._draw_halo()
         self._status()
         return True
 
@@ -932,6 +993,7 @@ class RoutePlugin(pya.Plugin):
         self.picking_destination = False
         self.destination = self.destination_preview = None
         self._clear()
+        self._draw_halo()
         _recheck()
 
     # -- events ---------------------------------------------------------------------------------------

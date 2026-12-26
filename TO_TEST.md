@@ -14,6 +14,11 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   bar reads well, one Undo takes it back. Try a device moved with KLayout's own Move, one that grows into its neighbour
   (refused by name), and a wire drawn by hand. Lead: `route/refit.py`, `changed` for the wrong device, `_cut` for too
   much taken away.
+- [ ] **Spacing halos in Route** (RTE-1): start a wire on met1 in the 5T OTA. Other nets' met1 is shaded red with round
+  corners, the wire's own net isn't; `2` shades met2 instead, `]` up to 4 µm widens the shading, right click and Esc
+  clear it. Push the wire against another net: the gap line and its label (`met1 space 0.18 (min 0.14)`) are readable on
+  a light and a dark background. Is the red too strong or too weak over a dense layout such as the buck, and does the
+  cursor keep up there? Leads: `HALO_COLOUR` and `HALO_DITHER` in `route/ui.py`, `route/halo.py`.
 - [ ] **Move with routing inside a block** (XM6 in `miller_output`, edited inside `ota_miller`): refused with a
   message naming `ota_miller` and the nets its wiring lands on; a device nothing above lands on (XM3 in
   `miller_input`) still moves and the top cell stays clean (RTE-3).

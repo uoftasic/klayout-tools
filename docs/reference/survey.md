@@ -72,7 +72,7 @@ Struck-through parts are built (see the roadmap's status table).
   latch-up checks for any layout; Ron/IR and gate RC for any net or device, not just HW_FET.
 - **Matching:** a constraint file checked against the layout; diffusion sharing in CC arrays; matched passives
   (resistor arrays, capacitor DACs); analog building blocks; mismatch estimates in reports.
-- **Editing UX and routing:** ~~live incomplete-nets~~, design-rule-driven halos, ~~click-and-route~~, symmetric
+- **Editing UX and routing:** ~~live incomplete-nets~~, ~~design-rule-driven halos~~, ~~click-and-route~~, symmetric
   editing, LVS debug aids.
 - ~~**Schematic-driven layout for sky130/gf180** inside KLayout, with ECO updates~~ (`sdl`); left: cross-probing with
   xschem, more device kinds.

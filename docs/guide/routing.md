@@ -27,6 +27,14 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Right click | Ends the wire (the legs stay), staying in Route for the next one |
 | Esc | Ends the wire and returns to Select, as KLayout's own drawing tools do (it is Edit > Cancel) |
 
+While a wire is being drawn, the places where its metal may not go on the active layer are shaded red: the metal of
+other nets grown by the spacing it asks for, with round corners as the DRC decks measure. That is 0.14 µm for sky130A
+met1 and 0.28 µm next to wide metal, more around MIM capacitors on their bottom plate's metal. The wire's own net is not
+shaded. A wire may touch the edge of the shading, so its outline shows the room there is. The shading and the router use
+the same obstacles and distances (`maze.Router.walls`); it changes with the layer and the wire's width, and goes when
+the wire ends. Where a wall stops the wire, a red line shows the gap that is left and a label its value and the
+minimum: `met1 space 0.18 (min 0.14)`. Wires move in steps of 0.05 µm, so the gap can be a little over the minimum.
+
 **Routing by the router:**
 
 | Do | What happens |

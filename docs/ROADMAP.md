@@ -152,7 +152,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| RTE-1 | Design-rule-driven halos while drawing, from tier-0 checks and the rule table | Planned | Should | 1 | — | — |
+| RTE-1 | Spacing halos in the Route tool: while a wire is drawn, the area its metal may not enter on the active layer is shaded, from the same obstacles and distances as the router (wide metal and MIM capacitors too); a wire stopped by a wall shows the gap and the minimum | Done | Should | — | — | [routing.md](guide/routing.md#in-klayout) |
 | RTE-2 | Maze workflow refinements after hands-on use: locking the destination, waypoints, finishing; preference for fewer bends or vias | Partial | Should | 0.5 | — | [routing.md](guide/routing.md#maze-routing-to-a-destination) |
 | RTE-3 | Move Routed: validate on working layouts (moves, blocked moves, Undo, DRC and LVS on both PDKs) and reconnect the dangling branches a move leaves (dead ends removed after a move and by Remove stubs, port labels on the device move with it, cut-and-rejoin of the device's own routing, guard-ring ties kept, base-layer checks; every sky130A OTA device and 20 of 30 small gf180mcuD moves clean in KLayout and Magic DRC and LVS, the rest refused with the reason; blocked moves and Undo checked in the GUI) | Done | Must | — | — | [routing.md](guide/routing.md#move-routed) |
 | RTE-4 | Keep routing after a PCell's contacts change: reconnect affected branches to valid contacts on the same net, flag what needs manual repair | Done | Should | — | — | [routing.md](guide/routing.md#reconnect-changed-devices) |
@@ -381,7 +381,7 @@ Summed from the item rows above (backlog and investigations not included):
 |---|---|---|
 | SCH | 3–3.5 | — |
 | PLC | 3 | — |
-| RTE | 10.25–13.75 | — |
+| RTE | 9.25–12.75 | — |
 | VER | 2.5–4 | — |
 | MAT | 6.75 | — |
 | GEN | 4.5 | — |
@@ -393,7 +393,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 58.85–71.85** | **1.25–1.75** |
+| **Total** | **about 57.85–70.85** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

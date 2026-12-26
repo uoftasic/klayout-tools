@@ -23,6 +23,9 @@ highest routing layer there), on that piece's net. Then:
 * ``set_width(um)`` / ``wider()`` / ``narrower()`` (RTE-11): the wire width of the next legs, on the
   ``WIDTHS`` ladder from the layers' minimum; ``None`` is the minimum. Committed legs keep theirs.
 
+``halo()`` is where the next leg's metal may not go on its layer, for the tool to shade, and ``gap(leg)`` the gap a
+stopped leg leaves to what stopped it (RTE-1).
+
 Legality is the router's (``maze.Router``): the grid of free nodes is built
 once, over a window round the start (``SPAN``), and again when the cursor
 leaves it.
@@ -34,6 +37,7 @@ from dataclasses import dataclass, field
 import klayout.db as db
 import numpy as np
 
+from . import halo as halos
 from .branches import Branch
 from .maze import NoRoute
 
@@ -54,6 +58,7 @@ class Leg:
     finish: bool = False                           # ends on existing metal of the net
     shapes: dict = field(default_factory=dict)      # cleaned maze preview, reused at commit
     boxes: list = field(default_factory=list)      # [(layer name, DBox)] for drawing
+    ahead: tuple = None                            # the node (z, y, x) a wall kept it from, where it stopped at one
 
 
 @dataclass
@@ -101,6 +106,7 @@ class Wiring:
         self.anchor = (self.z, at)                       # where the start piece is, to find it again
         self.flipped = False
         self.legs = []                                   # [(start (z, Point), [(layer name, Shape)])]
+        self.builds = 0                                  # how often the grid was built: ``halo`` changes with it
         self.branch = None
         self.done = False
         p = at.to_itype(self.dbu)
@@ -142,6 +148,8 @@ class Wiring:
         self.x0, self.y0 = r.x0, r.y0
         self.own_plates = r.own_plates
         self.wire_free = ~self.wire
+        self.builds += 1
+        self._walls = {}
 
     def _use(self):
         """The router's grid origin set to this wire's (another route may have moved it)."""
@@ -156,6 +164,26 @@ class Wiring:
             return r._new_violations(shapes)
         finally:
             r.own_plates = kept
+
+    def walls(self):
+        """What the next leg keeps away from on its layer (``halo.Wall``), in the window of the grid."""
+        if self.z not in self._walls:
+            self._walls[self.z] = self.r.walls(self.z, self.own[self.z], self.others[self.z], self.window)
+        return self._walls[self.z]
+
+    def halo(self):
+        """Where the next leg's metal may not go on its layer, as a Region (dbu): the other nets' metal grown by the
+        spacing it asks for, and MIM capacitors by theirs. It changes with the layer and with ``builds``."""
+        return halos.halo(self.walls(), self.window)
+
+    def gap(self, leg):
+        """The ``halo.Gap`` between a leg that stopped at a wall and that wall; None for another leg."""
+        if leg.ahead is None or not leg.path or leg.path[-1][0] != leg.ahead[0] or leg.ahead[0] != self.z:
+            return None
+        half = self.r.layers[self.z].w // 2
+        end, ahead = (db.Box(p, p).enlarged(half, half) for p in
+                      (self._point(*leg.path[-1][1:]), self._point(*leg.ahead[1:])))
+        return halos.gap(self.walls(), self.r.layers[self.z].name, end, ahead, self.dbu)
 
     def _index(self, p):
         """(y, x) of the node nearest a DPoint or Point."""
@@ -612,6 +640,11 @@ class Wiring:
             if snapped is None:
                 leg.ok = False
                 return self._dress(leg, [(z0,) + a] + lead)
+            dy, dx = b[0] - snapped[0], b[1] - snapped[1]
+            if dy or dx:                  # the cursor is over a wall: every node nearer to it is too close to one
+                step = (dy > 0) - (dy < 0), (dx > 0) - (dx < 0)
+                leg.ahead = (z, snapped[0] + (step[0] if abs(dy) >= abs(dx) else 0),
+                             snapped[1] + (step[1] if abs(dx) > abs(dy) else 0))
             b = snapped
         if maze:
             blocked_cuts = (tuple(lead_cuts.items()) if lead_cuts else ()) + tail_cuts
@@ -619,6 +652,7 @@ class Wiring:
                 path = self._maze_leg(z, a, b, blocked_cuts=blocked_cuts)
             except NoRoute:
                 leg.ok = leg.finish = False
+                leg.ahead = None
                 return self._dress(leg, [(z0,) + a])
             leg.path = [(z0,) + a] + lead + path + tail
             result = self.r._geometry(leg.path, self.own, self.others, self.net, self.window)
@@ -635,11 +669,11 @@ class Wiring:
                 best = nodes
                 break
             if o == order:
-                partial = nodes[:n]
+                partial, ahead = nodes[:n], nodes[n]
         if best is None:
             best = self._detour(z, a, b)
         if best is None:
-            best, leg.ok, leg.finish, tail = partial, False, False, []
+            best, leg.ok, leg.finish, tail, leg.ahead = partial, False, False, [], ahead
         return self._dress(leg, [(z0,) + a] + lead + best + tail)
 
     def _dress(self, leg, path):

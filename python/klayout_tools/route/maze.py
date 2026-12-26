@@ -50,6 +50,7 @@ from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS as DEFAULT_LAYERS
 
 from .branches import Branch, ownership
+from .halo import Wall
 
 # cost per um along x and along y
 COST = {"li": (4.0, 4.0), "met1": (1.5, 1.5), "met2": (3.0, 1.0), "met3": (1.0, 3.0), "met4": (3.0, 1.0),
@@ -333,14 +334,41 @@ class Router:
             near = xs[None, :] ** 2 + ys[:, None] ** 2 < space * space
             mask[j0:j1 + 1, i0:i1 + 1] |= near
 
-    def _obstacles(self, layer, others, grow_narrow, mask, grow_extra=0):
+    def _metal_walls(self, layer, others):
+        """The Walls of other nets' metal on ``layer``: the wide-metal spacing next to wide shapes and wide wires."""
         for b in self._boxes(others):
             wide = layer.wide_wire or min(b.width(), b.height()) >= layer.wide
-            space = (layer.s_wide if wide else layer.s) + grow_extra
-            if layer.name in self.square_metals:
-                self._mark(mask, b, grow_narrow + space)
+            yield Wall(b, layer.s_wide if wide else layer.s, layer.name in self.square_metals)
+
+    def _plate_walls(self, mim, caps):
+        """The Walls that keep metal of the bottom plate's layer away from the capacitors ``caps`` (Region)."""
+        for bx in self._boxes(caps):
+            yield Wall(bx.enlarged(mim.grow, mim.grow), mim.space - mim.grow, what="a MIM capacitor", inside=mim.grow)
+        if mim.plate_space and not caps.is_empty():
+            for bx in self._boxes(self._region(mim.metal).interacting(caps)):       # Magic grows the drawn plate square
+                yield Wall(bx, mim.plate_space, True, "a MIM bottom plate")
+
+    def walls(self, z, own, others, window):
+        """[Wall]: what the wires of layer ``z`` keep away from in ``window`` (dbu Box): the metal ``others`` (Region)
+        and the MIM capacitors that don't sit on ``own``, the net's metal on that layer."""
+        layer = self.layers[z]
+        out = list(self._metal_walls(layer, others))
+        for mim in self.mims:
+            if mim.metal == layer.name:
+                near = self._capacitors(mim).interacting(db.Region(window.enlarged(mim.space, mim.space)))
+                out += self._plate_walls(mim, near.not_interacting(own))
+        return out
+
+    def _mark_walls(self, mask, walls, inner):
+        """Set the nodes where a square of half-size ``inner`` is too close to one of ``walls``."""
+        for wall in walls:
+            if wall.square:
+                self._mark(mask, wall.box, inner + wall.space)
             else:
-                self._keep_away(mask, b, grow_narrow, space)
+                self._keep_away(mask, wall.box, inner, wall.space)
+
+    def _obstacles(self, layer, others, inner, mask):
+        self._mark_walls(mask, self._metal_walls(layer, others), inner)
 
     def _near_contacts(self, others, shape):
         """The nodes (bool, of ``shape``) where a wire leaves no track free between itself and the metal of a placed
@@ -490,22 +518,13 @@ class Router:
 
     def _off_plate(self, z, mim, caps, wire, via):
         """Keep the wires and via pads of layer ``z`` away from the capacitors ``caps`` (Region)."""
-        L, V = self.layers, self.vias
-        for bx in self._boxes(caps):
-            bx, space = bx.enlarged(mim.grow, mim.grow), mim.space - mim.grow
-            self._keep_away(wire[z], bx, L[z].w // 2, space)
-            if z < len(V):
-                self._keep_away(via[z], bx, V[z].pad[0], space)
-            if z > 0:
-                self._keep_away(via[z - 1], bx, V[z - 1].pad[1], space)
-        if mim.plate_space and not caps.is_empty():
-            # Magic grows the drawn plate square
-            for bx in self._boxes(self._region(mim.metal).interacting(caps)):
-                self._mark(wire[z], bx, L[z].w // 2 + mim.plate_space)
-                if z < len(V):
-                    self._mark(via[z], bx, V[z].pad[0] + mim.plate_space)
-                if z > 0:
-                    self._mark(via[z - 1], bx, V[z - 1].pad[1] + mim.plate_space)
+        V = self.vias
+        walls = list(self._plate_walls(mim, caps))
+        self._mark_walls(wire[z], walls, self.layers[z].w // 2)
+        if z < len(V):
+            self._mark_walls(via[z], walls, V[z].pad[0])
+        if z > 0:
+            self._mark_walls(via[z - 1], walls, V[z - 1].pad[1])
 
     def mim_errors(self, shapes, metal=None):
         """[(rule text, DBox)]: pieces of ``shapes`` ({layer name: Region}) too close to a MIM capacitor: metal of its
