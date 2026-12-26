@@ -174,6 +174,38 @@ class TestReport(unittest.TestCase):
         r = results.to_rdb(rdb.ReportDatabase("live"), "TOP", res)
         self.assertEqual([c.name() for c in r.each_category()], ["T0 met1 space < 0.14"])
         self.assertEqual(r.num_items(), 1)
+        item = next(r.each_item())                              # the measured value is in the entry, not the category
+        self.assertEqual([v.string() for v in item.each_value() if v.is_string()], ["met1 space 0.10 (min 0.14)"])
+
+    def test_deck_entries_stay_as_they_are(self):
+        import klayout.rdb as rdb
+        from klayout_tools.verify import results
+        marker = db.DEdgePair(db.DEdge(0, 0, 0, 1), db.DEdge(0.1, 1, 0.1, 0))
+        for tier, name in ((1, "T1 m1.2"), (results.RUST_TIER, "RustDRC m1.2")):
+            r = results.to_rdb(rdb.ReportDatabase("live"), "TOP", {tier: [("m1.2", marker)]})
+            self.assertEqual([c.name() for c in r.each_category()], [name])
+            self.assertFalse([v for v in next(r.each_item()).each_value() if v.is_string()])
+
+    def test_measured(self):
+        """The distance the check measured: straight across, corner to corner, and never the minimum itself."""
+        from klayout_tools.verify import results
+
+        def pair(*c):
+            return db.DEdgePair(db.DEdge(*c[:4]), db.DEdge(*c[4:]))
+
+        side, corner = pair(0, 0, 0, 1, 0.1, 1, 0.1, 0), pair(1, 0.949, 1, 1, 1.07, 1.121, 1.07, 1.07)
+        offset = pair(0, 0, 0, 1, 0.1, 3, 0.1, 0.9)             # facing each other over 0.1 um only
+        point = pair(1, 1, 1, 1, 1.12, 1.12, 1.12, 1.12)        # what the check leaves just under the rule: two points
+        for rule, shape, text in (
+                ("met1 space < 0.14", side, "met1 space 0.10 (min 0.14)"),
+                ("met1 space < 0.14", corner, "met1 space 0.099 (min 0.14)"),
+                ("Metal1 width < 0.23", offset, "Metal1 width 0.10 (min 0.23)"),
+                ("li space < 0.17", point, "li space 0.169 (min 0.17)"),            # 0.1697, not "0.17 (min 0.17)"
+                ("met5 width < 1.6", side, "met5 width 0.10 (min 1.60)"),
+                ("PCell failed: no PCell x", db.DBox(0, 0, 1, 1), "PCell failed: no PCell x"),
+                ("PCell failed: a < b", db.DBox(0, 0, 1, 1), "PCell failed: a < b"),
+                ("PCell failed: a < 2", db.DBox(0, 0, 1, 1), "PCell failed: a < 2")):
+            self.assertEqual(results.describe(rule, shape), text)
 
 
 class TestPcellFailures(unittest.TestCase):

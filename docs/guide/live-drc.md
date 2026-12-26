@@ -17,9 +17,11 @@ Live updates replace markers near the changed geometry. When a move spans severa
 positions each get a check halo, and markers between them stay as they were. **DRC visible area** checks the
 whole viewport, including pads away from the edit.
 
-Violations show as red markers on the canvas. Zoom in to see short rule names beside them. The Marker Browser
+Violations show as red markers on the canvas. Zoom in to see labels beside them: the measured and the smallest
+allowed value for tier 0 (`met1 space 0.10 (min 0.14)`), the short rule name for the deck (`m1.2`). The Marker Browser
 shows the results
-with categories `T0 <layer> width/space < x` and `T1 <deck rule>`. The
+with categories `T0 <layer> width/space < x` and `T1 <deck rule>`. A tier-0 entry also has the measured value; its
+category stays the same from check to check. The
 PDK is the layout's technology, then `$PDK`: sky130A (`sky130A_mr.drc`) and
 gf180mcuD (`gf180mcu.drc`, decks=all,-density, variant D).
 
@@ -156,8 +158,8 @@ QT_QPA_PLATFORM=offscreen PDK=sky130A LV_BENCH_OUT=/tmp/live-drc-timing.json \
 - the tier as the line style: tier 0 (fast, provisional) dashed, the deck (confirmed) solid;
 - each marker in the colour of the layer it is about (as the layer list shows it), with a bold hatch and a red
   halo, so the offending layer reads at a glance;
-- Implemented short rule labels (`m1.2`, `via.4a`) next to markers when zoomed in. The Marker Browser keeps
-  the full text.
+- Implemented short rule labels (`m1.2`, `via.4a`) next to markers when zoomed in, and measured values for tier 0. The
+  Marker Browser keeps the full text.
 
 **While moving.** The native KLayout Move commits its geometry on release. Live DRC sees that edit on the next
 poll. [Move Routed](routing.md#move-routed) previews a linked device and route changes on a copy of the layout

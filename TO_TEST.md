@@ -38,6 +38,9 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **A diagonal gap** (VER-1): with Live DRC on, move a met1 square so that only its corner comes near another's, 0.07
   um away in x and in y: the marker appears at once (tier 0) and stays when the deck has run. Lead:
   `verify/tier0.py`.
+- [ ] **Measured values** (VER-1): zoomed in, the label beside that marker says `met1 space 0.099 (min 0.14)`, and so
+  does its entry in the Marker Browser (Info box), under the category `T0 met1 space < 0.14`. Crowded labels should still be
+  readable where many markers are close together. Lead: `results.describe`, `ui.LiveDRC._draw_labels`.
 
 ## Placement (PLC-1, PLC-2, PLC-3, SCH-4)
 

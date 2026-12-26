@@ -24,6 +24,7 @@ TICK_MS = 150
 MAX_VIEW_UM = 300.0
 MIN_AREA_UM = 5.0
 LABEL_MIN_PX_PER_UM = 12
+LABEL_CHAR_PX = 8               # about the width of a character of a label
 
 
 class LiveDRC:
@@ -366,11 +367,12 @@ class LiveDRC:
                 if not bounds.touches(box):
                     continue
                 x, y = bounds.left, bounds.top
-                slot = (int((x - box.left) * scale / 90), int((y - box.bottom) * scale / 22))
-                if slot in occupied:
+                name = results.describe(rule, shape) if tier == 0 else rule.split()[0].rstrip(":")
+                column, row = int((x - box.left) * scale / 90), int((y - box.bottom) * scale / 22)
+                slots = {(column + k, row) for k in range(1 + int(len(name) * LABEL_CHAR_PX / 90))}
+                if slots & occupied:
                     continue
-                occupied.add(slot)
-                name = rule.split(" < ", 1)[0] if tier == 0 else rule.split()[0].rstrip(":")
+                occupied |= slots
                 text = pya.DText(name, pya.DTrans(x, y + 4 / scale), 12 / scale, -1)
                 marker = pya.Marker(view)
                 marker.set_text(text)

@@ -174,7 +174,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 
 | ID | Item | Status | Priority | Effort | Needs | Details |
 |---|---|---|---|---|---|---|
-| VER-1 | Live DRC, the quick checks and the deck (done: tier 0 finds corner-to-corner gaps and necks as the decks do; left: Magic rule comparison beyond spacing, deck groups by changed layer, more tier-0 rules (enclosure, area, notch, wide spacing), marker styling) | Partial | Should | 1–2 | — | [live-drc.md](guide/live-drc.md#performance-and-remaining-work) |
+| VER-1 | Live DRC, the quick checks and the deck (done: tier 0 finds corner-to-corner gaps and necks as the decks do, and its labels and entries give the measured value; left: Magic rule comparison beyond spacing, deck groups by changed layer, more tier-0 rules (enclosure, area, notch, wide spacing), marker styling) | Partial | Should | 1–2 | — | [live-drc.md](guide/live-drc.md#performance-and-remaining-work) |
 | VER-2 | Live checks on large layouts: cache terminals, measure, then incremental or off-thread checks if needed | Partial | Should | 0.5–1 | S-3 | [live-performance.md](design/live-performance.md) |
 | VER-3 | LVS debug aids: short locator (shortest path between two nets), open locator, per-device parameter differences on the layout (against the schematic link) | Done | Should | — | — | [schematic.md](guide/schematic.md#in-klayout-the-klayout-tools-menu) |
 | VER-4 | On-demand LVS in the Verify tab, with a mismatch list that cross-highlights nets | Done | Should | — | — | [lvs.md](guide/lvs.md#on-demand-in-klayout) |
