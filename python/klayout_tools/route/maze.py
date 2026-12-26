@@ -810,31 +810,29 @@ class Router:
             if _budget is not None:
                 _budget[0] = max(0, _budget[0] - expanded)
 
-    def _geometry(self, path, own, others, net_name, window):
-        """The metal of ``path`` (nodes (z, y, x), neighbours or vias), cleaned up against ``own`` and checked."""
-        shapes, out = self._draw(path, net_name)
+    def _geometry(self, path, own, others, net_name, window, corners=None):
+        """The metal of ``path`` (nodes (z, y, x), neighbours or vias), cleaned up against ``own`` and checked.
+        ``corners``: where it is drawn, if not on the nodes."""
+        shapes, out = self._draw(corners or self.corners(path), net_name)
         self._clean(shapes, own, others)
         out.shapes = shapes
         out.violations = self._new_violations(shapes)
         return out
 
-    def _draw(self, path, net_name=""):
-        """({layer name: Region}, Route without shapes) of a path, as drawn: wires and vias, no clean-up."""
-        L, V, p = self.layers, self.vias, self.p
+    def _draw(self, corners, net_name=""):
+        """({layer name: Region}, Route without shapes) of a wire along ``corners`` ([(layer index, Point)]), as drawn:
+        wires and vias, no clean-up."""
+        L, V = self.layers, self.vias
         dbu = self.ly.dbu
         shapes = {}
 
         def add(name, box):
             shapes.setdefault(name, db.Region()).insert(box)
 
-        def node(y, x):
-            return db.Point(self.x0 + x * p, self.y0 + y * p)
-
-        out = Route(net_name, landings=tuple(node(y, x).to_dtype(dbu) for _, y, x in (path[0], path[-1])),
-                    width=self.width)
-        out.centreline = self.centreline(path)
-        runs, changes = [[path[0]]], []
-        for q in path[1:]:
+        out = Route(net_name, landings=tuple(at.to_dtype(dbu) for _, at in (corners[0], corners[-1])), width=self.width)
+        out.centreline = self.centreline(corners)
+        runs, changes = [[corners[0]]], []
+        for q in corners[1:]:
             if q[0] == runs[-1][-1][0]:
                 runs[-1].append(q)
             else:
@@ -843,9 +841,8 @@ class Router:
         for run in runs:
             z = run[0][0]
             hw = L[z].w // 2
-            corners = [run[0]] + [q1 for q0, q1, q2 in zip(run, run[1:], run[2:])
-                                  if (q1[1] - q0[1], q1[2] - q0[2]) != (q2[1] - q1[1], q2[2] - q1[2])] + [run[-1]]
-            stretches = [(node(*c0[1:]), node(*c1[1:])) for c0, c1 in zip(corners, corners[1:])]
+            points = [at for _, at in run]
+            stretches = list(zip(points, points[1:])) or [(points[0], points[0])]
             leans = [False] + [a.x != b.x and a.y != b.y for a, b in stretches] + [False]
             for k, (a, b) in enumerate(stretches):
                 out.length += a.distance(b) * dbu
@@ -864,7 +861,7 @@ class Router:
         for q0, q1 in changes:                       # a via between the two layers
             lo = min(q0[0], q1[0])
             v = V[lo]
-            c = node(q1[1], q1[2])
+            c = q1[1]
             cuts = [db.Box(db.Point(c.x + ox, c.y + oy), db.Point(c.x + ox, c.y + oy)).enlarged(v.size // 2,
                                                                                                 v.size // 2)
                     for ox in v.offsets() for oy in v.offsets()]
@@ -879,17 +876,20 @@ class Router:
             out.vias += 1
         return shapes, out
 
-    def centreline(self, path):
-        """[(layer name, x, y)] in dbu of a path's ends, corners and vias (both ends of each), on the grid
-        ``_draw`` uses: what ``Branch.insert`` records so the leg can be redrawn after a drag (RTE-10)."""
-        L, p = self.layers, self.p
+    def centreline(self, corners):
+        """[(layer name, x, y)] of ``corners``: what ``Branch.insert`` records so the leg can be redrawn after a drag
+        (RTE-10)."""
+        return [(self.layers[z].name, at.x, at.y) for z, at in corners]
+
+    def corners(self, path):
+        """[(layer index, Point)] of a path's ends, bends and vias (both ends of each), in dbu."""
         out = []
         for k, q in enumerate(path):
             if 0 < k < len(path) - 1:
                 a, b = path[k - 1], path[k + 1]
                 if a[0] == q[0] == b[0] and (q[1] - a[1], q[2] - a[2]) == (b[1] - q[1], b[2] - q[2]):
                     continue                     # the middle of a straight run
-            out.append((L[q[0]].name, self.x0 + q[2] * p, self.y0 + q[1] * p))
+            out.append((q[0], db.Point(self.x0 + q[2] * self.p, self.y0 + q[1] * self.p)))
         return out
 
     def _clean(self, shapes, own, others):

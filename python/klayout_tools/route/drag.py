@@ -212,10 +212,14 @@ def _group(nodes, i, step):
 
 
 def perpendicular(chain, run, delta, pitch):
-    """``delta`` (a Vector, dbu) cut to its part across run ``run``, snapped to ``pitch`` (dbu)."""
+    """``delta`` (a Vector, dbu) cut to its part across run ``run``, so that it ends on a multiple of ``pitch`` (dbu) or
+    in line with another run of the wire, which can lie between those (a wire drawn along a wall, RTE-22)."""
     a, b = chain.nodes[run][1], chain.nodes[run + 1][1]
-    d = delta.y if a.y == b.y else delta.x
-    d = int(round(d / pitch)) * pitch
+    across = "y" if a.y == b.y else "x"
+    at = getattr(a, across)
+    to = at + getattr(delta, across)
+    places = {int(round(to / pitch)) * pitch, at} | {getattr(p, across) for _, p in chain.nodes}
+    d = min(places, key=lambda place: (abs(place - to), place != at)) - at
     return db.Vector(0, d) if a.y == b.y else db.Vector(d, 0)
 
 
@@ -258,9 +262,9 @@ def redraw(layout, cell, table, chain, nodes, square_metals=None, layers=None):
     own, on a copy of the layout; the live layout is not changed. ``layers``: the metals the router may use, when not
     its usual ones."""
     dbu = layout.dbu
-    pitch = int(round(PITCH / dbu))
-    if any(p.x % pitch or p.y % pitch for _, p in nodes):
-        raise DragError("this wire is off the routing grid")
+    grid = int(round(table.grid / dbu))
+    if any(p.x % grid or p.y % grid for _, p in nodes):
+        raise DragError("this wire is off the manufacturing grid")
     if square_metals is None:           # as the Route tool measured a wire with a 45 degree stretch
         leans = any(a[0] == b[0] and slanted(a[1], b[1]) for a, b in zip(nodes, nodes[1:]))
         square_metals = ("met1",) if table.name == "sky130A" and not leans else ()
@@ -297,12 +301,10 @@ def redraw(layout, cell, table, chain, nodes, square_metals=None, layers=None):
                     nets.setdefault(net.cluster_id, net)
         own = [router._own(list(nets.values()), layer.name) for layer in router.layers]
         others = [(router._region(layer.name) - own[z]).merged() for z, layer in enumerate(router.layers)]
-        router.x0 = router.y0 = 0
 
         def draw(centreline):
             """The centreline's metal, cleaned up, and its problems as {key: (rule text, where)}."""
-            path = [(index[name], p.y // pitch, p.x // pitch) for name, p in centreline]
-            drawn, _ = router._draw(path)
+            drawn, _ = router._draw([(index[name], p) for name, p in centreline])
             router._clean(drawn, own, others)
             found = list(router._new_violations(drawn))
             for z, layer in enumerate(router.layers):

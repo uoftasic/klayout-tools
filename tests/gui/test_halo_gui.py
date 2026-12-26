@@ -15,7 +15,7 @@ from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
-MET1, MET2 = ["(3.86,-0.14;4.74,0.74)"], ["(2.86,1.86;5.14,3.14)"]
+MET1, MET2 = ["(3.875,-0.14;4.755,0.74)"], ["(2.86,1.86;5.14,3.14)"]
 
 
 @unittest.skipUnless(shutil.which("klayout") and shutil.which("xvfb-run") and os.path.isdir(SALT),
@@ -36,7 +36,9 @@ class TestHaloGui(unittest.TestCase):
         # pad c of the other net, not the wire's own pads a and b
         self.assertEqual(notes["start"], [1, 1, MET1])
         self.assertEqual(notes["moved"], [0, 1, MET1])                  # 30 mouse moves, nothing grown again
-        self.assertRegex(notes["wall"][0], r"^met1 space 0\.1\d+ \(min 0\.14\)$")
+        self.assertEqual(notes["wall"][0], "met1 space 0.14 (min 0.14)")
+        self.assertEqual(notes["at the wall"], [[3.875], "met1 space 0.14 (min 0.14)"])       # RTE-22
+        self.assertEqual(notes["undone"], 0)
         self.assertIsNone(notes["open"])
         self.assertEqual(notes["met2"], [1, 1, MET2])
         self.assertEqual(notes["wider"][1:], [1, MET1])

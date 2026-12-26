@@ -146,8 +146,8 @@ class TestDrag(unittest.TestCase):
         r = route.Router(self.layout, self.top, T)
         r.x0 = r.y0 = 0
         z = {layer.name: k for k, layer in enumerate(r.layers)}
-        shapes, _ = r._draw([(z["met2"], y // r.p, 1000 // r.p), (z["met2"], y // r.p, x // r.p),
-                             (z["met1"], y // r.p, x // r.p)])
+        shapes, _ = r._draw([(z["met2"], self.db.Point(1000, y)), (z["met2"], self.db.Point(x, y)),
+                             (z["met1"], self.db.Point(x, y))])
         Branch(self.layout, self.top, T).insert(shapes)
         chain, run = drag.pick(self.layout, self.top, T, self.db.DPoint(x / 1000, 1.6))
         plan = drag.plan_drag(self.layout, self.top, T, chain, run, self.db.Vector(-500, 0))

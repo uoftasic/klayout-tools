@@ -36,7 +36,7 @@ def run():
         ly = cv.layout()
         top = cv.cell = ly.create_cell("t")
         # a net on two pads of met1, and a third pad of another net between them; met2 of that net higher up
-        for name, x, y, net in (("a", 0, 0, "N"), ("b", 8, 0, "N"), ("c", 4, 0, "M")):
+        for name, x, y, net in (("a", 0, 0, "N"), ("b", 8, 0, "N"), ("c", 4.015, 0, "M")):       # c off the nodes
             pad = ly.create_cell("pad_" + name)
             pad.shapes(ly.layer(68, 20)).insert(pya.DBox(0, 0, 0.6, 0.6))
             inst = top.insert(pya.DCellInstArray(pad.cell_index(), pya.DTrans(pya.DVector(x, y))))
@@ -96,6 +96,21 @@ def run():
         if os.environ.get("HALO_PNG"):
             events()
             mw.grab().save(os.environ["HALO_PNG"])
+        click(3.95, 0.3)                     # ended there: the wire's right side, and still the same text
+        move(3.95, 0.3)
+        wires = [s.dbbox().right for s in top.shapes(ly.layer(68, 20)).each()]
+        notes["at the wall"] = [[round(x, 3) for x in wires], gaps[-1]]
+        undo = mw.menu().action("edit_menu.undo")
+        for _ in range(100):                 # KLayout enables it up to 0.15 s after the edit
+            if undo.is_enabled():
+                break
+            events()
+        undo.trigger()
+        events()
+        notes["undone"] = top.shapes(ly.layer(68, 20)).size()
+        click(2, 1.8, pya.ButtonState.RightButton)
+        click(0.3, 0.3)
+        look()
         move(2, 1.5)
         notes["open"] = gaps[-1]
         tool.key_event(0x32, 0)              # 2: met2

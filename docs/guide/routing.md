@@ -35,7 +35,14 @@ met1 and 0.28 µm next to wide metal, more around MIM capacitors on their bottom
 shaded. A wire may touch the edge of the shading, so its outline shows the room there is. The shading and the router use
 the same obstacles and distances (`maze.Router.walls`); it changes with the layer and the wire's width, and goes when
 the wire ends. Where a wall stops the wire, a red line shows the gap that is left and a label its value and the
-minimum: `met1 space 0.18 (min 0.14)`. Wires move in steps of 0.05 µm, so the gap can be a little over the minimum.
+minimum: `met1 space 0.14 (min 0.14)`.
+
+In the open a wire moves in steps of 0.05 µm. Beside a wall it goes on to where the spacing is just kept, on the
+manufacturing grid (0.005 µm): move the cursor onto the wall, or to within half the last step of that place. The run
+beside the wall lies there over its whole length, and the next leg goes on from there, so a wire can be drawn along
+other metal at the exact minimum, wide metal and MIM capacitors included. The same holds for legs with 45° bends. What
+stays on the 0.05 µm steps: vias, the maze route on Ctrl, and a run that starts away from the wall, straight along it.
+Where a gap is so narrow that no step lies in it, the wire does not go in.
 
 ### 45° bends
 
@@ -279,6 +286,11 @@ engines. On gf180mcuD the same greedy clicking wires 16 of 17 legally and leaves
 metal1 spacing; a person would take a different path or Ctrl+click first). `tests/gui` runs the tool under Xvfb:
 a Ctrl+click routes one flight line and undo takes it back, a wire drawn by hand closes a cut track, Route all
 closes every open.
+
+Wires at the exact spacing (`tests/route/test_exact.py`): walls at every offset to the steps, thin and wide wires, wide
+metal, two walls in a corner and 45° bends, on both PDKs. In 5,098 legs drawn at random on the 5T OTAs none that left
+the steps was too close to another net. Wires drawn with the mouse up to a met2 (metal2) wire of the 5T OTA, along it
+and away lie at 0.140 µm (0.280 µm) and are clean in KLayout and Magic DRC.
 
 ## Why not klink's router
 
@@ -551,7 +563,8 @@ Whole-net unroute, trimming obsolete wire stubs, and ECO rip-up are follow-ups.
 Choose **Drag route segment** in **klayout-tools > More tools > Route** or the sidebar's Route folder (RTE-10).
 Hovering outlines the run a press takes: the straight piece of a routed wire between two bends. Press on it and
 drag, or click it and move the cursor: the run moves across itself only, in steps of the routing grid
-(0.05 µm), with the vias at its corners, and the two runs on either side get longer or shorter. Once the cursor
+(0.05 µm) or in line with another run of the wire, with the vias at its corners, and the two runs on either side get
+longer or shorter. Once the cursor
 rests, the wire is drawn again as the router draws a leg (notches, corner gaps and necks filled) and checked:
 green when clean, red with the problem marked otherwise. The checks are the router's own (width, spacing and
 minimum area against the metal around it), cut spacing for vias that move, no short to another net, and every

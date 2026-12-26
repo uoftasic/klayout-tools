@@ -263,7 +263,7 @@ class TestNeighbouringViaArrays(unittest.TestCase):
         r.x0 = r.y0 = 0
         path = [(z2, 0, x) for x in range(0, 11)] + [(z3, 0, 10)] + [(z3, 0, x) for x in range(11, 49)] + \
             [(z2, 0, 48)]
-        shapes, out = r._draw(path)
+        shapes, out = r._draw(r.corners(path))
         self.assertEqual(out.vias, 2)
         self.assertGreater(shapes["via2"].count(), 1)
         self.assertEqual(self._space_errors(shapes["via2"], T, "via2", ly.dbu), 0)

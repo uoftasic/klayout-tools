@@ -16,7 +16,7 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   much taken away.
 - [ ] **Spacing halos in Route** (RTE-1): start a wire on met1 in the 5T OTA. Other nets' met1 is shaded red with round
   corners, the wire's own net isn't; `2` shades met2 instead, `]` up to 4 µm widens the shading, right click and Esc
-  clear it. Push the wire against another net: the gap line and its label (`met1 space 0.18 (min 0.14)`) are readable on
+  clear it. Push the wire against another net: the gap line and its label (`met1 space 0.14 (min 0.14)`) are readable on
   a light and a dark background. Is the red too strong or too weak over a dense layout such as the buck, and does the
   cursor keep up there? Leads: `HALO_COLOUR` and `HALO_DITHER` in `route/ui.py`, `route/halo.py`.
 - [ ] **`V` and Shift+`V` in Route** (RTE-18): draw a wire on met1, press `V` with the cursor in the open: the leg is
@@ -34,6 +34,10 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   transistor of the 5T OTA with KLayout's Move: with flight lines on the screen they follow it, and Esc puts them back.
   **Show spacing while editing** (More tools > Route) switches it off. Leads: `route/native_ui.py` (`SLOW_MS`, `LINES`),
   `route/clearance.py`.
+- [ ] **Along a wall in Route** (RTE-22): on the 5T OTA, draw a met2 wire onto the shading of another wire and click:
+  the label says `met2 space 0.14 (min 0.14)`. Go on upwards beside it, then away. Does the wire lie where you expect,
+  and is the pull to the wall in the way when you want to stop a little before it? Run Verify > DRC visible area on it.
+  Then drag that run with Drag route segment. Lead: `Wiring._to_wall` in `route/interactive.py`.
 - [ ] **Move with routing inside a block** (XM6 in `miller_output`, edited inside `ota_miller`): refused with a
   message naming `ota_miller` and the nets its wiring lands on; a device nothing above lands on (XM3 in
   `miller_input`) still moves and the top cell stays clean (RTE-3).
