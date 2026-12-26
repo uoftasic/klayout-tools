@@ -19,6 +19,8 @@ highest routing layer there), on that piece's net. Then:
 * ``layer(+1 / -1)``, ``layer_numbered(n)`` (metal n, 0 for li): the next
   leg on another layer, through the via stack at the last fixed point
   (refused where a via would break a rule);
+* ``via_leg(cursor, +1 / -1)`` (RTE-18): the leg to the cursor with a via to the next layer at its end, for
+  ``commit_leg`` to insert as one leg; refused, with the reason, where that via can't be;
 * ``back()``: takes the last leg out again;
 * ``set_width(um)`` / ``wider()`` / ``narrower()`` (RTE-11): the wire width of the next legs, on the
   ``WIDTHS`` ladder from the layers' minimum; ``None`` is the minimum. Committed legs keep theirs.
@@ -59,6 +61,7 @@ class Leg:
     shapes: dict = field(default_factory=dict)      # cleaned maze preview, reused at commit
     boxes: list = field(default_factory=list)      # [(layer name, DBox)] for drawing
     ahead: tuple = None                            # the node (z, y, x) a wall kept it from, where it stopped at one
+    going_on: str = None                           # the layer it ends on with a via's bare pad, to go on from there
 
 
 @dataclass
@@ -156,20 +159,24 @@ class Wiring:
         self.r.x0, self.r.y0 = self.x0, self.y0
         self.r.own_plates = self.own_plates
 
-    def _violations(self, shapes, finish):
-        """The router's findings for a leg; a finishing one has to join the net's own MIM plate or keep away."""
+    def _violations(self, shapes, finish, going_on=None):
+        """The router's findings for a leg; a finishing one has to join the net's own MIM plate or keep away.
+        ``going_on``: the layer the next leg starts on from a via's pad, which is too small only until then."""
         r = self.r
         kept, r.own_plates = r.own_plates, db.Region() if finish else self.own_plates
         try:
-            return r._new_violations(shapes)
+            found = r._new_violations(shapes)
         finally:
             r.own_plates = kept
+        return [v for v in found if going_on is None or not v[0].startswith(going_on + " area")]
 
-    def walls(self):
-        """What the next leg keeps away from on its layer (``halo.Wall``), in the window of the grid."""
-        if self.z not in self._walls:
-            self._walls[self.z] = self.r.walls(self.z, self.own[self.z], self.others[self.z], self.window)
-        return self._walls[self.z]
+    def walls(self, z=None):
+        """What metal on layer ``z`` (default: the next leg's) keeps away from, in the window of the grid
+        (``halo.Wall``)."""
+        z = self.z if z is None else z
+        if z not in self._walls:
+            self._walls[z] = self.r.walls(z, self.own[z], self.others[z], self.window)
+        return self._walls[z]
 
     def halo(self):
         """Where the next leg's metal may not go on its layer, as a Region (dbu): the other nets' metal grown by the
@@ -310,6 +317,60 @@ class Wiring:
 
     def layer_name(self):
         return self.r.layers[self.z].name
+
+    def via_leg(self, cursor, dz, maze=False):
+        """The Leg to ``cursor`` that ends in a via to the layer above (``dz`` 1) or below (-1), where the wire goes on
+        once ``commit_leg`` has inserted it. NoRoute, with the reason, where there is no such layer or the via would
+        break a rule; nothing is inserted then."""
+        z = self.z + dz
+        if not 0 <= z < len(self.r.layers):
+            raise NoRoute("no routing layer %s %s" % ("above" if dz > 0 else "below", self.layer_name()))
+        leg = self.preview(cursor, maze=maze, land=False)
+        if leg.path[-1][0] != self.z or not leg.ok and leg.ahead is None:
+            raise NoRoute("no way to the cursor on %s" % self.layer_name())
+        (z0, *a), (_, *b) = leg.path[0], leg.path[-1]
+        path = leg.path
+        if a == b:                          # still at the last corner: from its own layer, past a layer key's choice
+            path = [(z0, *a)]
+        vias = self._stack(path, path[-1][0], z)
+        if len(path + vias) < 2:
+            return Leg(path=path)           # back on the corner's own layer
+        return self._preview_leg(path + vias, going_on=self.r.layers[z].name)
+
+    def _stack(self, path, z0, z1):
+        """The nodes of the via stack from layer ``z0`` to ``z1`` at the end of ``path``, or NoRoute with what a cut
+        there would break."""
+        _, y, x = path[-1]
+        at = self._point(y, x)
+        crossed = [(min(p[0], q[0]), self._point(*q[1:])) for p, q in zip(path, path[1:]) if p[0] != q[0]]
+        step = 1 if z1 > z0 else -1
+        out = []
+        for z in range(z0, z1, step):
+            k = min(z, z + step)
+            rule = self.r.vias[k]
+            here = db.Region(db.Box(at, at).enlarged(rule.half, rule.half))
+            if not (self.r._region(rule.cut) & here).is_empty():
+                raise NoRoute("there is a %s here already" % rule.cut)
+            apart = min((max(abs(at.x - c.x) - 2 * rule.half, 0) ** 2 + max(abs(at.y - c.y) - 2 * rule.half, 0) ** 2
+                         for cut, c in crossed if cut == k), default=rule.space ** 2)
+            if self.via[k][y, x] or apart < rule.space ** 2:
+                raise NoRoute("no room for a %s here: %s" % (rule.cut, self._via_stop(k, at)))
+            out.append((z + step, y, x))
+        return out
+
+    def _via_stop(self, k, at):
+        """What a via between layers ``k`` and ``k`` + 1 at ``at`` (dbu Point) is too close to, in words."""
+        rule = self.r.vias[k]
+        for z, half in zip((k, k + 1), rule.pad):
+            name, pad = self.r.layers[z].name, db.Box(at, at).enlarged(half, half)
+            gap = halos.gap(self.walls(z), name, pad, pad, self.dbu)
+            if gap is not None:
+                return gap.text if gap.edge.length() > 0 else "it would touch %s of another net" % name
+        near = db.Region(db.Box(at, at).enlarged(rule.half, rule.half))
+        for mim in self.r.mims:
+            if rule.cut in mim.cuts and not (near.sized(mim.cuts[rule.cut]) & self.r._capacitors(mim)).is_empty():
+                return "too close to a MIM capacitor"
+        return "too close to another %s" % rule.cut
 
     # ------------------------------------------------------------------ width (RTE-11)
     def width(self):
@@ -507,8 +568,9 @@ class Wiring:
                     break
         raise NoRoute(failure)
 
-    def _preview_leg(self, path, prefix=None, finish=False):
-        leg = Leg(path=path, finish=finish)
+    def _preview_leg(self, path, prefix=None, finish=False, going_on=None):
+        """The Leg along ``path``, cleaned up; NoRoute where it breaks a rule."""
+        leg = Leg(path=path, finish=finish, going_on=going_on)
         if len(path) < 2:
             return leg
         r = self.r
@@ -520,7 +582,7 @@ class Wiring:
         combined = dict(prefix or {})
         for name, region in shapes.items():
             combined[name] = combined[name] + region if name in combined else region
-        violations = self._violations(combined, finish)
+        violations = self._violations(combined, finish, going_on)
         if violations:
             raise NoRoute(violations[0][0])
         leg.shapes = shapes
@@ -606,8 +668,8 @@ class Wiring:
                 problem = "continuation: " + str(error)
         return MazePreview(first, message=problem)
 
-    def preview(self, cursor, maze=False):
-        """The Leg from the last fixed point to ``cursor`` (a DPoint)."""
+    def preview(self, cursor, maze=False, land=True):
+        """The Leg from the last fixed point to ``cursor`` (a DPoint). ``land``: over metal of the net, end on it."""
         self._ensure(cursor)
         z0, p0 = self.point
         a = self._index(p0)
@@ -623,7 +685,7 @@ class Wiring:
         # Both the starting piece and the net's other pieces can provide a landing.
         tail = []
         tail_cuts = ()
-        landing = self._landing(cursor, b, lead_cuts=lead_cuts) if self._inside(*b) else None
+        landing = self._landing(cursor, b, lead_cuts=lead_cuts) if land and self._inside(*b) else None
         if landing:
             lb, target = landing
             vias = self._vias(*lb, z, target)
@@ -694,13 +756,16 @@ class Wiring:
 
     def commit_leg(self, leg):
         """Insert the preview's first leg at the current grid origin."""
+        if len(leg.path) < 2:                    # nothing to draw: on with the layer it ends on
+            self.z = leg.path[-1][0]
+            return leg
         r = self.r
         self._use()
         shapes = leg.shapes
         if not shapes:
             shapes, _ = r._draw(leg.path)
             r._clean(shapes, self.own, self.others)
-        self.violations = self._violations(shapes, leg.finish)
+        self.violations = self._violations(shapes, leg.finish, leg.going_on)
         if self.branch is None:
             self.branch = Branch(r.ly, r.top, r.T)
         handles = self.branch.insert(shapes, r.width, r.centreline(leg.path))

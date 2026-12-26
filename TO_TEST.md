@@ -19,6 +19,10 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   clear it. Push the wire against another net: the gap line and its label (`met1 space 0.18 (min 0.14)`) are readable on
   a light and a dark background. Is the red too strong or too weak over a dense layout such as the buck, and does the
   cursor keep up there? Leads: `HALO_COLOUR` and `HALO_DITHER` in `route/ui.py`, `route/halo.py`.
+- [ ] **`V` and Shift+`V` in Route** (RTE-18): draw a wire on met1, press `V` with the cursor in the open: the leg is
+  fixed, a via sits at the cursor and the wire goes on in met2; Shift+`V` comes back down. One Undo or Backspace takes
+  the leg and its via. Over another net's met2 it is refused and the status bar says why. The keys come from your own keyboard
+  layout, so check Shift+`V` too. Lead: `RoutePlugin.key_event` and `via` in `route/ui.py`.
 - [ ] **Move with routing inside a block** (XM6 in `miller_output`, edited inside `ota_miller`): refused with a
   message naming `ota_miller` and the nets its wiring lands on; a device nothing above lands on (XM3 in
   `miller_input`) still moves and the top cell stays clean (RTE-3).

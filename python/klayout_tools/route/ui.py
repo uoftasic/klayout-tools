@@ -14,6 +14,7 @@ The "Route" tool (toolbar) wires by hand, Altium-style
 * click: fixes that corner (the leg is inserted, one undo step); a click on
   another point on the net's metal (any layer) ends the wire there, with vias down
   or up as needed;
+* V, Shift+V (RTE-18): fixes the corner at the cursor with a via there and goes on one metal up or down;
 * 1, 2, 3 (0: li): the next leg on that metal, through the via stack at the
   last corner; / or B: the bend the other way round; Backspace: takes the
   last leg back; right click: ends the wire, staying in the tool; Esc: ends
@@ -715,7 +716,8 @@ KEY_FLIP = (0x2f, 0x42)                              # / B
 KEY_BACKSPACE, KEY_ESCAPE = 0x01000003, 0x01000000
 _unroute_what = {"mode": "branch"}       # what a plain click takes in the Unroute tool: "branch" or "connection"
 KEY_NARROWER, KEY_WIDER = 0x5b, 0x5d                 # [ ]
-KEYS_USED = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "/", "B", "Backspace", "[", "]"]
+KEY_VIA = 0x56                                       # V, Shift+V
+KEYS_USED = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "/", "B", "Backspace", "[", "]", "V", "Shift+V"]
 
 
 class RoutePlugin(pya.Plugin):
@@ -798,7 +800,8 @@ class RoutePlugin(pya.Plugin):
                   % _width_text()
             pya.Application.instance().main_window().message(msg + ("  " + extra if extra else ""), 20000)
             return
-        msg = "Route %s on %s, %s - Ctrl: maze to cursor; click: corner, on %s metal: end; 1-3: layer (0: li); " \
+        msg = "Route %s on %s, %s - Ctrl: maze to cursor; click: corner, on %s metal: end; V, Shift+V: via up, down; " \
+              "1-3: layer (0: li); " \
               "/ or B: bend; [ ]: width; Backspace: back; right click: end; Esc: end and Select" % (
                   w.net or "(no net)", w.layer_name(), _width_text(w.width()), w.net or "the net's")
         pya.Application.instance().main_window().message(msg + ("  " + extra if extra else ""), 20000)
@@ -984,6 +987,33 @@ class RoutePlugin(pya.Plugin):
             self._preview()
         return leg
 
+    def via(self, dz):
+        """V (``dz`` 1), Shift+V (-1): the leg to the cursor and a via at its end as one undo step, then on from there
+        one layer up or down. Where that can't be, nothing changes and the message says why."""
+        if not self._wiring_valid() or self.last is None:
+            return None
+        mw = pya.Application.instance().main_window()
+        if self.picking_destination or self.destination is not None:
+            mw.message("Route: finish or cancel Maze to destination before placing a via", 5000)
+            return None
+        try:
+            leg = self.wiring.via_leg(self.last, dz, maze=self.maze_cursor)
+        except maze.NoRoute as e:
+            mw.message("Route: no via placed, %s" % e, 6000)
+            return None
+        if len(leg.path) > 1:
+            self.view.transaction("Route leg and via")
+            try:
+                self.wiring.commit_leg(leg)
+                show_layers(self.view)
+            finally:
+                self.view.commit()
+        else:
+            self.wiring.commit_leg(leg)
+        self._status()
+        self._preview()
+        return leg
+
     def stop(self):
         """End the wire (its legs stay) and check connectivity."""
         if self.wiring is None:
@@ -1122,6 +1152,9 @@ class RoutePlugin(pya.Plugin):
             return True
         if not self._wiring_valid():
             return False
+        if key == KEY_VIA:
+            self.via(-1 if buttons & pya.ButtonState.ShiftKey else 1)
+            return True
         if key in KEY_DIGITS:
             if not self.wiring.layer_numbered(KEY_DIGITS[key]):
                 self._status("no such layer, or no via possible here")

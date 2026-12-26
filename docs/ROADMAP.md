@@ -169,6 +169,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-15 | Routing order: priority groups of nets (set like a layer list in Route > Routing order...) that Route all routes first, group by group, then the rest; stored in the link | Done | Should | — | — | [routing.md](guide/routing.md#routing-order) |
 | RTE-16 | Wiring keeps clear of MIM capacitors: the router, the Route tool, Drag Segment, Move Routed and Grow small metal know the distances of cuts and of the bottom plate's metal to a capacitor, on both PDKs | Done | Must | — | — | [routing.md](guide/routing.md#how-it-routes) |
 | RTE-17 | Route all finishes what a wire drawn earlier closed in: the wires around a failed connection taken out and routed again in other orders, away from other nets' contacts, kept only when fewer connections stay open; joints at narrow gate pads widened away from the metal beside them. Every sky130A transistor and inverter of a sweep over L and number of fingers routes, on which 56 of 216 ended with an open | Done | Must | — | — | [routing.md](guide/routing.md#a-connection-that-fails) |
+| RTE-18 | `V` in the Route tool: the leg to the cursor, a via there and on one metal up (Shift+`V`: down), as one undo step; refused with the reason where there is no such layer or the via would break a rule | Done | Should | — | — | [routing.md](guide/routing.md#in-klayout) |
 
 ### VER: Verification and extraction
 

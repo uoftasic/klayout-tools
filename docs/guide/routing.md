@@ -20,6 +20,7 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Ctrl+click while wiring | Commits the maze leg as one undo step. A red preview means the leg cannot be committed. |
 | Click | Fixes the corner: that leg is inserted (one undo step) |
 | Click another point on the same net | Ends the wire at the nearest legal landing on the clicked track or pad, through a via stack if needed. This includes metal already electrically connected to the starting point. |
+| `V`, Shift+`V` | Fixes the corner at the cursor, places a via there and goes on one metal up (Shift: down). The leg and its via are one undo step. Where there is no such layer, or the via would be too close to something, nothing is placed and the status bar says why (`met2 space 0.05 (min 0.14)`) |
 | `1` `2` `3` (`0`: li) | The next leg on that metal, through the via stack at the last corner (refused where a via would break a rule) |
 | `/` or `B` | The bend the other way round |
 | `[` `]` | The wire one step narrower or wider (see [Wire width](#wire-width)) |
