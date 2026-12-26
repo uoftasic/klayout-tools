@@ -160,3 +160,60 @@ class TestMoveInsideABlock(unittest.TestCase):
         top.shapes(li).insert(box.transformed(trans).enlarged(0, 100).moved(db.Vector(500, 0)))
         self.assertTrue(hier.above(ly, cell, T))
         self.assertEqual(stubs.dead_ends(ly, cell, self.sidecars["miller_output"], T), [])
+
+
+class TestTrim(unittest.TestCase):
+    """The last resort of a move: the wiring at the old place cut away and drawn again."""
+
+    def test_what_stays_is_legal(self):
+        """A wire with a via, cut by a box edge at every height: the via's metal and the minimum width hold."""
+        import klayout.db as db
+        from klayout_tools import pdk
+        from klayout_tools.route.branches import Branch
+        from klayout_tools.route.move import _trim
+        from klayout_tools.verify import tier0
+        for name, metal, cut, upper in (("sky130A", "met2", "via2", "met3"), ("gf180mcuD", "metal2", "via2", "metal3")):
+            t = pdk.get(name)
+            half = round(500 * t.um(cut))
+            for edge in range(-300, 320, 20):
+                ly = db.Layout()
+                ly.dbu = 0.001
+                top = ly.create_cell("top")
+                Branch(ly, top, t).insert({metal: db.Region(db.Box(-3000, -200, 3000, 200)),
+                                           upper: db.Region(db.Box(-3000, -200, 3000, 200)),
+                                           cut: db.Region(db.Box(-half, -half, half, half))})
+                for li, shape, kept in _trim(ly, top, t, db.Box(-1000, -5000, 5000, edge), []):
+                    top.shapes(li).erase(shape)
+                    for piece in kept:
+                        top.shapes(li).insert(piece)
+                self.assertEqual([r for r, _ in tier0.check(ly, top, name)], [], (name, edge))
+                gone = top.shapes(ly.layer(*t.layer(cut))).is_empty()
+                self.assertEqual(gone, edge >= -half, (name, edge))
+                near = db.Box(-half, -half, half, half).enlarged(50, 50)
+                for m in (metal, upper):
+                    drawn = db.Region(top.begin_shapes_rec(ly.layer(*t.layer(m))))
+                    self.assertTrue(gone or (db.Region(near) - drawn).is_empty(), (name, m, edge))
+
+    @needs_klayout
+    def test_amplifier_moves_are_clean(self):
+        """Moves of the 5T OTA's input device that need it, by the deck and the connectivity check."""
+        import os
+        import klayout.db as db
+        from klayout_tools import pdk
+        from klayout_tools.core import sidecar
+        from klayout_tools.route.move import plan_move
+        from klayout_tools.schematic import check, importer
+        from klayout_tools.verify import engine
+        from tests.power._util import REPO
+        gds, t = os.path.join(REPO, "designs/ota5t/sky130A/ota5t.gds"), pdk.get("sky130A")
+        for delta in ((0, -500), (1000, 0), (-2600, 0)):
+            ly = db.Layout()
+            ly.read(gds)
+            top = ly.top_cell()
+            link = importer.read_sidecar(sidecar.path(gds), top.name)
+            plan = plan_move(ly, top, link, t, "XM1", db.Vector(*delta))
+            self.assertTrue(plan.trimmed, delta)
+            plan.insert(ly, top, t, importer.instances_by_name(top)["XM1"])
+            found = engine.check_area(ly, top, top.dbbox().enlarged(1, 1), "sky130A")
+            self.assertEqual({r for tier in (0, 1) for r, _ in found[tier]}, set(), delta)
+            self.assertTrue(check.check(ly, top, link, t).clean, delta)

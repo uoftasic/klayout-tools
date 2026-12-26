@@ -151,8 +151,25 @@ def _trim(layout, cell, table, box, keep_points, mine=lambda li, shape: True):
     place (``box``, dbu) cut away, what lies outside kept as pieces. On gf180mcuD a device's metal1 is its
     contact layer, so the old landings sit right on it and short or crowd its other terminals once it moves.
     Shapes holding a port label (``keep_points``: [(layer index, Point)]) are left whole, and only shapes
-    ``mine(layer index, shape)`` accepts (the moved device's nets) are cut."""
+    ``mine(layer index, shape)`` accepts (the moved device's nets) are cut. The metal around a cut that stays is kept,
+    and no strip under the minimum width is left along the edge of ``box``."""
     out, cuts = [], {layout.find_layer(*table.layer(c)) for _, c, _ in table.connect}
+
+    def goes(li, shape):
+        return ownership(shape) is not None and mine(li, shape) \
+            and not any(k == li and shape.polygon.inside(at) for k, at in keep_points)
+
+    around = {}                                 # layer index -> the metal the cuts that stay need
+    for k, (lower, cut, below, above) in enumerate(table.stack[:-1]):
+        li = layout.find_layer(*table.layer(cut))
+        if li is None:
+            continue
+        for metal, enclosure in ((lower, below), (table.stack[k + 1][0], above)):
+            grow = round(table.um(enclosure) / layout.dbu)
+            stay = db.Region([s.polygon for s in cell.shapes(li).each_touching(box.enlarged(grow, grow))
+                              if not s.bbox().touches(box) or not goes(li, s)])
+            index = layout.find_layer(*table.layer(metal))
+            around[index] = around.get(index, db.Region()) + stay.sized(grow)
     region = db.Region(box)
     seen = set()
     for lower, cut, upper in table.connect:
@@ -162,12 +179,15 @@ def _trim(layout, cell, table, box, keep_points, mine=lambda li, shape: True):
                 continue
             seen.add(li)
             for shape in cell.shapes(li).each_touching(box):
-                tag = ownership(shape)
-                if tag is None or any(k == li and shape.polygon.inside(at) for k, at in keep_points) \
-                        or not mine(li, shape):
+                if not goes(li, shape):
                     continue
+                tag = ownership(shape)
                 value = shape.property(props.ROUTE_BRANCH)
-                pieces = [] if li in cuts else list((db.Region(shape.polygon) - region).each())
+                pieces = []
+                if li not in cuts:
+                    thin = max(0, round((table.width_space(name)[0] or 0) / layout.dbu) // 2 - 1)
+                    left = db.Region(shape.polygon) - (region - around.get(li, db.Region()))
+                    pieces = list(left.sized(-thin).sized(thin).each())
                 kept = []
                 for k, polygon in enumerate(pieces):
                     # one tag per shape: the pieces after the first get members of their own
