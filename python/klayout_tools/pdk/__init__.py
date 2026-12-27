@@ -66,6 +66,7 @@ class Table:
         self.mim_keepout = dict(getattr(mod, "MIM_KEEPOUT", {}))
         self.density = getattr(mod, "DENSITY", None)     # pattern density rules (PLT-6); None where not ported
         self.antenna = dict(getattr(mod, "ANTENNA", {}))  # antenna limits by layer (schematic.antennas)
+        self.antenna_diode = getattr(mod, "ANTENNA_DIODE", None)   # diode area counted as gate, times this (None: no)
         self.pvt = getattr(mod, "PVT", None)             # simulation corners, supply, temperatures (SIM-7)
         self.stdcells = dict(getattr(mod, "STDCELLS", {}))   # standard-cell libraries by cell prefix (SCH-4)
 

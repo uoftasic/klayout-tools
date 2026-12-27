@@ -453,7 +453,8 @@ is then joined to the gate only once its own metal is finished. The netlist stay
   [layout limits](schematic.md)).
 * Where no jump fits, connect an antenna diode: add it in the schematic between the gate's net and the body (on
   sky130A `sky130_fd_pr/diode.sym`, model `diode_pw2nd_05v5`), run **Update from schematic (ECO)** and route it on
-  the long wire's metal or below. It has to be in the schematic, or LVS reports it as an extra device.
+  the long wire's metal or below. It has to be in the schematic, or LVS reports it as an extra device. On gf180mcuD a
+  diode does not lift the limit: as in the PDK's KLayout deck (ANT.16), twice its area is added to the gate's.
 
 Then run **Verify > Tapeout checks (density, antenna)**. It uses the same measurement besides Magic's own
 ([schematic.md](schematic.md#overlays-and-the-tapeout-gds)). In Python: `route.jumps.repair(layout, cell, table)`, and

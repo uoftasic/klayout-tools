@@ -99,10 +99,17 @@ class TestAntennas(unittest.TestCase):
         top.shapes(li).insert(db.DBox(599, 0.9, 1200, 1.5))
         (a,) = antennas.violations(layout, top, table)
         self.assertAlmostEqual(a.limit, 400 + 2200 + 400 * 1.0)
-        layout, top, table = setup("gf180mcuD")                     # any diffusion there: no limit
+        # gf180mcuD, as its KLayout deck (ANT.16_i) has it: the diode counts twice its area as gate, the limit stays
+        layout, top, table = setup("gf180mcuD")
         gate(layout, top, table, "metal1", 0, diode=1.0)
-        top.shapes(layout.layer(*table.layer("metal1"))).insert(db.DBox(0, 0.9, 1200, 1.5))
+        li = layout.layer(*table.layer("metal1"))
+        top.shapes(li).insert(db.DBox(0, 0.9, 300, 1.5))             # ratio about 150
         self.assertEqual(antennas.violations(layout, top, table), [])
+        top.shapes(li).insert(db.DBox(299, 0.9, 1200, 1.5))
+        (a,) = antennas.violations(layout, top, table)
+        side = (2 * 1200.6 + 2 * 0.6) * 0.55                         # the wire and the pads it joins, about
+        self.assertEqual((a.layer, a.limit), ("metal1", 400))
+        self.assertAlmostEqual(a.ratio, side / (0.18 + 2 * 1.0), delta=0.02 * a.ratio)
 
     def test_too_many_cuts(self):
         import klayout.db as db
