@@ -1,8 +1,8 @@
 # PVT batch results `results.json`
 
 klayout-tools runs a PVT grid (SIM-9 in [ROADMAP.md](../../ROADMAP.md)) on a testbench and writes this file;
-xschem-tools reads it to show the results in xschem. Schema: [pvt-results.schema.json](pvt-results.schema.json).
-**Proposed** on the xschem-tools side (the Sweep dialog's PVT batch and Open PVT results).
+xschem-tools reads it to show the results in xschem (the Sweep dialog's PVT batch and Open PVT results). Schema:
+[pvt-results.schema.json](pvt-results.schema.json).
 
 ## The run
 
@@ -101,13 +101,15 @@ Each condition:
 
 A reader ignores fields it does not know (minor versions add them).
 
-## What xschem-tools does with it (Proposed)
+## What xschem-tools does with it
 
-* Shows `conditions` as a table: tag, corner, supply, temperature, then one column per measurement name seen in
-  any condition (empty where a condition lacks it); failed conditions marked, with `error` on hover.
-* Plots the testbench's chosen nodes from each `raw` in one graph, one wave per condition, the tag as legend; a
-  click on a table row selects that condition's wave.
-* Warns when `config.sha256` is not the current config's: the results are older than the analyses.
+* Shows `conditions` as a table: tag, corner, supply, temperature, status, then one column per measurement name
+  seen in any condition (empty where a condition lacks it). A failed condition is marked; selecting it shows its
+  `error`. Double-clicking a condition loads its `raw` into xschem.
+* Plots the testbench's chosen nodes from each successful condition's `raw` in one graph, one wave per
+  condition, labelled with its corner, supply and temperature.
+* Warns when `config.sha256` is not the current config's (the results are older than the analyses), or when the
+  config is gone.
 
 ## Checks
 
