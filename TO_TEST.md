@@ -23,23 +23,20 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   Route) on and off, on your usual background and screen. Which one do you want as the default? Is the tint strong
   enough over dense metal? Zoom and pan with a wire started: the tint stays on its shapes and doesn't flicker or lag.
   Leads: `LIGHT`, `DARK` and `Pane` in `route/shade.py`.
-- [ ] **Wires beside a wide plate** (RTE-24): on a sky130A layout with a `cap_mim_m3_2`, put a met3 pad of the
-  bottom plate's net 0.3 µm outside the plate and Ctrl+click its flight line. The via beside the plate is joined to it
-  by a small block of met4. Does the block look right, or like a mistake? Beside another net's plate the shading is
-  wider than beside a wire (0.28 instead of 0.14 µm on met1). Leads: `_clean` and `_near_wide` in `route/maze.py`, `wide_part` in `route/halo.py`.
-- [ ] **`V` and Shift+`V` in Route** (RTE-18): draw a wire on met1, press `V` with the cursor in the open: the leg is
-  fixed, a via sits at the cursor and the wire goes on in met2; Shift+`V` comes back down. One Undo or Backspace takes
-  the leg and its via. Over another net's met2 it is refused and the status bar says why. The keys come from your own keyboard
-  layout, so check Shift+`V` too. Lead: `RoutePlugin.key_event` and `via` in `route/ui.py`.
-- [ ] **45° bends in Route** (RTE-20): press `A` while drawing a wire on met1, and again: the bend changes at once and the
-  status bar names it. `/` turns it round, `V` works at the end of a stretch, and the next wire has the same bends. On li
-  the wire keeps right angles. Is `A` easy to find and remember, and is it clear why a leg falls back to right angles next
-  to other metal? Then run Live DRC and Verify > DRC visible area on what you drew. Leads: `KEY_BENDS` in `route/ui.py`,
-  `Wiring._slanted_leg` in `route/interactive.py`.
-- [ ] **Spacing in KLayout's own tools** (RTE-21): with a sky130A layout open, draw a box on met1 beside a wire, move a
-  shape towards another, and stretch one with Partial. The shading shows where it may not go and a red line the gap that
-  is too small. Is it a help or in the way when you draw a lot, and does the mouse keep up on your own layouts? Move a
-  transistor of the 5T OTA with KLayout's Move: with flight lines on the screen they follow it, and Esc puts them back.
+- [ ] **Wires beside a wide plate** (RTE-24): the block of met4 that joins a via to its own capacitor's plate looks right.
+  Still to look at: beside another net's plate the shading is wider than beside a wire (0.28 instead of 0.14 µm on met1).
+  Leads: `_near_wide` in `route/maze.py`, `wide_part` in `route/halo.py`.
+- [ ] **`V` and Shift+`V` in Route** (RTE-18): `V` works. Still to try: Shift+`V` comes back down; Backspace takes the leg
+  and its via; over another net's met2 it is refused and the status bar says why. Lead: `RoutePlugin.key_event` and `via`
+  in `route/ui.py`.
+- [ ] **45° bends in Route** (RTE-20): `A` and `/` work on met1. Still to try: on li the wire keeps right angles, the next
+  wire has the same bends, and it is clear why a leg falls back to right angles next to other metal. Then run Live DRC and
+  Verify > DRC visible area on what you drew. Leads: `KEY_BENDS` in `route/ui.py`, `Wiring._slanted_leg` in
+  `route/interactive.py`.
+- [ ] **Spacing in KLayout's own tools** (RTE-21): the shading and the gap line work with Box. Still to try: move a shape
+  towards another, and stretch one with Partial. Is it a help or in the way when you draw a lot, and does the mouse keep
+  up on your own layouts? Move a transistor of the 5T OTA with KLayout's Move: with flight lines on the screen they
+  follow it, and Esc puts them back.
   **Show spacing while editing** (More tools > Route) switches it off. Leads: `route/native_ui.py` (`SLOW_MS`, `LINES`),
   `route/clearance.py`.
 - [ ] **Along a wall in Route** (RTE-22): on the 5T OTA, draw a met2 wire onto the shading of another wire and click:
@@ -64,11 +61,9 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   line; with Ctrl it isn't. Does the pull start too early or too late, and is a corner easy enough to hit when zoomed
   out? A port label goes with its wire. One Undo takes each edit back. Leads: `SNAP_PX`, `SNAP_MAX` and `DOUBLE_CLICK` in
   `route/drag_ui.py`.
-- [ ] **Drag Segment on a trunk of a reference design** (RTE-10): open `ota5t` (either PDK) and drag the trunk that joins
-  the input pair's sources up or down: the wires that land on it get longer or shorter in the same preview, no stub
-  stays at its old ends, and one Undo takes all of it back. Drag a stub at a trunk's end sideways: the trunk's end goes
-  along. Is it clear which wires will move, and does a red preview say why it can't be placed? Leads: `carried` and
-  `_free` in `route/drag.py`, `_show_plan` in `route/drag_ui.py`.
+- [ ] **Drag Segment on a trunk of a reference design** (RTE-10): dragging the trunk that joins the input pair's sources in
+  `ota5t` works on both PDKs, with its wires, a red refusal and one undo. Still to try: drag a stub at a trunk's end
+  sideways, the trunk's end goes along. Leads: `carried` and `_free` in `route/drag.py`, `_show_plan` in `route/drag_ui.py`.
 - [ ] **Move Routed on the buck:** plans measured at a median 1.8 s (12 plans, load 6 on 6 cores), a drop 2.9 s.
   Re-time on an idle machine.
 - [ ] **Route to an RTL block's power** in `buck_ctrl` (RTL-6): works (Ctrl-hover, Ctrl+click, key `4`, Unroute,
