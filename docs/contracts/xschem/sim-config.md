@@ -61,22 +61,33 @@ Sources are named as netlisted (`VIN`, `IBIAS`).
 ## Output: the control block and the raw file
 
 SIMCMD holds the analyses in order, each followed by a `write` of the same raw file, with `appendwrite` set
-after the first, so every analysis lands in one file as its own plot:
+after the first, so every analysis lands in one file as its own plot. A `meas` of an analysis comes right after
+that analysis's `write`. For a config with `op`, `ac` and `tran`, and `control` lines `meas ac a0 …`,
+`meas tran tpd_hl …` and `print v(out)`:
 
 ```text
-* kt-sim-config tb_inv.sim.json sha256=…
+* kt-sim-config tb_amp.sim.json sha256=…
 .control
 save all
 op
-write tb_inv.raw
+write tb_amp.raw
 set appendwrite
+ac dec 20 1 1G
+write tb_amp.raw
+meas ac a0 find vdb(out) at=1
 tran 10p 20n
-write tb_inv.raw
+write tb_amp.raw
 meas tran tpd_hl trig v(in) val=0.9 rise=1 targ v(out) val=0.9 fall=1
+print v(out)
 .endc
 ```
 
-* The `control` lines come after the last `write`.
+* A `control` line that is a `meas` of an analysis type (`meas ac`, `meas dc`, `meas tran` or `meas sp`, any
+  case) comes right after the `write` that follows the first analysis of that type in `analyses`, in the
+  order the lines have in `control`. Every other `control` line, and a `meas` whose type has no analysis in the
+  config, comes after the last `write`. ngspice's `meas` reads the current plot, so a `meas ac` after a later
+  `tran` fails ("out of interval"). Blocks written before contract 0.9.0 have every `control` line after the
+  last `write`; they still run as before.
 * `write` takes the bare name. ngspice writes the file in its working folder: xschem's netlist folder when the
   schematic netlist is simulated, the assembled deck's folder (`<netlist>.kt/`) for extracted views. TODO(verify):
   the working folder of xschem's default ngspice command.
@@ -104,8 +115,15 @@ The "schematic vs extracted" switch uses SIM-1's view keys; it adds nothing new.
 * The extracted netlist is assembled by klayout-tools from xschem's testbench netlist:
   `python3 -m klayout_tools.sim <testbench netlist> --config <testbench>.sim.json`.
   `--deck-only` (SIM-8) writes the assembled deck, prints its path and does not run it, so xschem-tools runs
-  ngspice itself and loads the raw file. Without it the command runs the deck and fails when it measures
-  nothing.
+  ngspice itself and loads the raw file. Without it the command runs the deck and fails when ngspice fails,
+  when a `meas` fails (ngspice prints `Error: measure …` or `… failed!`), or when it measures nothing. In a PVT
+  batch a failed `meas` only leaves that measurement out ([pvt-results.md](pvt-results.md)).
+  xschem-tools, running the deck itself, reports a failed `meas` by name and still loads the raw file.
+* A bound view's kpex netlist that does not exist fails the command with
+  `<cell>: no <view> netlist (<path>); extract it …` on stderr (after `error: `); one older than its layout
+  gives the note `note: <cell>: the <view> netlist is older than <layout>`. xschem-tools matches these two
+  texts to offer extraction. `--extract` (with `--deck-only` or without) runs kpex first on every bound view
+  that is missing or stale and notes `<cell>: extracted <view> from <layout>`.
 * `instances` (SPICE paths, `.` separator, `X1.XOTA`) binds one instance differently from its cell. `substrate`
   names the net kpex's substrate port connects to.
 

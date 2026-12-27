@@ -111,6 +111,26 @@ class TestReply(unittest.TestCase):
         self.assertEqual((out["code"], out["in_reply_to"]), ("failed", "2"))
         self.assertIn("boom", out["message"])
 
+    def test_long_error_message_is_clipped(self):
+        # 1000 bad paths fit in one request line but not in an error's 4096-character message
+        bad = ["M%d.x" % i for i in range(1000)]
+        line = json.dumps({"version": "0.1.0", "type": "select_instances", "id": "7",
+                           "schematic": "/x/inv.sch", "instances": bad}).encode()
+        self.assertLess(len(line), listener.MAX_LINE)
+        out = self.reply(line)
+        self.assertEqual(out["code"], "bad_message")
+        self.assertLessEqual(len(out["message"]), listener.MAX_MESSAGE)
+        self.assertIn("and 980 more", out["message"])
+        self.assertTrue(out["message"].startswith("not instance paths"))
+        out = self.reply(json.dumps({"version": "0.1.0", "type": "x" * 9000}).encode())
+        self.assertEqual(out["code"], "unknown_type")
+        self.assertEqual(len(out["message"]), listener.MAX_MESSAGE)
+        self.assertTrue(out["message"].endswith("\u2026"))
+        handler = Handler()
+        handler.select_instances = lambda schematic, instances: (_ for _ in ()).throw(RuntimeError("y" * 9000))
+        self.assertLessEqual(len(listener.reply(_fixture("valid", "select_instances.json"), handler)["message"]),
+                             listener.MAX_MESSAGE)
+
     def test_too_deep(self):
         # json.loads raises RecursionError, not ValueError, on deep nesting
         self.assertEqual(self.reply(b"[" * 60000)["code"], "bad_json")

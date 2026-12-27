@@ -352,6 +352,29 @@ class TestBatch(unittest.TestCase):
         self.assertIn("no voltage source VX", err.getvalue())
         self.assertFalse(os.path.exists(os.path.join(self.tb + ".kt", "pvt", "results.json")))
 
+    def test_failed_measurement_is_left_out(self):
+        """pvt-results.md: a measurement that failed is absent and the condition stays ok. The SIMCMD block puts
+        each meas after its own analysis (sim-config.md, contract 0.9.0): ac, then tran."""
+        with open(self.tb) as f:
+            text = f.read()
+        text = text.replace("tran 10p 6n\nwrite tb_inv.raw\n",
+                            "ac dec 5 1k 1meg\nwrite tb_inv.raw\nmeas ac vout1k find vm(out) at=1k\n"
+                            "tran 10p 6n\nwrite tb_inv.raw\n")
+        text = text.replace(".endc", "meas tran never when v(out)=5 rise=1\n.endc")
+        with open(self.tb, "w") as f:
+            f.write(text)
+        path, doc = pvt.run_batch(self.tb, self.cfg, work=os.path.join(self.dir, "w"), corners=["tt"], temps=[27])
+        self.assertEqual(self.schema_errors(doc), [])
+        [c] = doc["conditions"]
+        self.assertEqual((c["status"], c["error"]), ("ok", None))
+        self.assertEqual(sorted(c["results"]), ["tpd_hl", "tpd_lh", "vout1k"])
+        from klayout_tools.sim import record
+        r = record.read(os.path.join(os.path.dirname(path), c["deck"]))
+        self.assertEqual(r["status"], "ok")
+        self.assertTrue(any("never" in line for line in r["measure_errors"]), r["measure_errors"])
+        with open(os.path.join(os.path.dirname(path), c["deck"])) as f:      # every write renamed, in order
+            self.assertEqual(f.read().count("write tb_inv.tt_t27.raw"), 3)
+
     def test_a_failed_condition(self):
         from klayout_tools.sim import runner
         header, decks = pvt.write_decks(self.tb, self.cfg, self.dir, corners=["ss"], temps=[27])

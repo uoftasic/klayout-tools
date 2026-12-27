@@ -89,8 +89,9 @@ def versions(extracted=False):
     return out
 
 
-def build(deck, results, exit_code, seconds, error=None, root=rc.REPO):
-    """A record of one run of ``deck``."""
+def build(deck, results, exit_code, seconds, error=None, root=rc.REPO, measure_errors=()):
+    """A record of one run of ``deck``. ``measure_errors``: ngspice's lines for each ``meas`` that failed in a run
+    that left failed measurements out (``sim.config.simulate``)."""
     seen = views(deck)
     return {
         "schema": SCHEMA,
@@ -101,6 +102,7 @@ def build(deck, results, exit_code, seconds, error=None, root=rc.REPO):
         "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "error": error,
         "results": results,
+        "measure_errors": list(measure_errors),
         "deck": rc.file_record(deck, root),
         "inputs": [rc.file_record(p, root) for p in includes(deck)],
         "views": seen,

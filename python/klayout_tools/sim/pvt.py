@@ -454,8 +454,9 @@ def run_batch(testbench, config_path, work=None, corners=None, supply=None, supp
     work = os.path.abspath(work or os.path.join(os.path.abspath(testbench) + ".kt", "pvt"))
     os.makedirs(work, exist_ok=True)
     header, decks = write_decks(testbench, config_path, work, corners, supply, supplies, temps, extract)
+    # a failed meas leaves only that measurement out (pvt-results.md, Conditions: results)
     outcomes = runner.run_many([d for _, d in decks], parallel=parallel, resume=resume, require_results=False,
-                               before_run=remove_raw)
+                               before_run=remove_raw, failed_measures="drop")
     doc = dict(header)
     doc["date"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc["conditions"] = [condition_entry(c, d, o, work) for (c, d), o in zip(decks, outcomes)]

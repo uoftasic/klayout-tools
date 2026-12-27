@@ -17,10 +17,12 @@ share. Version: [VERSION](VERSION).
 
 | Port | Who listens | Variable | Notes |
 |---|---|---|---|
-| 2021 | xschem's Tcl server (KLayout → xschem) | `KT_XSCHEM_PORT` | xschem's usual port; the PDKs' xschemrc files ship it commented out |
+| 2021 | xschem's Tcl server (KLayout → xschem) | `KT_XSCHEM_PORT` | xschem's usual port; the PDKs' xschemrc files ship it commented out. xschem-tools opens it on `127.0.0.1` |
 | **2023** | klayout-tools (xschem → KLayout) | `KT_LAYOUT_PORT` | Chosen for this contract. 2022 is taken: the sky130A xschemrc sets `bespice_listen_port 2022` |
 
-Both listen on this machine only (the KLayout listener binds `127.0.0.1`). Set the variable in the environment
+Both listen on this machine only: the KLayout listener and xschem-tools' Tcl server bind `127.0.0.1`. An rc
+that sets `xschem_listen_port` itself gets xschem's own server, which binds every interface
+([messages.md](messages.md#transport)). Set the variable in the environment
 both programs start from to use another port.
 
 Anything marked **TODO(verify)** has not been checked against the tool yet. Anything marked **Proposed** is
@@ -61,6 +63,27 @@ The major stays 0 until both sides implement every part marked Proposed.
    xschem-tools commit names the same version.
 
 ## Changelog
+
+### 0.9.0
+
+* messages.md, section 1, and environment.md: xschem-tools' snippet no longer sets `xschem_listen_port`.
+  xschem's own Tcl server binds every interface and runs any Tcl it receives, so with it on, any host that can
+  reach port 2021 could run commands in xschem. The add-on now opens the server on `127.0.0.1` only, with
+  xschem's own handler, from `tcl/xschem_tools.tcl` in the GUI; `set xschem_tools_tcl_server 0` leaves it off.
+  The protocol and the answers are unchanged. xschem-tools: open the server as described. klayout-tools: the
+  hints that name `set xschem_listen_port` also name the add-on.
+* sim-config.md, Output: a `meas` of an analysis type comes right after that analysis's `write` in SIMCMD, not
+  after the last `write`, so a config with `ac` and `tran` can measure both. xschem-tools: write SIMCMD (and
+  the sweep and optimization loops made from it) that way. klayout-tools reads measurements from ngspice's
+  output and has nothing to change.
+* sim-config.md, Netlist source, and pvt-results.md: a failed `meas` fails `python3 -m klayout_tools.sim`, as
+  before; in a PVT batch it only leaves that measurement out of the condition's
+  `results`, as pvt-results.md already said (klayout-tools had failed the condition). The condition's run
+  record names it under `measure_errors`. xschem-tools: report a failed `meas` by name and still load the raw
+  file.
+* sim-config.md, Netlist source: the texts klayout-tools gives for a missing extracted netlist and for one older
+  than its layout, and `--extract`, which xschem-tools now passes when the user agrees to extract. klayout-tools
+  already worked this way; its tests now check both texts.
 
 ### 0.8.1
 
