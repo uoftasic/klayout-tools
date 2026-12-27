@@ -262,6 +262,23 @@ class _Refit:
         self.assertEqual((rep.failed, rep.manual), ([], []))
         self.assertConnected()
 
+    def test_short_of_two_ports_is_no_device(self):
+        """A wire with two port labels on it is shorted by its labels, not by a device: nothing is found, and Reconnect
+        changed devices leaves it to the check instead of failing."""
+        import klayout.db as db
+        from klayout_tools.route import branches
+        from klayout_tools.schematic import importer
+        from klayout_tools.schematic.terminals import inside_point
+        box = importer.instances_by_name(self.top)[self.name(1)].bbox()
+        shape = next((name, s) for name in self.T.label if name in self.T.layers
+                     for s in self.top.shapes(self.ly.find_layer(*self.T.layer(name))).each_touching(box)
+                     if branches.ownership(s) is not None)
+        at = inside_point(shape[1].polygon, self.ly.dbu)
+        for port in self.sc["ports"][:2]:
+            self.top.shapes(self.ly.layer(*self.T.label[shape[0]])).insert(db.DText(port, at.x, at.y))
+        self.assertEqual(self.changed(), [])
+        self.assertEqual(self.refit().devices, [])
+
     def test_failure_of_an_earlier_round_is_told(self):
         from unittest.mock import patch
         from klayout_tools.route import refit
