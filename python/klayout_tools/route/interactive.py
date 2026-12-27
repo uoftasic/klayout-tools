@@ -295,10 +295,11 @@ class Wiring:
 
     # ------------------------------------------------------------------ editing
     def flip(self):
+        """The stretch first or last with 45 degree bends, and the right-angled bend the other way round, which such a
+        leg falls back to where neither order is legal."""
         if self.slanted and self.can_slant():
             self.slant_first = not self.slant_first
-        else:
-            self.flipped = not self.flipped
+        self.flipped = not self.flipped
 
     def can_slant(self, z=None):
         """Whether the PDK allows 45 degree edges on layer ``z`` (default: the next leg's)."""
