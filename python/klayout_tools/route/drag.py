@@ -379,6 +379,8 @@ def carried(layout, cell, table, chain, nodes, offset):
                 continue
             new = other.nodes
             for back in (False, True):
+                if back and new is not other.nodes and _group(other.nodes, 0, +1) == len(other.nodes) - 1:
+                    break                       # one place: its two ends are one, and it has moved
                 ends = other.nodes[::-1] if back else other.nodes
                 p, stack = ends[0][1], [name for name, _ in ends[:_group(ends, 0, +1) + 1]]
                 pad = _pad(table, stack, dbu)
