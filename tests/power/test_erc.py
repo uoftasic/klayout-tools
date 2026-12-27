@@ -90,6 +90,22 @@ class TestLayout(unittest.TestCase):
         self.box(("tap", "nsdm"), 10.5, 0.5, 11.5, 1.5)
         self.assertEqual([m[:4] for _, m, _ in self.run_erc()], ["LU.3"])
 
+    def test_gf180_substrate_tap_reaches_across_an_nwell(self):
+        """gf180mcuD's DF.14 measures a p-tap's distance straight: an n-well strip between it and the n-diffusion,
+        longer than the limit, does not make it too far (the deck passes this layout)."""
+        from klayout_tools import pdk as pdk_rules
+        from klayout_tools.power import erc
+        self.T = pdk_rules.get("gf180mcuD")
+        self.box(("comp", "nplus"), 0, 0, 1, 1)
+        self.box(("nwell",), 4, -60, 8, 60)
+        self.box(("comp", "nplus"), 5, 0, 6, 1)                 # the strip's n-tap
+        self.box(("comp", "pplus"), 12, 0, 13, 1)               # 11 um straight, over 60 um around
+        self.assertEqual(erc.layout_checks(self.ly, self.top, self.T), [])
+        self.top.clear()
+        self.box(("comp", "nplus"), 0, 0, 1, 1)
+        self.box(("comp", "pplus"), 23, 0, 24, 1)               # 22 um: too far
+        self.assertEqual([m[:8] for _, m, _ in erc.layout_checks(self.ly, self.top, self.T)], ["DF.14_LV"])
+
 
 COMP = os.path.join(os.environ.get("PDK_ROOT", "/foss/pdks"), "gf180mcuD", "libs.tech", "klayout", "tech", "drc",
                     "testing", "unit", "comp")
