@@ -364,7 +364,19 @@ def assemble(testbench, cfg=None, work=None, label=None, extract=False):
         body.append(line if inside else bind([line], "")[0])
         if head.startswith(".ends"):
             inside = False
-    unmatched = sorted(set(cfg.cells) - used_cells)
+    # a cell bound in the config but reached only inside an extracted parent is still in the testbench
+    in_testbench, todo, inside = set(), [], False
+    for line in top[1:]:
+        head = line.split()[0].lower() if line.split() else ""
+        inside = (inside or head == ".subckt") and not head.startswith(".ends")
+        if not inside and _is_instance(line):
+            todo.append(instance_cell(line))
+    while todo:
+        cell = todo.pop()
+        if cell in subckts and cell not in in_testbench:
+            in_testbench.add(cell)
+            todo += [instance_cell(line) for line in subckts[cell][1] if _is_instance(line)]
+    unmatched = sorted(set(cfg.cells) - used_cells - in_testbench)
     if unmatched:
         raise ConfigError("cell bindings not used in the testbench: %s" % ", ".join(unmatched))
     unknown = sorted(set(cfg.instances) - used)

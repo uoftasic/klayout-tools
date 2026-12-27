@@ -20,7 +20,14 @@ KMP="$(cd "${KMP_REPO:-$REPO/../klayout-magic-pcells}" && pwd)"
 mkdir -p "$REPO/out"
 CMD="$1"
 shift
+# $RUSTEDA_BIN: a folder with rustdrc and rustlvs, mounted read-only and named in $KT_RUSTEDA_BIN inside
+RUST_ARGS=""
+if [ -n "${RUSTEDA_BIN:-}" ]; then
+  RUSTEDA_BIN="$(cd "$RUSTEDA_BIN" && pwd)"
+  RUST_ARGS="yes"
+fi
 exec docker run --rm --user "$(id -u):$(id -g)" \
+  ${RUST_ARGS:+-v "$RUSTEDA_BIN:/opt/rusteda:ro" -e KT_RUSTEDA_BIN=/opt/rusteda} \
   -e PDK="${KMP_IMAGE_PDK:-sky130A}" -e KMP_IMAGE="$IMAGE" -e KMP_CACHE_DIR=/repo/out/cache \
   -e KMP_REPO=/kmp -v "$KMP:/kmp:ro" \
   -v "$REPO:/repo" -w /repo "$IMAGE" --skip \

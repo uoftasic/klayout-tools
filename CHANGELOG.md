@@ -22,6 +22,21 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   [Rust verification guide](docs/guide/live-drc.md#experimental-rust-checks)
 - **Live RustDRC** rechecks the active cell in the background after edits settle.
   RustDRC markers appear in the Live DRC database and the sidebar. [Live DRC guide](docs/guide/live-drc.md#experimental-rust-checks)
+- **Flatten selected instances** in Manual mode flattens all levels as one undo step, without a dialog.
+- A testbench config whose cell binding is reached only inside an extracted parent (as `sim.config.compare` does
+  with a cell kept on its schematic) assembles again instead of failing with "cell bindings not used".
+- A RustDRC run that cannot verify the layout (a top cell the GDS lacks) says why in the status bar.
+- `scripts/install.sh --with-rust` stops before cloning anything when python3 is older than 3.11, which RustEDA's
+  build script needs, instead of failing in the build.
+- RustLVS gets the reference netlist with units on W and L and W per finger, as it reads them, and the PDK's
+  standard-cell CDL when the reference uses standard cells. It now matches netgen on `ota5t` and `buck` (sky130A) and
+  `twophase`, where it matched none before; [the guide](docs/guide/live-drc.md#experimental-rust-checks) lists why
+  the others differ.
+- **Tests:** `scripts/test_in_docker.sh [fast|full|<suite>...]` runs the suites in the pinned image from a clean
+  clone and writes a JUnit summary; CI runs the fast tier on every push and the full suite nightly and on the
+  `full-tests` label. New tests compare RustDRC and RustLVS with Magic DRC and netgen LVS on every reference design,
+  and cover Manual mode, failed ngspice measurements, the listener's size cap and GUI test isolation.
+  [TESTING.md](TESTING.md)
 
 ## 0.16.1 (2026-12-08)
 

@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.gui import klayout_env
 from tests.schematic.test_stdcells import HD, chain
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,7 +43,7 @@ class TestStdcellRowsGui(unittest.TestCase):
         try:
             gds = self.fixture(work)
             out = os.path.join(work, "notes.json")
-            env = dict(os.environ, ROWS_OUT=out, ROWS_GDS=gds, PDK="sky130A")
+            env = klayout_env(work, ROWS_OUT=out, ROWS_GDS=gds, PDK="sky130A")
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm",
                                 os.path.join(HERE, "stdcell_rows_gui.py")],
                                env=env, capture_output=True, text=True, timeout=300)
