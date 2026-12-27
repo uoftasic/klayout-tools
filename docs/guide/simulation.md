@@ -281,7 +281,7 @@ The datasheet has two parameters. `operating_point` gives each supply's current,
 voltage, over 3 corners, 3 supplies and 3 temperatures. `supply_current_mc` gives the supply current of 20 Monte Carlo
 samples. A result without a limit is reported and always passes. The testbenches are ordinary xschem schematics in
 `cace/templates`. Running the command again overwrites `op.sch`, `mc.sch` and the datasheet, so put your own measurements in
-other files.
+other files. Their `xschemrc` is written only when it is missing, so a hook appended to it stays.
 
 To run it on the layout, use a [target](target.md) with the kpex netlist:
 
