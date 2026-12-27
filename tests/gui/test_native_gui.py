@@ -48,7 +48,8 @@ class TestNativeGui(unittest.TestCase):
         for pdk, close, path in (("sky130A", "met2 space 0.10 (min 0.14)", ()),
                                  ("gf180mcuD", "metal2 space 0.10 (min 0.28)", ("metal2 space 0.15 (min 0.28)",))):
             for step, want in (
-                    ("box, room", shown(2)), ("box, close", shown(2, close)), ("box, done", NOTHING), ("shapes", 3),
+                    ("box, room", shown(2)), ("box, close", shown(2, close)), ("box, paint failed", ["Marker"]),
+                    ("box, done", NOTHING), ("shapes", 3),
                     ("path, from the metal", shown(1)), ("path, close", shown(1, *path)),
                     ("path, cancelled", NOTHING),
                     ("move, its old place", shown(1)), ("move, close", shown(1, close)),

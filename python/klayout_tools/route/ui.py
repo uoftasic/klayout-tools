@@ -1332,8 +1332,9 @@ def install(schematic_ui):
     _unroute_factory = UnrouteFactory()
     _move_factory = MoveFactory(_plugins)
     _drag_factory = DragFactory(_plugins)
-    native_ui.install(s)
-    shade.install(lambda: [p.shade_again() for p in _plugins if p.mode == TOOL and not p.view.destroyed()])
+    hooks = native_ui.install(s)
+    shade.install(lambda: [hooks.shade_again()] +
+                  [p.shade_again() for p in _plugins if p.mode == TOOL and not p.view.destroyed()])
     mw = pya.Application.instance().main_window()
     for name, title, shortcut, cb in (("route_tool", "Route tool", None, lambda view: view.switch_mode(TOOL)),
                                       ("route_all", "Route all flight lines", "Ctrl+Alt+R", route_all),

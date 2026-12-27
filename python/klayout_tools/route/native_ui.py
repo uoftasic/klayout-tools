@@ -179,6 +179,12 @@ class Feedback(pya.EditorHooks):
                 self.sdl.check(show_browser=False)
 
     # -- the feedback ---------------------------------------------------------------------------------------
+    def shade_again(self):
+        """The shading once more, after a change of how it is drawn (``shade``: the switch, or an error while painting)."""
+        if self.view is not None and self.shade_key is not None:
+            self.shade_key = None
+            self._draw()
+
     def _show(self):
         if self.view is None:
             return
