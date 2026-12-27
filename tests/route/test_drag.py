@@ -509,16 +509,17 @@ class TestEdits(unittest.TestCase):
                 self.assertEqual(plan.nodes[-1][1], self.db.Point(by, 4000))
                 self.assertEqual(self.others(plan), {trunk: [("met3", by, 4000), ("met3", 6000, 4000)]})
 
-    def test_wide_metal_keeps_its_spacing(self):
-        """A run next to a wide plate of its own net, past its corner: closer than the plate's spacing is reported."""
+    def test_a_gap_beside_wide_metal_is_filled(self):
+        """A run next to a wide plate of its own net, closer than the plate's spacing: the gap goes."""
         from klayout_tools.route import drag
         wire = [("met3", 0, 0), ("met3", 0, 2000), ("met3", 4000, 2000), ("met3", 4000, -2000)]
-        for by, clean in ((-1000, True), (-1650, False)):       # 0.99 um from the plate's top edge; 0.34 um
+        gap = self.db.Region(self.db.Box(500, -100, 2500, 150))
+        for by, filled in ((-1000, False), (-1650, True)):      # 0.99 um from the plate's top edge; 0.34 um
             with self.subTest(by=by):
                 self.wire(wire, ("met3", -5, -5, 0.15, 0.15), ("met3", 0.15, -5, 3.0, -0.14))
                 plan = drag.plan_drag(self.layout, self.top, T, *self.pick(2, 2), self.db.Vector(0, by))
-                self.assertEqual([text for text, _ in plan.violations][:1],
-                                 [] if clean else ["met3 space < 0.4 beside wide metal"], plan.violations)
+                self.assertEqual((gap - plan.shapes["met3"]).is_empty(), filled)
+                self.place(plan)
 
     def test_a_wire_s_own_vias_must_not_overlap(self):
         from klayout_tools.route import drag
@@ -527,17 +528,17 @@ class TestEdits(unittest.TestCase):
         plan = drag.plan_drag(self.layout, self.top, T, *self.pick(1, 1), self.db.Vector(-900, 0))
         self.assertIn("via: would overlap another cut", [text for text, _ in plan.violations])
 
-    def test_a_hole_too_small_is_reported(self):
+    def test_a_hole_too_small_is_filled(self):
         """A run that closes a loop with metal of its own net: the hole left between them needs a minimum area."""
         from klayout_tools.route import drag
         wire = [("met1", 0, 0), ("met1", 0, 3000), ("met1", 800, 3000), ("met1", 800, 0)]
-        for by, clean in ((-2500, True), (-2600, False)):       # a hole 0.66 um wide and 0.29 or 0.19 um high
+        for by, holes in ((-2500, 1), (-2600, 0)):              # a hole 0.66 um wide and 0.29 or 0.19 um high
             with self.subTest(by=by):
                 self.wire(wire, ("met1", -.07, -.07, .87, .14), pads=False)
                 self.ends = [("met1", self.db.DPoint(0, 0)), ("met1", self.db.DPoint(.8, 0))]
-                plan = drag.plan_drag(self.layout, self.top, T, *self.pick(.4, 3), self.db.Vector(0, by))
-                self.assertEqual([text for text, _ in plan.violations if "hole" in text],
-                                 [] if clean else ["met1 hole area < 0.14"])
+                self.place(drag.plan_drag(self.layout, self.top, T, *self.pick(.4, 3), self.db.Vector(0, by)))
+                metal = self.db.Region(self.top.begin_shapes_rec(self.layout.layer(*T.layer("met1")))).merged()
+                self.assertEqual(metal.holes().count(), holes)
 
     def test_a_via_that_stays_must_be_covered(self):
         """A via of metal that can't go along: a move that leaves it partly covered is reported, one that a wide wire

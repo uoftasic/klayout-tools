@@ -562,49 +562,10 @@ def _sides(router, points):
     return own, [(router._region(layer.name) - own[z]).merged() for z, layer in enumerate(router.layers)]
 
 
-def _beside_wide(router, wires):
-    """[(rule text, where)]: where ``wires`` are closer to wide metal than its spacing, their own net's too (a wire that
-    leaves a capacitor's plate close to its corner)."""
-    dbu, out = router.ly.dbu, []
-    for layer in router.layers:
-        metal = wires.get(layer.name)
-        if metal is None or metal.is_empty() or layer.s_wide <= layer.s:
-            continue
-        near = db.Region(metal.bbox().enlarged(layer.s_wide, layer.s_wide))
-        there = (router._region(layer.name).interacting(near) + metal).merged()
-        thin = layer.wide // 2 - 1
-        wide = there.sized(-thin).sized(thin) & there
-        if wide.is_empty():
-            continue
-        edges = there.edges()
-        of_wide = edges & wide.edges()
-        square = layer.name in router.square_metals
-        metric = db.Metrics.Square if square else db.Metrics.Euclidian
-        for pairs in (of_wide.separation_check(edges - of_wide, layer.s_wide, False, metric),
-                      of_wide.space_check(layer.s_wide, False, metric)):
-            out += [("%s space < %g beside wide metal" % (layer.name, layer.s_wide * dbu), pair.to_dtype(dbu))
-                    for pair in pairs.each()
-                    if not metal.interacting(db.Region(pair.bbox().enlarged(1, 1))).is_empty()]
-    return out
-
-
-def _small_holes(router, wires):
-    """[(rule text, where)]: the holes under the minimum area in the metal that ``wires`` are part of."""
-    dbu, out = router.ly.dbu, []
-    for layer in router.layers:
-        metal, rule = wires.get(layer.name), router.T.rules.get(layer.name + "_hole_area")
-        if metal is None or metal.is_empty() or rule is None:
-            continue
-        holes = (router._region(layer.name).interacting(metal) + metal).merged().holes()
-        out += [("%s hole area < %g" % (layer.name, rule.value), hole.bbox().to_dtype(dbu)) for hole in holes.each()
-                if hole.area() * dbu * dbu < rule.value - 1e-9]
-    return out
-
-
 def _problems(router, others, wires):
     """{key: (rule text, where)}: what is wrong with the metal and cuts ``wires`` {layer name: Region} in the layout."""
     dbu = router.ly.dbu
-    found = list(router._new_violations(wires)) + _beside_wide(router, wires) + _small_holes(router, wires)
+    found = list(router._new_violations(wires))
     for z, layer in enumerate(router.layers):
         metal = wires.get(layer.name)
         if metal is not None:

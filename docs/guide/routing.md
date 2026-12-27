@@ -216,9 +216,10 @@ two pieces is where the route may start and end, and every other shape on a rout
   RTL block the next metal up for its supply pins. Check connectivity, the Route tool and Route all use the same
   metals, up to the layout's highest one when it has [limits](live-drc.md#layout-limits).
 * **Legal nodes.** A wire is a square of its layer's minimum width moved from node to node. A node is free when it
-  is outside every obstacle grown by half the wire and then by the spacing (the wide-metal spacing next to shapes
-  wider than the rule's threshold) with round corners: the distance is Euclidean, as the decks measure it, so a
-  wire on free nodes keeps spacing and may pass a corner diagonally as close as the rule allows. (Square growth,
+  is outside every obstacle grown by half the wire and then by the spacing with round corners: the distance is
+  Euclidean, as the decks measure it, so a wire on free nodes keeps spacing and may pass a corner diagonally as close
+  as the rule allows. Next to the parts of a shape that are wide (over 3 µm on sky130A, over 10 µm on gf180mcuD, in
+  both directions) it is the wide-metal spacing, also where the shape reaches out of the search window. (Square growth,
   the first version, forbade up to 41 % more at corners: on gf180mcuD, with metal1 spacing 0.23, that left no
   landing at all on a gate contact pad next to its source and drain.) A via node also needs its pads (the larger
   enclosure on all sides) to keep spacing on both layers, and its cut the cut spacing. Two free neighbours are
@@ -237,9 +238,11 @@ two pieces is where the route may start and end, and every other shape on a rout
 * **Landing.** A route starts and ends where its wire fits inside the metal it lands on, so the two meet without
   a neck. On metal narrower than the wire it may overhang, and the neck that leaves is filled.
 * **Clean-up.** Gaps narrower than the spacing between the new metal and the net's own are filled (including
-  corner-to-corner gaps, where the fill keeps spacing to every other net). The window is then checked for width and
-  space (Euclidean, as the decks measure) before and after. If anything is new, the search runs again with the
-  wire kept away from it, up to three times; whatever remains is in `Route.violations`.
+  corner-to-corner gaps, where the fill keeps spacing to every other net), and so are gaps under the wide-metal
+  spacing beside the net's own wide metal, a capacitor's plate for example, and holes under the minimum area
+  (sky130A). The window is then checked for width, space (Euclidean, as the decks measure), wide-metal spacing and
+  small holes before and after. If anything is new, the search runs again with the wire kept away from it, up to
+  three times; whatever remains is in `Route.violations`.
 
 ```python
 import route

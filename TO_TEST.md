@@ -23,6 +23,10 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   Route) on and off, on your usual background and screen. Which one do you want as the default? Is the tint strong
   enough over dense metal? Zoom and pan with a wire started: the tint stays on its shapes and doesn't flicker or lag.
   Leads: `LIGHT`, `DARK` and `Pane` in `route/shade.py`.
+- [ ] **Wires beside a wide plate** (RTE-24): on a sky130A layout with a `cap_mim_m3_2`, put a met3 pad of the
+  bottom plate's net 0.3 µm outside the plate and Ctrl+click its flight line. The via beside the plate is joined to it
+  by a small block of met4. Does the block look right, or like a mistake? Beside another net's plate the shading is
+  wider than beside a wire (0.28 instead of 0.14 µm on met1). Leads: `_clean` and `_near_wide` in `route/maze.py`, `wide_part` in `route/halo.py`.
 - [ ] **`V` and Shift+`V` in Route** (RTE-18): draw a wire on met1, press `V` with the cursor in the open: the leg is
   fixed, a via sits at the cursor and the wire goes on in met2; Shift+`V` comes back down. One Undo or Backspace takes
   the leg and its via. Over another net's met2 it is refused and the status bar says why. The keys come from your own keyboard

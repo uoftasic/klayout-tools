@@ -8,8 +8,8 @@ They now all read one table per PDK:
 
 | File | Content |
 |---|---|
-| `python/klayout_tools/pdk/sky130A.py` | layers, pin/label layers, metal stack, 109 rules, HW_FET's device list, deck settings |
-| `python/klayout_tools/pdk/gf180mcuD.py` | layers, pin/label layers, metal stack, 69 rules, PWR_FINGER's device list (3.3 V and 5 V), poly resistor sheet resistance |
+| `python/klayout_tools/pdk/sky130A.py` | layers, pin/label layers, metal stack, 129 rules, HW_FET's device list, deck settings |
+| `python/klayout_tools/pdk/gf180mcuD.py` | layers, pin/label layers, metal stack, 83 rules, PWR_FINGER's device list (3.3 V and 5 V), poly resistor sheet resistance |
 | `python/klayout_tools/pdk/mapped.py` | export to gLayout's `MappedPDK` schema |
 | `python/klayout_tools/pdk/probe.py` | rule probes against the PDK's KLayout DRC deck |
 
@@ -18,7 +18,7 @@ The package is KLayout-free (except `probe`), so scripts can import it without K
 ## A rule
 
 ```python
-"met1_s_wide": R(0.28, "m1.3ab", kind="space", on="met1", wide=3.5, note="metal wider than 3 um"),
+"met1_s_wide": R(0.28, "m1.3ab", kind="space", on="met1", wide=3.005, note="metal wider than 3 um"),
 ```
 
 Each entry is a `Rule`: the value in um (um2 for areas), the rule id as the deck or the
@@ -26,7 +26,9 @@ foundry manual names it, where the value was read from (`kl` the KLayout deck, `
 Magic's tech file, `cif` Magic's generated layers, `tcl` Magic's device generator,
 `drm` the foundry manual, `use` a choice made here), and, for rules a probe can check,
 the probe kind (`width`, `space`, `enc`, `area`, `exact`) and its layers.
-`probe_ids` lists the deck's own name when it differs from the manual's.
+`probe_ids` lists the deck's own name when it differs from the manual's. `wide` on a `_s_wide` rule is the width from
+which it counts: 3.005 um on sky130A and 10.005 um on gf180mcuD, where the KLayout decks and Magic both start to
+report it, one grid step over the manuals' "wider than 3 um" and "10 um".
 
 ```python
 import klayout_tools.pdk
@@ -66,6 +68,9 @@ Dec 7, 2026 (open_pdks 1689ac3): gf180mcuD probes 36 of 69 rules and confirms al
 salicide block spacing SB.2 (0.42 um, layer 49/0) included. The high-value resistor rules
 (HRES.1, HRES.6, and Magic's 0.7 um from the resistor poly to diffusion) need a resistor
 under them and are covered by the CC_ARRAY resistor tests instead.
+
+Dec 26, 2026 (open_pdks 1689ac3): gf180mcuD probes 37 of 83 rules and confirms all 37, M4.2b (0.30 um beside wide
+metal4) included. MT.2b (0.60 um beside wide metal5) was measured in Magic only.
 
 The first run confirmed 57 of 63 sky130A rules. The other six had the right value
 under a name the deck doesn't use, and their ids were fixed: dnwell width and

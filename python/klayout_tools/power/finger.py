@@ -60,7 +60,7 @@ STRIP_M1 = 0.26          # met1 over a strip, wide enough for via1
 BUS_GAP = 0.40           # from the guard ring (li) to a bus, um
 GATE_PAD = 0.50          # the met1 gate pad, square, BUS_GAP left of the ring
 LABEL = {"li": (67, 5), "met1": (68, 5), "met2": (69, 5), "met3": (70, 5), "met4": (71, 5)}
-GRID_W_MAX = 3.0         # grid stripes stay under the wide-metal width (3.5 um) and the slotting limit
+GRID_W_MAX = 3.0         # grid stripes stay under the wide-metal width (3.005 um) and the slotting limit
 
 
 @dataclass

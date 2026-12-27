@@ -55,19 +55,28 @@ def _nearest(a0, a1, b0, b1):
     return middle, middle
 
 
-def metal_walls(layer, others, square=False):
-    """The Walls of the shapes ``others`` on ``layer`` (``maze.layer_rules``): the wide-metal spacing next to wide
-    shapes and wide wires."""
-    for poly in others.each():
-        thin = layer.wide // 2 - 1
-        wide_part = None if layer.wide_wire or poly.is_rectilinear() or min(
-            poly.bbox().width(), poly.bbox().height()) < layer.wide else db.Region(poly).sized(-thin).sized(thin)
-        for piece in slant.pieces(db.Region(poly)):
-            b = piece.bbox()
-            wide = layer.wide_wire or min(b.width(), b.height()) >= layer.wide
-            if not piece.is_box():
-                wide = layer.wide_wire or wide_part is not None and not (wide_part & db.Region(piece)).is_empty()
-            yield Wall(b, layer.s_wide if wide else layer.s, square, shape=None if piece.is_box() else piece)
+def metal_walls(layer, others, square=False, broad=None):
+    """The Walls of the shapes ``others`` on ``layer`` (``maze.layer_rules``): the wide-metal spacing next to the parts
+    of them that are wide, and next to everything for a wide wire. ``broad``: the wide parts (a Region), where
+    ``others`` is cut off at a window and doesn't show them."""
+    if layer.wide_wire:
+        broad = others
+    elif broad is None:
+        broad = wide_part(layer, others)
+    parts = [(others, layer.s)] if broad.is_empty() else [(others & broad, layer.s_wide), (others - broad, layer.s)]
+    for region, space in parts:
+        for piece in slant.pieces(region):
+            yield Wall(piece.bbox(), space, square, shape=None if piece.is_box() else piece)
+
+
+def wide_part(layer, metal):
+    """The parts of the Region ``metal`` that count as wide on ``layer``: where a square of that width fits."""
+    # merged: clipped to a box, a Region keeps the shapes a plate is drawn with apart
+    large = db.Region([p for p in metal.merged().each() if min(p.bbox().width(), p.bbox().height()) >= layer.wide])
+    if all(p.is_box() for p in large.each()):
+        return large
+    thin = layer.wide // 2 - 1
+    return large.sized(-thin).sized(thin) & large
 
 
 def _boxes(region):

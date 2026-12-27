@@ -82,6 +82,7 @@ class _Layer:
     area: float         # um2
     cost: tuple
     w_min: int = 0      # the layer's minimum width (width checks)
+    hole: float = 0.0   # the minimum area of a hole in the metal, um2 (0: no rule)
 
     @property
     def wide_wire(self):
@@ -142,10 +143,10 @@ class Route:
 def layer_rules(table, name, dbu):
     """The _Layer of the layer ``name``: its width, spacing and area rules in dbu."""
     w, s = (v or 0 for v in table.width_space(name))
-    wide, area = table.rules.get(name + "_s_wide"), table.rules.get(name + "_area")
+    wide, area, hole = (table.rules.get(name + key) for key in ("_s_wide", "_area", "_hole_area"))
     return _Layer(name, int(round(w / dbu)), int(round(s / dbu)), int(round((wide.value if wide else s) / dbu)),
                   int(round(wide.wide / dbu)) if wide else 1 << 40, area.value if area else 0.0,
-                  COST.get(name, (1.0, 1.0)), int(round(w / dbu)))
+                  COST.get(name, (1.0, 1.0)), int(round(w / dbu)), hole.value if hole else 0.0)
 
 
 def mim_rules(table, dbu):
@@ -366,7 +367,13 @@ class Router:
             mask[j0:j1 + 1, i0:i1 + 1] |= near
 
     def _metal_walls(self, layer, others):
-        return halo.metal_walls(layer, others, layer.name in self.square_metals)
+        return halo.metal_walls(layer, others, layer.name in self.square_metals, self._broad(layer, others.bbox()))
+
+    def _broad(self, layer, box):
+        """The wide parts of the layout's metal on ``layer`` in ``box``, as wide as they are beyond it."""
+        if layer.s_wide <= layer.s or box.empty():
+            return db.Region()
+        return halo.wide_part(layer, self._region(layer.name) & db.Region(box.enlarged(layer.wide, layer.wide)))
 
     def _plate_walls(self, mim, caps):
         return halo.plate_walls(mim, caps, self._region(mim.metal) if not caps.is_empty() else caps)
@@ -652,7 +659,7 @@ class Router:
                     self._mark(via[k], box, V[k].space + V[k].half)
                     continue
                 z = index[rule.split()[0]]
-                self._mark(wire[z], box, L[z].s + L[z].w // 2)
+                self._mark(wire[z], box, (L[z].s_wide if "wide metal" in rule else L[z].s) + L[z].w // 2)
                 if z < len(V):
                     self._mark(via[z], box, L[z].s + V[z].pad[0])
                 if z > 0:
@@ -893,7 +900,8 @@ class Router:
         return out
 
     def _clean(self, shapes, own, others):
-        """Notches, corner gaps and necks between the new metal (``shapes``, changed in place) and ``own``."""
+        """Notches, corner gaps, necks, gaps beside wide metal and small holes between the new metal (``shapes``,
+        changed in place) and ``own``."""
         L = self.layers
         # notches: gaps under the spacing between the new metal and the net's own, filled
         for z, layer in enumerate(L):
@@ -949,7 +957,48 @@ class Router:
                 r = (r + patch).merged()
             if slants:                        # the boxes may have made new ones
                 r = self._fill_notches(layer, r, own[z], others[z], metric)
+            # small holes, and gaps beside the net's own wide metal under its spacing
+            for _ in range(3):
+                metal = r + own[z] + self._region(layer.name)       # ``own`` is cut off at the window
+                gaps = [db.Region(self._on_grid(ep.bbox())) for ep in self._near_wide(layer, metal, r)]
+                gaps = [gap for gap in gaps if not gap.is_empty()]
+                fill = [gap for gap in gaps + [db.Region(h) for h in self._small_holes(layer, metal, r)]
+                        if (gap & keep).is_empty()]
+                if not fill:
+                    break
+                before = r
+                for gap in fill:
+                    r = r + gap
+                r = r.merged()
+                if (r ^ before).is_empty():
+                    break
             shapes[layer.name] = r
+
+    def _near_wide(self, layer, metal, new):
+        """[EdgePair]: where wide parts of the Region ``metal`` have other metal closer than their spacing, at
+        the shapes ``new``. One net's metal counts too: the decks measure notches the same way."""
+        if layer.s_wide <= layer.s or new.is_empty():
+            return []
+        reach = layer.s_wide + layer.wide           # so far out, a part that is wide near ``new`` still is
+        near = (metal & db.Region(new.bbox().enlarged(reach, reach))).merged()
+        broad = halo.wide_part(layer, near)
+        if broad.is_empty():
+            return []
+        metric = db.Metrics.Square if layer.name in self.square_metals else db.Metrics.Euclidian
+        edges = near.edges()
+        wide = edges & broad.edges()
+        pairs = list(wide.separation_check(edges - wide, layer.s_wide, False, metric).each())
+        pairs += wide.space_check(layer.s_wide, False, metric).each()
+        return [ep for ep in pairs if not new.interacting(db.Region(ep.bbox().enlarged(1, 1))).is_empty()]
+
+    def _small_holes(self, layer, metal, new):
+        """[Polygon]: the holes under the layer's minimum area in the Region ``metal``, beside ``new``."""
+        if not layer.hole or new.is_empty():
+            return []
+        least = layer.hole / self.ly.dbu ** 2
+        reach = int(least / layer.s) + layer.s      # no such hole is longer, or it would be narrower than a gap may be
+        near = (metal & db.Region(new.bbox().enlarged(reach, reach))).merged()
+        return [hole for hole in near.holes().interacting(new).each() if hole.area() < least - 0.5]
 
     def _on_grid(self, box):
         """``box`` with its edges moved outwards onto the manufacturing grid."""
@@ -969,7 +1018,8 @@ class Router:
         return r
 
     def _new_violations(self, shapes):
-        """Width/space violations near the route that the route brings, and route pieces under the minimum area."""
+        """Width/space violations near the route that the route brings, the spacing beside wide metal and holes under
+        the minimum area included, and route pieces under the minimum area."""
         dbu = self.ly.dbu
         out = []
         for z, layer in enumerate(self.layers):
@@ -995,6 +1045,13 @@ class Router:
 
             old = errs(before)
             out.extend(v for k, v in sorted(errs(after).items()) if k not in old)
+            there = self._region(layer.name)
+            for find, text in ((self._near_wide, "space < %g beside wide metal" % (layer.s_wide * dbu)),
+                               (self._small_holes, "hole < %g um2" % layer.hole)):
+                found = find(layer, there + r, r)
+                old = {str(mark) for mark in find(layer, there, r)} if found else ()
+                out += [("%s %s" % (layer.name, text), mark.bbox().to_dtype(dbu)) for mark in found
+                        if str(mark) not in old]
             if layer.area:
                 for poly in after.interacting(r).each():
                     if poly.area() * dbu * dbu < layer.area - 1e-9:
