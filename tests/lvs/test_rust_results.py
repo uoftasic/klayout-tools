@@ -104,6 +104,9 @@ class TestReferenceNetlist(unittest.TestCase):
         self.assertIn("L=0.5u W='(W)*1e-06/(2)' nf=2", got)
         self.assertIn("W='(WN)*1/(NF)' nf=NF", rust.rustlvs_netlist(
             ".param WN=4u NF=2\nXM1 D G S B nfet_03v3 L=0.28u W=WN nf=NF\n", "gf180mcuD"))
+        # on sky130A, a parameter given only with a unit is in metres already
+        self.assertIn("W='(WN)*1/(2)' nf=2", rust.rustlvs_netlist(
+            ".param WN=4u\nXM1 D G S B sky130_fd_pr__nfet_01v8 L=0.5 W=WN nf=2\n", "sky130A"))
         # microns and WN=8u in one netlist: the unit of W is not known
         with self.assertRaisesRegex(ValueError, "Cannot convert XM1 for RustLVS: W mixes"):
             rust.rustlvs_netlist(text.replace("W=8", "W=8u"), "sky130A")

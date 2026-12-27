@@ -92,6 +92,7 @@ class _Reference:
         self.scale = None                        # .option scale, None when the netlist sets none
         self.blocks = {m.group(1).lower() for m in map(_SUBCKT.match, lines) if m}
         self.with_unit = set()                   # names of parameters written like WN=4u
+        self.without_unit = set()                # ... and like WN=4
         for line in lines:
             params = _PARAM.findall(line)
             if re.match(r"\.options?\b", line, re.I):
@@ -99,6 +100,8 @@ class _Reference:
                 self.scale = scale[-1] if scale else self.scale
             elif line[0] == "." or (line[0] in "xX" and self.kind(line) is None):
                 self.with_unit |= {k.lower() for k, v in params if netlist.has_suffix(v)}
+                self.without_unit |= {k.lower() for k, v in params
+                                      if _number(v) is not None and not netlist.has_suffix(v)}
 
     def kind(self, line):
         """"mos", another kind of the device map, or None for a line that is not a PDK device."""
@@ -117,8 +120,11 @@ class _Reference:
             scale = self.map.netlist_scale if self.scale is None else self.scale
             inner = netlist._bare(value)
             names = {m.group(1).lower() for m in netlist._IDENT.finditer(inner)}
-            if scale != 1 and (netlist.has_suffix("'%s'" % inner) or names & self.with_unit):
-                raise ValueError("%s mixes values with and without a unit" % value)
+            united = netlist.has_suffix("'%s'" % inner) or names & self.with_unit
+            if scale != 1 and united:
+                if names & self.with_unit & self.without_unit:
+                    raise ValueError("%s mixes values with and without a unit" % value)
+                scale = 1                        # WN=4u: already in metres
             return "(%s)*%g" % (inner, scale)
         if netlist.has_suffix(value):
             return number
