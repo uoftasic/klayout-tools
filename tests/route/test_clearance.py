@@ -96,6 +96,17 @@ class TestClearance(unittest.TestCase):
         self.assertEqual(texts, [t for t in texts if "MIM capacitor" in t and "(min %.2f)" % need in t], need)
         self.assertEqual(self.at("met3", 3900, 1000, 5000, 3000)[0], [])                    # joined to the plate
 
+    def test_a_capacitor_that_moves_is_no_wall(self):
+        """A MIM capacitor moved with its plate (its device moves) is no wall for the plate where it was."""
+        for name, metal, cap in (("sky130A", "met3", "capm"), ("gf180mcuD", "metal4", "fusetop")):
+            with self.subTest(name):
+                self.setUp()
+                self.use(name)
+                plate, mim = self.draw(metal, 0, 0, 4000, 4000), self.draw(cap, 500, 500, 3500, 3500)
+                leave = {metal: db.Region(plate.polygon), cap: db.Region(mim.polygon)}
+                texts, shade = self.at(metal, 3700, 0, 7700, 4000, leave=leave)
+                self.assertEqual((texts, shade.is_empty()), ([], True))
+
     def test_diffusion_and_tap(self):
         self.draw("tap", 0, 0, 1000, 1000)
         self.assertEqual(self.at("diff", 1200, 0, 2000, 1000)[0], ["diff space 0.20 (min 0.27)"])

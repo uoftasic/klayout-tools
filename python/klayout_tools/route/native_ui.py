@@ -59,7 +59,8 @@ class Feedback(pya.EditorHooks):
         self.window = view.box().to_itype(self.dbu)
         fine = 1 / view.viewport_trans().mag <= FINE
         self.layers = {self.table.layer(n): n for n in spaced(self.table)} if fine else {}
-        self.of_devices = device_layers(self.table) if fine else ()
+        # with the MIM capacitors of the devices, so that a moved one is no wall for its own plate
+        self.of_devices = device_layers(self.table) + list(self.table.mim_keepout) if fine else ()
         # the flight lines are those of the cell on the screen, not of one that is edited in its place
         shown = cv.cell is not None and cv.cell.cell_index() == self.cell.cell_index()
         self.context = (id(view), cv.index(), cv.cell.cell_index()) if shown else None
@@ -221,6 +222,8 @@ class Feedback(pya.EditorHooks):
         shapes = self._shapes()
         gaps, key, region = [], None, None
         for name, shape in shapes.items():
+            if name not in self.layers.values():       # a MIM capacitor without a spacing rule of its own
+                continue
             if name not in self.clear:
                 leave = self.rigid if self.rigid is not None else self.leave
                 self.clear[name] = Clearance(self.layout, self.cell, self.table, name, self.window, leave)

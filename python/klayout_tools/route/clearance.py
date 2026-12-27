@@ -45,8 +45,9 @@ class Clearance:
         self.layer = layer_rules(table, name, layout.dbu)
         names = [n for n in TOGETHER if n in table.layers] if name in TOGETHER else [name]
         self.reach = max(self.layer.s, self.layer.s_wide)
-        self.mims = [(mim, self._read(layout, cell, table, mim.cap, mim.space)) for mim in mim_rules(table, layout.dbu)
-                     if mim.metal == name]
+        # a capacitor that moves (its device does) is no wall where it was
+        self.mims = [(mim, self._read(layout, cell, table, mim.cap, mim.space) - (leave or {}).get(mim.cap, db.Region()))
+                     for mim in mim_rules(table, layout.dbu) if mim.metal == name]
         shapes, moving = db.Region(), Counter()
         for n in names:
             shapes += self._read(layout, cell, table, n, self.reach)
