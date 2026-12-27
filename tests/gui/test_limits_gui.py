@@ -15,10 +15,12 @@ import klayout.db as db
 from tests.gui import klayout_env
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SALT = os.path.expanduser("~/.klayout/salt/klayout-tools")
 LIMITS = {"top_metal": "met3", "forbid": ["HW_FET", "*cap_mim*"]}
 
 
-@unittest.skipUnless(shutil.which("klayout") and shutil.which("xvfb-run"), "needs klayout and xvfb-run")
+@unittest.skipUnless(shutil.which("klayout") and shutil.which("xvfb-run") and os.path.isdir(SALT),
+                     "needs klayout, xvfb-run and klayout-tools in ~/.klayout/salt")
 class TestLimitsGui(unittest.TestCase):
     def test_limits(self):
         work = tempfile.mkdtemp(prefix="kt_limits_")
