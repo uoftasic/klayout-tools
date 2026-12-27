@@ -291,7 +291,7 @@ class SdlUI:
         self.last_context = (id(v), cv.index(), cv.cell.cell_index())
         self._publish(v, cv, res, show_browser)
         self.check_ms = 1000 * (time.monotonic() - started)
-        if self.live:
+        if self.live and self.paused_context != self.last_context:  # paused: its next tick would clear this result
             self.prev_key, self.prev = seen or self._live_state(v, cv, ln)
         edits.happened()                     # most tools check right after their edit: Live DRC looks now, too
         return res

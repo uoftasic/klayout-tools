@@ -118,6 +118,15 @@ def run():
         notes["routed"] = seen(route)
         notes["routed"]["looked"] = len(ticks)
         notes["wire ended"] = seen(rui.plugin_of(v).stop)
+        # paused for a large layout: Check connectivity, as the message says, and the next poll keeps its result
+        large = sdl_ui.MAX_LIVE_UM, sdl_ui.MAX_LARGE_CELL_OBJECTS
+        sdl_ui.MAX_LIVE_UM, sdl_ui.MAX_LARGE_CELL_OBJECTS = 0.5, 0
+        sdl._tick()
+        paused = sdl.paused_context is not None
+        sdl.check(show_browser=False)
+        sdl._tick()
+        notes["paused"] = {"paused": paused, "kept": sdl.last is not None}
+        sdl_ui.MAX_LIVE_UM, sdl_ui.MAX_LARGE_CELL_OBJECTS = large
         for action, toggle in ((drc.a_live, drc.toggle_live), (sdl.a_live, sdl.toggle_live)):
             action.checked = False
             toggle()

@@ -41,6 +41,8 @@ class TestEditsGui(unittest.TestCase):
         # a leg of the Route tool, and the tool's own check at the end of the wire is not done twice
         self.assertEqual((notes["routed"]["shapes"], notes["routed"]["looked"], notes["routed"]["checks"]), (3, 1, 1))
         self.assertEqual(notes["wire ended"]["checks"], 1)
+        # a check asked for while live connectivity is paused stays until the next edit
+        self.assertEqual(notes["paused"], {"paused": True, "kept": True})
         self.assertEqual((notes["live off"]["looked"], notes["live off"]["checks"]), (0, 0))
 
 
