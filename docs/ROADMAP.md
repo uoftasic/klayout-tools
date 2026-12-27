@@ -206,6 +206,8 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | MAT-7 | Tapped resistor string: unit resistors, end dummies, a tap per unit, optionally common centroid | Planned | Should | 2 | MAT-3 | [layout-features.md](design/layout-features.md#preliminary-to-check) |
 | MAT-8 | CC_ARRAY polish: trunks over the FET area as an option, readable multi-line errors, labels on every PDK | Done | Could | — | PLT-4 | [centroid.md](guide/centroid.md#routing) |
 | MAT-9 | Matched arrays from the schematic: imported transistors (selection, or the constraint file's common-centroid groups; a multiplied device, m > 1, as one letter with all its copies) replaced by one routed CC_ARRAY that the check, router, Move and LVS (dummies filtered) take as one device; split back; kept through schematic updates. sky130A, where CC_ARRAY routes; left: gf180mcuD and IHP once CC_ARRAY routes there | Done | Must | — | — | [centroid.md](guide/centroid.md#in-a-schematic-driven-layout-matched-arrays) |
+| MAT-10 | CC_ARRAY connections: one common gate, diode-connected devices, and presets for a differential pair, a current mirror, a common gate and diodes; Make matched array reads them from the schematic's nets, and an update reports an array whose connections changed | Done | Should | — | MAT-9 | [centroid.md](guide/centroid.md#routing) |
+| MAT-11 | CC_ARRAY units with guard rings of their own: neighbouring rings overlapped into one rail, and metal1 with contacts over the rings (both PDKs) | Done | Could | — | — | [centroid.md](guide/centroid.md#placement-and-drc) |
 
 ### GEN: Structure generators
 

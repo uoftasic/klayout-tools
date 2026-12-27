@@ -119,6 +119,17 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 
 ## Generators
 
+- [ ] **CC_ARRAY connections** (MAT-10): in the CC_ARRAY form with Routing "met2 row tracks + met3 trunks", pick each
+  **Connections preset** (diff pair, current mirror, common gate / cascode, diode-connected). Picking one fills
+  Sources, Gates, Diode-connected devices and Dummies, then the preset shows "custom" again; the array redraws
+  with the pins `S`, `A_D`, `B_D` (mirror: no `A_G`, `B_G`, every gate on `A_D`) or `G` (cascode). Two diode
+  devices on a common gate show the error icon on the field. Edit the fields by hand after a preset. Changing
+  Devices after picking the mirror does not move the diode device; retype it. Make array on `ota5t_cc`'s
+  XM3 and XM4 picks the mirror connections by itself (pins `A_D`, `B_D`, `S`, `B`; Route to `A_D` reaches the gate).
+- [ ] **CC_ARRAY guard rings** (MAT-11): with a unit that has its own guard ring (`guard=1`) and both gaps 0, turn on
+  **Overlap individual guard rings on axes with zero gap**; the rings become one grid of shared rails. Set Gap y to
+  0.5: the rows come apart, the columns stay joined. Turn on **Metal1 over individual guard rings** (sky130A): metal1
+  with contacts follows every rail. A unit without a guard ring shows the reason on the array.
 - [ ] **Metal mesh undo** (GEN-1): draw a metal mesh over a box, edit it, then undo twice; the mesh is gone.
   Found: `tests.gui.test_sdl_gui.TestSdlGui.test_menu_and_check` fails about one run in three with the mesh still
   there after the second undo, and passes when run again. Lead: the live check after an edit records its own

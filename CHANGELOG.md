@@ -32,6 +32,11 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   standard-cell CDL when the reference uses standard cells. It now matches netgen on `ota5t` and `buck` (sky130A) and
   `twophase`, where it matched none before; [the guide](docs/guide/live-drc.md#experimental-rust-checks) lists why
   the others differ.
+- CC_ARRAY has one common gate, diode-connected devices, and presets for a differential pair, a current mirror, a
+  common gate and diodes. Make matched array reads them from the schematic (MAT-10).
+  ([guide](docs/guide/centroid.md#routing))
+- CC_ARRAY can overlap the units' own guard rings into shared rails and put metal1 over them (MAT-11).
+  ([guide](docs/guide/centroid.md#placement-and-drc))
 - **Tests:** `scripts/test_in_docker.sh [fast|full|<suite>...]` runs the suites in the pinned image from a clean
   clone and writes a JUnit summary; CI runs the fast tier on every push and the full suite nightly and on the
   `full-tests` label. New tests compare RustDRC and RustLVS with Magic DRC and netgen LVS on every reference design,

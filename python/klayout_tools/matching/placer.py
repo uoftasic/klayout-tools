@@ -81,12 +81,12 @@ def ring_cells(rows, cols, dummies):
 
 
 def place(layout, top, unit, grid, gap_x=0.0, gap_y=0.0, dummies="ring", rules=None, names=None, labels=True,
-          pitch_x=None):
+          pitch_x=None, pitch_y=None, shared=None):
     """Instantiate ``unit`` in ``top`` for each cell of ``grid`` (rows of
     symbols, row 0 on top). gap <= 0 means automatic (needs ``rules``).
     ``names`` maps a symbol to the device name written in the property.
-    ``pitch_x`` (um): the column pitch itself, overriding the unit's width plus
-    gap x (units overlapping, to share their edge diffusion).
+    ``pitch_x`` and ``pitch_y`` (um) override the pitches calculated from the gaps.
+    ``shared`` marks a shared placement, defaulting to whether a column pitch was supplied.
     Returns a dict describing the placement."""
     dbu = layout.dbu
     ub = unit.dbbox()
@@ -105,7 +105,9 @@ def place(layout, top, unit, grid, gap_x=0.0, gap_y=0.0, dummies="ring", rules=N
     px = round(((ub.width() + gap_x) if pitch_x is None else pitch_x) / grid_um) * grid_um
     if pitch_x is not None:
         gap_x = px - ub.width()
-    py = round((ub.height() + gap_y) / grid_um) * grid_um
+    py = round(((ub.height() + gap_y) if pitch_y is None else pitch_y) / grid_um) * grid_um
+    if pitch_y is not None:
+        gap_y = py - ub.height()
     rows, cols = len(grid), len(grid[0])
     R2, C2, ro, co = ring_cells(rows, cols, dummies)
     lab_li = None
@@ -135,7 +137,7 @@ def place(layout, top, unit, grid, gap_x=0.0, gap_y=0.0, dummies="ring", rules=N
     fills = fill_merge_layers(layout, top, rules) if rules else 0
     return {"units": units, "labels": lab_li is not None, "pitch": (px, py), "gap": (gap_x, gap_y), "rows": R2, "cols": C2, "fills": fills,
             "size": ((C2 - 1) * px + ub.width(), (R2 - 1) * py + ub.height()), "dbu": dbu,
-            "shared": pitch_x is not None}
+            "shared": pitch_x is not None if shared is None else shared}
 
 
 def fill_merge_layers(layout, top, rules):
