@@ -4,7 +4,7 @@ import time
 
 import pya
 
-from klayout_tools.core import actions, pdk as core_pdk, sidecar
+from klayout_tools.core import actions, sidecar
 from klayout_tools.verify import rust
 from klayout_tools.workbench import lvs
 
@@ -31,11 +31,8 @@ def run(check, view=None, *, reference=None):
         path = cv.filename() or None
         layout, cell = cv.layout(), cv.cell
         sdl = schematic_ui._instance
-        link = sdl.session.link(layout, path, cell) if sdl else None
-        pdk = (link or {}).get("pdk") if reference is None else None
-        pdk = pdk or core_pdk.current(cv)
-        if pdk not in rust.PDKS:
-            raise ValueError(f"Choose a supported layout technology ({', '.join(rust.PDKS)})")
+        link = sdl.session.link(layout, path, cell) if check == "lvs" and sdl and reference is None else None
+        pdk = rust.layout_pdk(cv, (link or {}).get("pdk"))
         work = rust.work_dir(sidecar.work_dir(path))
         spice = None
         if check == "lvs":
@@ -43,7 +40,7 @@ def run(check, view=None, *, reference=None):
                 spice = work / "reference.spice"
                 spice.write_text(reference + "\n")
             elif link:
-                spice, _, _ = lvs._schematic_netlist(sdl, layout, path, cell, pdk, str(work))
+                spice, _, _ = lvs._schematic_netlist(sdl, layout, path, cell, pdk, str(work), expand_includes=True)
             else:
                 raise ValueError("Link a schematic or choose a reference netlist in Manual mode")
         gds = work / "layout.gds"
@@ -94,7 +91,8 @@ def _run_lvs():
     from klayout_tools.workbench.menu import manual_mode
 
     if manual_mode():
-        lvs.ask_reference(lambda view, reference: run("lvs", view, reference=reference))
+        lvs.ask_reference(lambda view, reference: run("lvs", view, reference=reference),
+                          resolve_pdk=rust.layout_pdk)
     else:
         run("lvs")
 

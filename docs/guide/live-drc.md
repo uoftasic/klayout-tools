@@ -226,10 +226,22 @@ That directory holds the JSON report, stderr log and, for DRC, the marker databa
 
 RustLVS reads a reference netlist differently from netgen and the KLayout decks: a W or L without a unit is in
 metres, and W is the width of one finger. The PDK netlists give microns without a unit and W as the total of all
-fingers. So RustLVS gets a converted copy in its run directory (`rustlvs_reference.spice`: units added, W divided by `nf`,
-and on transistors only W, L, nf and m kept). When the reference uses standard cells, the PDK's CDL for their
-library goes along, converted the same way (`stdcells.cdl`, passed as `--cell-cdl`). The reference itself is not
-changed.
+fingers. So RustLVS gets a converted copy in its run directory (`rustlvs_reference.spice`), for a linked schematic, a
+netlist picked in Manual mode and the command below alike:
+
+- W and L get their units, from `.option scale` when the netlist sets one, and W is divided by `nf`. Expressions are
+  worked out; one that names parameters is passed on in the same terms.
+- Transistors keep W, L, `nf` and `m` only. A block's own W is left alone.
+- Files the reference includes are copied in.
+- When the reference uses standard cells it does not define, the PDK's CDL for their library goes along, converted
+  the same way (`stdcells.cdl`, passed as `--cell-cdl`).
+
+The reference itself is not changed. A netlist that already gives W per finger is not recognised as such and would be
+divided again. A parameter in microns where others have a unit (`WN=4` beside `WN=4u`) stops the run with the device's
+name. IHP netlists are passed on as they are.
+
+The checks run with the layout's own technology. RustLVS refuses a layout whose technology differs from its linked
+schematic's.
 
 On the reference designs (RustEDA a8486dd), RustLVS agrees with netgen on `ota5t` and `buck` (sky130A) and on
 `twophase` (standard cells). It does not on the others, for reasons in RustLVS:

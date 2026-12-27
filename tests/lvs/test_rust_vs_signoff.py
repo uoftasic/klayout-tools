@@ -14,6 +14,7 @@ Skips without rustdrc and rustlvs (``scripts/install.sh --with-rust``; ``RUSTEDA
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -114,6 +115,35 @@ class TestRustAgainstReceipts(_Work):
                              tempfile.mkdtemp(dir=self.work), os.path.join(REPO, r["inputs"]["schematic"]["path"]))
             got[name] = report.get("verdict")
         self.assertEqual(got, KNOWN_LVS)
+
+    def test_the_same_reference_written_other_ways(self):
+        """RustLVS matches the 5T OTA whichever way its netlist states the same sizes, and not with another size."""
+        design = os.path.join(REPO, "designs", "ota5t", "sky130A")
+        with open(os.path.join(design, "ota5t.spice")) as f:
+            text = f.read()
+        size = re.compile(r"\bL=(\S+) W=(\S+) nf=(\S+)")
+        self.assertGreater(len({m[2] for m in size.findall(text)} - {"1"}), 0, "needs a device with fingers")
+
+        def sizes(form):
+            return size.sub(lambda m: form(float(m[1]), float(m[2]), m[3]), text)
+        ways = {
+            "as xschem writes it": (text, 0),
+            "with .option scale": (".option scale=10n\n" + sizes(
+                lambda l, w, nf: "L=%g W=%g nf=%s" % (l * 100, w * 100, nf)), 0),
+            "in metres": (sizes(lambda l, w, nf: "L=%ge-6 W=%ge-6 nf=%s" % (l, w, nf)), 0),
+            "expressions": (sizes(lambda l, w, nf: "L=%g W='%g * 2' nf='%s + 0'" % (l, w / 2, nf)), 0),
+            "a simulation netlist's ad": (sizes(lambda l, w, nf: "L=%g W=%g nf=%s ad='int((nf+1)/2) * W/nf * 0.29' sa=0"
+                                                % (l, w, nf)), 0),
+            "parameters": (".param K=2\n" + sizes(lambda l, w, nf: "L=%g W='%g*K' nf=%s" % (l, w / 2, nf)), 0),
+            "20 % wider": (sizes(lambda l, w, nf: "L=%g W=%g nf=%s" % (l, w * 1.2, nf)), 1)}
+        for name, (netlist, want) in ways.items():
+            with self.subTest(name):
+                work = tempfile.mkdtemp(dir=self.work)
+                ref = os.path.join(work, "ref.spice")
+                with open(ref, "w") as f:
+                    f.write(netlist)
+                code, report = _run("lvs", os.path.join(design, "ota5t.gds"), "ota5t", "sky130A", work, ref)
+                self.assertEqual(code, want, report.get("error") or report.get("verdict"))
 
 
 @unittest.skipUnless(HAVE_RUST and shutil.which("magic"), "needs rustdrc and Magic")

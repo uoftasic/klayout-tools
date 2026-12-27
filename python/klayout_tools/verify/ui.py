@@ -172,9 +172,9 @@ class LiveDRC:
         self.proc.start(self.job["cmd"][0], self.job["cmd"][1:])
 
     def _run_rust(self, view, cv, key, fingerprint):
-        technology = pdk.current(cv.technology)
         work = None
         try:
+            technology = rust.layout_pdk(cv)
             work = rust.work_dir()
             gds = work / "layout.gds"
             cmd = rust.command("drc", gds, cv.cell.name, technology, work)
@@ -208,7 +208,7 @@ class LiveDRC:
         if job.get("stale") or not self.rust_live or view != self.mw.current_view() or not self._current_cell(view, key):
             return
         cv = view.active_cellview()
-        if view.is_transacting() or job["fingerprint"] != dirty.fingerprint(cv.layout(), cv.cell):
+        if view.is_transacting() or job["fingerprint"] != self._rust_fingerprint(cv):
             self.rust_waiting = True
             return
         try:
@@ -521,9 +521,18 @@ class LiveDRC:
             scope = self._combine_scopes(self.dirty_scope, scope)
         self.dirty, self.dirty_scope = window, scope
 
+    @staticmethod
+    def _rust_fingerprint(cv):
+        layout = cv.layout()
+        try:
+            technology = rust.layout_pdk(cv)
+        except ValueError:
+            technology = cv.technology
+        return technology, layout.dbu, dirty.fingerprint(layout, cv.cell)
+
     def _tick_rust(self, view, cv):
         key = self._key(view, cv)
-        fingerprint = dirty.fingerprint(cv.layout(), cv.cell)
+        fingerprint = self._rust_fingerprint(cv)
         if (key, fingerprint) != (self.prev_key, self.prev_fp):
             if key != self.prev_key:
                 if self.job and self.job["key"] != key:
