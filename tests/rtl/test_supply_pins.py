@@ -164,6 +164,8 @@ for _name in [n for n in vars(_base.TestRtl) if n.startswith("test_")]:
     for _cls in (TestSupplyPlan, TestHarden):
         if _name not in vars(_cls):
             setattr(_cls, _name, None)
+# a class left in a module-level name would be collected twice
+globals().pop("_cls", None)
 
 
 if __name__ == "__main__":
