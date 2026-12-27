@@ -101,7 +101,8 @@ def run():
                 top.shapes(m2).insert(pya.DBox(x, 0, x + 1, 1))
             node = pya.LayerProperties()
             node.source = "%d/%d@1" % METAL2[pdk]
-            view().insert_layer(view().end_layers(), node)
+            # first: ``tool`` makes the first layer the current one (sky130A's technology lists its own layers)
+            view().insert_layer(view().begin_layers(), node)
             view().max_hier()
             overlay_view.tick()
             view().zoom_box(pya.DBox(-1, -2, 5, 2))

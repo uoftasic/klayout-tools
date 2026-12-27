@@ -40,7 +40,7 @@ def run():
         sdl.session._store(ly, top.name, {"instances": {}, "ports": []}, None, "sky130A")
         node = pya.LayerProperties()
         node.source = "68/20@1"
-        v.insert_layer(v.end_layers(), node)
+        v.insert_layer(v.begin_layers(), node)              # the box tool draws on the first layer
         v.max_hier()
         overlay_view.tick()
         events()
