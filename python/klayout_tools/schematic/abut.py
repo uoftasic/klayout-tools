@@ -99,11 +99,12 @@ def _same_size(a, b, tol):
 def records(top, sidecar):
     """[[a, a's end terminal, b, b's end terminal]] of the abutments in ``top``: those recorded on the instances
     (``props.ABUT``, undone with the layout), else the link's ``abut`` list (files written before)."""
-    out = []
+    out, seen = [], False
     for inst in top.each_inst():
         value = inst.property(props.ABUT)
         if value is None:
             continue
+        seen = True
         try:
             found = json.loads(str(value))
         except ValueError:
@@ -111,12 +112,14 @@ def records(top, sidecar):
         for r in found:
             if isinstance(r, list) and len(r) == 4 and r not in out:
                 out.append(r)
-    return out if out else [list(r) for r in sidecar.get(KEY, [])]
+    return out if seen else [list(r) for r in sidecar.get(KEY, [])]
 
 
-def _write(top, found):
-    """Record the abutments ``found`` on their instances (each carries those it is in), in the open undo step."""
-    for name, inst in instances_by_name(top).items():
+def _write(top, found, sidecar=None):
+    """Record the abutments ``found`` on their instances (each carries those it is in), in the open undo step. With
+    none left while ``sidecar`` still has the older list, one instance keeps an empty record, so it isn't read again."""
+    insts = instances_by_name(top)
+    for name, inst in insts.items():
         mine = [r for r in found if name in (r[0], r[2])]
         value = json.dumps(mine) if mine else None
         old = inst.property(props.ABUT)
@@ -126,6 +129,8 @@ def _write(top, found):
             inst.delete_property(props.ABUT)
         else:
             inst.set_property(props.ABUT, value)
+    if not found and insts and (sidecar or {}).get(KEY):
+        insts[min(insts)].set_property(props.ABUT, "[]")
 
 
 def _swapped(inst):
@@ -214,7 +219,7 @@ def carry(layout, source, target, sidecar, names, trans):
             for li in layout.layer_indexes():
                 cell.shapes(li).insert(db.Region(fill.shapes(li)).transformed(trans.to_itrans(layout.dbu)))
             target.insert(db.CellInstArray(cell.cell_index(), db.Trans()))
-    _write(target, kept)
+    _write(target, kept, sidecar if source is target else None)
 
 
 def fill_implants(layout, top, table, a, ia, b, ib):
@@ -479,7 +484,7 @@ def rejoin(layout, top, sidecar, table, moved, joins=(), swaps=()):
     for name in swaps:
         _set_swap(insts[name], not _swapped(insts[name]))
     if gone or joins:
-        _write(top, [r for r in old if r not in gone] + [list(j) for j in joins])
+        _write(top, [r for r in old if r not in gone] + [list(j) for j in joins], sidecar)
     insts = instances_by_name(top)
     for a, _, b, _ in joins:
         fill_implants(layout, top, table, a, insts[a], b, insts[b])
