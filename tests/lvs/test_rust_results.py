@@ -15,6 +15,29 @@ from unittest import mock
 from klayout_tools.verify import rust
 
 
+class TestLinkedReference(unittest.TestCase):
+    def test_top_renamed_at_both_ends(self):
+        # a linked netlist whose top is not named like the cell: its .subckt and an .ends that names it are renamed
+        # (RustLVS refuses ".ends does not name ota5t"; KLayout and netgen read either)
+        import sys
+        import types
+        with mock.patch.dict(sys.modules, {"pya": sys.modules.get("pya") or types.ModuleType("pya")}):
+            sys.modules.pop("klayout_tools.workbench.lvs", None)
+            from klayout_tools.workbench import lvs
+        work = tempfile.mkdtemp(prefix="rust_results_")
+        self.addCleanup(shutil.rmtree, work, True)
+        source = os.path.join(work, "amp.spice")
+        with open(source, "w") as f:
+            f.write(".subckt amp A Y\nR1 A Y 1k\n.ends amp\n.subckt buf A Y\nR1 A Y 1k\n.ends buf\n")
+        link = {"sidecar": {"top": "amp", "instances": {}}, "pdk": "sky130A"}
+        session = types.SimpleNamespace(link=lambda *a: link, schematic=lambda *a: source)
+        out, _, _ = lvs._schematic_netlist(types.SimpleNamespace(session=session), None, None,
+                                           types.SimpleNamespace(name="ota5t"), "sky130A", work)
+        with open(out) as f:
+            text = f.read()
+        self.assertEqual(text, ".subckt ota5t A Y\nR1 A Y 1k\n.ends ota5t\n.subckt buf A Y\nR1 A Y 1k\n.ends buf\n")
+
+
 class TestFinish(unittest.TestCase):
     def setUp(self):
         self.work = Path(tempfile.mkdtemp(prefix="rust_results_"))
