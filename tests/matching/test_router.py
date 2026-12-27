@@ -40,6 +40,32 @@ class TestPlan(unittest.TestCase):
         p = plan_rows(self.units([["A", "B", "dummy"]]), source="separate", dummy_tie="DUM")
         self.assertEqual(p[0]["sd"], ["A_D", "A_S", "B_S", "DUM", "B_D"])
 
+    def test_common_gate_and_diode(self):
+        from klayout_tools.matching.router import plan_rows
+        # current mirror: A diode-connected, every gate on A_D; one gate track a row, so any number of devices
+        p = plan_rows(self.units([["A", "B", "C"]]), gate="common", diode=("A",))
+        self.assertEqual((p[0]["gate_top"], p[0]["gate_bottom"]), ("A_D", None))
+        self.assertEqual(sorted(p[0]["sd"]), ["A_D", "B_D", "C_D", "S"])
+        p = plan_rows(self.units([["A", "B"]]), gate="common", source="separate", dummy_tie="DUM")
+        self.assertEqual(p[0]["gate_top"], "G")
+        # each device diode-connected: no gate pins
+        p = plan_rows(self.units([["A", "B"]]), diode=("A", "B"))
+        self.assertEqual(sorted(g for g in (p[0]["gate_top"], p[0]["gate_bottom"]) if g), ["A_D", "B_D"])
+
+    def test_connection_refusals(self):
+        from klayout_tools.matching.pattern import PatternError
+        from klayout_tools.matching.router import plan_rows
+        with self.assertRaises(PatternError):
+            plan_rows(self.units([["A", "B"]]), gate="common", diode=("A", "B"))
+        with self.assertRaises(PatternError):
+            plan_rows(self.units([["A", "B"]]), diode=("Z",))
+
+    def test_presets(self):
+        from klayout_tools.matching.pcell import apply_connection
+        self.assertEqual(apply_connection("mirror", "A:2,B:6"), ("common", "common", "A", "S"))
+        self.assertEqual(apply_connection("cascode", "A:2,B:6"), ("separate", "common", "", "DUM"))
+        self.assertEqual(apply_connection("diodes", "1:3"), ("separate", "separate", "A B", "DUM"))
+
     def test_refusals(self):
         from klayout_tools.matching.pattern import PatternError
         from klayout_tools.matching.router import plan_rows
@@ -56,6 +82,10 @@ class TestRoutedArrays(unittest.TestCase):
                   "route": "tracks"},
         "cc_sep": {"devices": "A:4,B:4", "rows": 2, "cols": 4, "unit_params": "w=2.1 l=0.5 nf=2 guard=0",
                    "route": "tracks", "source": "separate", "dummy_tie": "DUM"},
+        "cc_mirror_nf": {"devices": "A:2,B:6", "style": "symmetric", "unit_params": "w=1.3 l=1 nf=2 guard=0",
+                         "route": "tracks", "gate": "common", "diode": "A"},
+        "cc_cascode": {"devices": "A:4,B:4", "rows": 2, "cols": 4, "unit_params": "w=2.1 l=0.5 nf=2 guard=0",
+                       "route": "tracks", "source": "separate", "dummy_tie": "DUM", "gate": "common"},
         "cc_mirror_pf": {"unit": "sky130_magic/sky130_fd_pr__pfet_01v8", "devices": "A:2,B:6",
                          "style": "symmetric", "unit_params": "w=1.3 l=1 nf=2 guard=0", "route": "tracks"},
         # MAT-2: one guard ring round the array (pin B): Magic's latch-up rules pass too

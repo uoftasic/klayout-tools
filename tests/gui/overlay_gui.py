@@ -51,6 +51,16 @@ try:
         out["sidecar_room"] = json.load(f)["overlay"]["mixed_top"]["255/20"]
     back = pya.Layout()
     back.read(gds)
+    # an edit made before the timer has seen the view: still there to undo after it has
+    mw.load_layout(gds, 1)
+    late, lcv = mw.current_view(), mw.current_view().active_cellview()
+    late.transaction("Early edit")
+    early = lcv.layout().create_cell("EARLY").name
+    late.commit()
+    out["early_cellviews"] = late.cellviews()
+    overlay_view.tick()
+    mw.cm_undo()
+    out["early_undone"] = lcv.layout().cell(early) is None
     out["gds_255"] = [back.get_info(li).to_s() for li in back.layer_indexes() if back.get_info(li).layer == 255]
 except Exception:          # noqa: BLE001
     out["error"] = traceback.format_exc()

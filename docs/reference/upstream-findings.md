@@ -199,12 +199,20 @@ out-of-memory handler on a 16 GB machine; `-j 1` works.
 
 ### 38. Magic: `extract do resistance` segfaults on the bandgap layout
 
-Kind: crash. Status: not filed. Repository: Magic (the build in IIC-OSIC-TOOLS 2026.11). On `designs/bandgap/sky130A/bandgap.gds`,
+Kind: crash. Status: fixed upstream, checked in 8.3.719; no report needed. Repository: Magic (8.3.706, the build in
+IIC-OSIC-TOOLS 2026.11). On `designs/bandgap/sky130A/bandgap.gds`,
 the script CACE 2.13 uses for its rcx view (flatten the cell, `extract do unique`, `extract do resistance`,
 `extract all`, `ext2spice extresist on`) prints "Processing cell bandgap for resistance extraction. Extracting VDD,
 VREF, VSS" and then exits with SIGSEGV (exit code 139). `extresist tolerance 10` and `100` before `extract all`
 do not change it; without `extract do resistance` the same script finishes. The other sky130A reference designs
-(`ldo`, `ota5t`, `ota_miller`, `buck`) extract with resistance. The cause is not found; the crash comes after VSS, the third and last net it lists.
+(`ldo`, `ota5t`, `ota_miller`, `buck`) extract with resistance. The crash comes after VSS, the third and last net it lists.
+
+Magic 8.3.719 (`af1bf18`), built from source, finishes the same script on the same layout with the same tech file
+(Dec 24, 2026) and writes 1624 resistors and 189 capacitors. The likely fix is `6d316aa` (8.3.712, Magic issue #608),
+which stops the resistance extraction from walking off the plane at a vertical PNP; the versions between 8.3.706 and
+8.3.719 were not tried. The `bandgap` datasheet keeps its capacitance-only view until the pinned image has the fix. On
+`ldo`, 8.3.719 writes 1916 resistors where 8.3.706 writes 2168 (the capacitor count is the same); the cause of that
+difference is not known.
 
 Repro, from a folder with `bandgap.gds` and `bandgap.spice`, `magic -dnull -noconsole -rcfile $PDK_ROOT/sky130A/libs.tech/magic/sky130A.magicrc < in.tcl`:
 
@@ -263,3 +271,81 @@ and the overlay layout klayout-tools adds to each view (`view.create_layout` mak
 top cell is set). In these runs the warning was the only effect: the panel refreshed without error once the active
 cellview had a cell. Suggested fix:
 treat `cv.cell is None` in `_view` like no layout.
+
+## Found while repairing antennas (roadmap RTE-14, `tests/designs/test_antenna.py`)
+
+### 41. Magic: `antennacheck` skips gates and counts metal above the layer being checked
+
+Kind: bug (a violation passes; others are reported that are none). Status: not filed. Magic 8.3.706,
+`extflat/EFantenna.c`, unchanged on `master` when it was read (2026-12-25).
+
+* `antennacheckVisit` marks the gate's net visited and measures from that gate only. Two gates joined by met2, with a
+  long met1 wire on one of them: when the devices are visited in the wrong order, the met1 pass starts at the other
+  gate, finds little metal, and the violation is not reported. Suggested fix: keep the visited mark per gate and plane,
+  set on all the gates the connectivity search of that plane reached.
+* To stop at the plane being checked, only the first contact type found on it has its connections cut (`break` after
+  it; the comment says more may exist). gf180mcuD's `mimcc` comes before `via4` on metal4, so metal4 always includes
+  metal5. Stacked contact types are missed too: a via3 on top of a via2 makes gf180mcuD metal3 include metal4, and an
+  mcon over a licon makes sky130A li include met1. Suggested fix: cut the connections of every contact type on the plane.
+* On sky130A a gate net that reaches met5 through one via4 is reported at metal4 with a ratio of 948 (limit 400),
+  with 1.6 µm square pads and nothing else on the net. The same net up to met4 passes. The likely cause is the cut
+  area added to the metal's sidewall area in `antennaAccumFunc`; not confirmed.
+
+## Found while importing photodiodes (roadmap SCH-3, `tests/schematic/test_devices.py`)
+
+### 42. sky130A photodiode: the PDK's own cell fails both DRC decks, and the LVS setups disagree on it
+
+Kind: bug (false DRC errors; a missing device passes). Status: not filed. PDK as in IIC-OSIC-TOOLS 2026.11,
+Magic 8.3.706; cell drawn by `sky130::sky130_fd_pr__photodiode_draw`, `nx` 1, `ny` 1, nothing else in the layout.
+
+* KLayout, `sky130A_mr.drc`: four `dnwell.2` errors (deep n-well spacing 6.3 µm) between the photodiode's deep n-well
+  and the cell's guard ring, 5.3 µm apart. The photodiode has its own rule for that distance, photo.4, 5.3 µm, which
+  Magic's tech file and `sky130A.lydrc` contain. Suggested fix: leave deep n-well under 81/81 out of `dnwell.2` and check
+  photo.4.
+* Magic, `drc(full)`: four "N-well overlap of Deep N-well < 0.4um outside, 1.03um inside (nwell.5a, 7)" errors along
+  the inner edge of the guard ring, on the cell as drawn and as read back from GDS. The generator draws n-well over the ring's
+  outer edge only. Suggested fix: n-well over the inner edge too, or an exemption for this ring if the rule allows it.
+* Magic extracts the device as `sky130_fd_pr__model__parasitic__diode_ps2dn`; xschem and the KLayout deck call it
+  `sky130_fd_pr__photodiode`, and the netgen setup lists neither, so netgen never matches one. Suggested fix: use
+  the device's name in Magic's `extract` section and add it to the setup's diodes.
+* KLayout, `sky130.lvs`: `A` and `P` of the photodiode are ignored while parallel ones are joined, so two in parallel
+  match a schematic with one. Suggested fix: compare the area.
+
+### 43. sky130A `pfet_g5v0d16v0`: the drain of the PDK's cell is in the substrate
+
+Kind: bug (a short, and DRC errors). Status: not filed. PDK as in IIC-OSIC-TOOLS 2026.11, Magic 8.3.706; one cell
+drawn by `sky130::sky130_fd_pr__pfet_g5v0d16v0_draw`, W 5, L 1.05, nothing else in the layout.
+
+* The drift region is a hole in the n-well, and the cell draws no deep n-well under it, so the drain is p-type
+  silicon in the p-substrate. Magic extracts it on the substrate net: with the drain on a net of its own, that net
+  and ground become one and netgen does not match. Suggested fix: a deep n-well under the device, as HW_FET draws.
+* Magic, `drc(full)`: two "Spacing of HV nwell to HV nwell < 2.0um (nwell.8)" errors per finger on the bare cell.
+  The KLayout deck reports none.
+
+### 44. gf180mcuD `nfet_10v0_asym`, `pfet_10v0_asym`: Magic's cells have no drain contacts
+
+Kind: bug (open drain, wrong device after GDS). Status: not filed. PDK as in IIC-OSIC-TOOLS 2026.11, Magic 8.3.706;
+cells drawn by `magic::gencell`, W 4, L 0.6, one finger.
+
+* The GDS has metal1 over the drain and no contact under it (the source column has 8). In `gf180mcuD.tech` the
+  `CONT` layer is generated from `allcont`, whose `allndiffcontmv` and `allpdiffcontmv` leave out `ldndc` and
+  `ldpdc`. Suggested fix: add the two types.
+* Read back from GDS, the device extracts as `nfet_05v0` / `pfet_05v0`, L 0.44, with the source on both sides;
+  extracted as drawn it is right. The tech file writes the drift region to `MVNSD` / `MVPSD` and has no rule in its
+  input section that turns them into `ldndiff` / `ldpdiff` again. Suggested fix: add it.
+* The bare n-channel cell fails both decks: KLayout DF.3a_MV, DF.6_MV, DF.12, MDN.7, MDN.7a, MDN.10d, NP.5b and
+  PL.4_MV; Magic DF.1a, DF.3a, PL.2, PL.4, PL.5a and PL.6.
+
+## Found while drawing 45° wires (roadmap RTE-20, `tests/route/test_slant.py`)
+
+### 45. Magic: the spacing between two parallel 45° edges is not the rule's
+
+Kind: bug (false DRC errors, and missed ones). Status: not filed. Magic 8.3.706, `drc euclidean on`, `drc(full)`; two wires
+of minimum width and 6 µm long side by side at 45°, moved apart in steps of 5 nm along x, distance measured across them.
+
+* sky130A met1 (0.14 µm): reported up to 0.166 µm, accepted from 0.170 µm, along (1, 1) and along (1, -1).
+* gf180mcuD metal1 (0.23 µm): along (1, -1) reported up to 0.276 µm and accepted from 0.279 µm; along (1, 1) accepted from
+  0.209 µm, under the rule.
+* That is 1.21 times the rule, and 0.91 times on the one diagonal. met2, met3, metal2 and metal3 give the same factors
+  in steps of 10 nm. The KLayout decks of both PDKs measure the distance itself.
+* The corner of a right-angled shape that faces a 45° edge is accepted from the rule's distance on.

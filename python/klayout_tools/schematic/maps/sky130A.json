@@ -228,7 +228,8 @@
     "l": "L",
     "nf": "nf"
    },
-   "count": "m"
+   "count": "m",
+   "caution": "its drain lies in the substrate, which joins it to ground: only for a grounded drain, else use HW_FET"
   },
   "sky130_fd_pr__res_high_po_0p35": {
    "library": "sky130_magic",
@@ -516,6 +517,22 @@
     "w": "((perim * 1e-6) / 2 + sqrt(((perim * 1e-6) / 2) ** 2 - 4 * (area * 1e-12))) / 2",
     "l": "((perim * 1e-6) / 2 - sqrt(((perim * 1e-6) / 2) ** 2 - 4 * (area * 1e-12))) / 2"
    },
+   "count": "m"
+  },
+  "sky130_fd_pr__photodiode": {
+   "library": "sky130_magic",
+   "cell": "sky130_fd_pr__photodiode",
+   "kind": "rings",
+   "terminals": [
+    "A",
+    "K"
+   ],
+   "rings": [
+    "K",
+    null,
+    "A"
+   ],
+   "params": {},
    "count": "m"
   },
   "sky130_fd_pr__pnp_05v5_W0p68L0p68": {

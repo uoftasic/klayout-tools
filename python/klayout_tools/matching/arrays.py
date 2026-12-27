@@ -9,10 +9,13 @@ instance of its own, kind ``array``:
                 "params": {...CC_ARRAY parameters...}, "devices": {"A": "XM1", "B": "XM2"},
                 "terminals": {"A_D": "N1", "A_G": "VINP", "B_D": "VOUT", "B_G": "VINN", "S": "TAIL", "B": "VSS"}}
 
-The terminals are the array's pins (its met3 trunks and the ring's ``B`` label) on the members' nets, so the
-connectivity check, the router and Move with routing take the array as one device. ``DUM`` (the dummies' own
-pin, when the devices have separate sources) goes to the body net: the dummies are off either way. KLayout LVS
-leaves out the dummies (``verify.signoff``: devices with source, gate and drain on one net), so the layout
+The array's connections follow the devices' nets (``connections``): a shared source is the pin ``S``; shared
+gates are the pin ``G``; a diode-connected device (gate on its own drain) has no gate pin, so a mirror whose
+reference is ``XM1`` has ``A_D`` (also every gate), ``B_D`` and ``S``. The terminals are the array's pins (its met3
+trunks and the ring's ``B`` label) on the members' nets, so the connectivity check, the router and Move with routing
+take the array as one device. ``DUM`` (the dummies' own
+pin, when the devices have separate sources) goes to the body net: the dummies are off either way. LVS
+leaves out the dummies (``verify.dummies``: devices with source, gate and drain on one net), so the layout
 matches a schematic without them.
 
     from klayout_tools.matching import arrays
@@ -39,7 +42,8 @@ import klayout.db as db
 from klayout_tools.core import props
 
 from . import rules as rules_mod
-from .pattern import PatternError
+from .pattern import PatternError, parse_devices
+from .pcell import apply_connection, diode_names
 
 KIND = "array"
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -152,17 +156,36 @@ def _spec(specs, device):
     return specs[copies(specs, device)[0]]
 
 
-def terminals(sidecar, letters, source):
-    """The array's pins on the members' nets: {pin: net}."""
+def connections(sidecar, letters):
+    """(source, gate, diode) the devices' nets ask of the array: ``source`` "common" if every source is one
+    net, else "separate"; ``gate`` "common" if every gate is one net and at most one device is diode-connected
+    (gate on its own drain), else "separate"; ``diode`` the letters of the diode-connected devices, as one
+    string ("A", "A B")."""
     specs = sidecar["instances"]
+    nets = {l: _spec(specs, n)["terminals"] for l, n in letters.items()}
+    source = "common" if len({t["S"] for t in nets.values()}) == 1 else "separate"
+    diode = sorted(l for l, t in nets.items() if t["G"] == t["D"])
+    one_gate = len({t["G"] for t in nets.values()}) == 1
+    gate = "common" if one_gate and len(diode) <= 1 else "separate"
+    return source, gate, " ".join(diode)
+
+
+def terminals(sidecar, letters, source, gate="separate", diode=""):
+    """The array's pins on the members' nets: {pin: net}. A diode-connected device has no gate pin (its gate is
+    its drain pin); a common gate is the one pin ``G``, or the diode device's drain pin."""
+    specs = sidecar["instances"]
+    diode = diode_names(diode)
     out = {}
     for letter, n in letters.items():
         t = _spec(specs, n)["terminals"]
         out["%s_D" % letter] = t["D"]
-        out["%s_G" % letter] = t["G"]
+        if gate == "separate" and letter not in diode:
+            out["%s_G" % letter] = t["G"]
         if source == "separate":
             out["%s_S" % letter] = t["S"]
     first = _spec(specs, next(iter(letters.values())))["terminals"]
+    if gate == "common" and not diode:
+        out["G"] = first["G"]
     if source == "common":
         out["S"] = first["S"]
     if first.get("B"):
@@ -201,11 +224,11 @@ def _try(layout, params):
         layout.delete_cell(cell.cell_index())
 
 
-def base_params(unit, unit_params, devices, source, trunks="over"):
+def base_params(unit, unit_params, devices, source, trunks="over", gate="separate", diode=""):
     return {"trunks": trunks, "unit": unit, "unit_params": unit_params, "devices": devices, "style": "optimized", "rows": 0,
             "cols": 0, "override": "", "dummies": "ring", "gap_x": 0.0, "gap_y": 0.0, "seed": 1, "labels": True,
-            "route": "tracks", "source": source, "dummy_tie": "S" if source == "common" else "DUM",
-            "variation": "", "array_ring": "auto"}
+            "route": "tracks", "source": source, "gate": gate, "diode": diode,
+            "dummy_tie": "S" if source == "common" else "DUM", "variation": "", "array_ring": "auto"}
 
 
 def propose(sidecar, names, layout=None, top=None):
@@ -223,7 +246,7 @@ def propose(sidecar, names, layout=None, top=None):
                          % (names[0], pdk or first["library"]))
     letters = dict(zip(LETTERS, names))
     nets = {n: _spec(specs, n)["terminals"] for n in names}
-    source = "common" if len({t["S"] for t in nets.values()}) == 1 else "separate"
+    source, gate, diode = connections(sidecar, letters)
     unit = "%s/%s" % (first["library"], first["cell"])
     l = float(first["params"]["l"])
     widths = {n: total_width(_spec(specs, n), len(copies(specs, n))) for n in names}
@@ -239,7 +262,7 @@ def propose(sidecar, names, layout=None, top=None):
                 continue
             drawn = None
             for trunks in ("over", "left"):        # over the units when they are wide enough for the trunks
-                params = base_params(unit, "w=%g l=%g nf=%d guard=0" % (w, l, nf), devices, source, trunks)
+                params = base_params(unit, "w=%g l=%g nf=%d guard=0" % (w, l, nf), devices, source, trunks, gate, diode)
                 try:
                     drawn = _try(scratch, params)
                     break
@@ -254,7 +277,7 @@ def propose(sidecar, names, layout=None, top=None):
                 "nf 1" if nf == 1 else "%d fingers of %g" % (nf, w),
                 "over the units" if params["trunks"] == "over" else "left of the array")
             return {"name": name_of(names), "devices": letters, "params": params,
-                    "terminals": terminals(sidecar, letters, source), "library": libraries.NAMES.get(pdk),
+                    "terminals": terminals(sidecar, letters, source, gate, diode), "library": libraries.NAMES.get(pdk),
                     "grid": " / ".join(drawn["pattern"].grid), "note": note}
     raise ArrayError("No unit size draws an array of %s: %s" % (", ".join(names),
                                                               "; ".join(reasons[-3:]) or "the widths don't divide"))
@@ -280,12 +303,26 @@ def make(layout, top, sidecar, names, params=None, at=None):
         instances_by_name
     proposal = propose(sidecar, names, layout, top)
     if params:
-        proposal["params"] = dict(proposal["params"], **params)
+        expected = proposal["params"]
+        values = dict(expected, **params)
+        preset = values.pop("connection", "custom")
         try:
-            _try(layout, proposal["params"])
+            if preset != "custom":
+                try:
+                    source, gate, diode, tie = apply_connection(preset, values["devices"])
+                except KeyError as e:
+                    raise ValueError(f"Unknown connection preset {preset!r}") from e
+                values.update(source=source, gate=gate, diode=diode, dummy_tie=tie)
+            values["diode"] = " ".join(sorted(set(diode_names(values["diode"]))))
+            if {letter for letter, _ in parse_devices(values["devices"])} != proposal["devices"].keys():
+                raise ValueError("Device letters must match the linked schematic")
+            for key in ("source", "gate", "diode", "dummy_tie", "route"):
+                if values[key] != expected[key]:
+                    raise ValueError(f"{key} must match the linked schematic ({expected[key]!r})")
+            _try(layout, values)
         except (PatternError, ValueError) as e:
             raise ArrayError("The array can't be drawn: %s" % e) from e
-        proposal["terminals"] = terminals(sidecar, proposal["devices"], proposal["params"]["source"])
+        proposal["params"] = values
     libraries.register()
     have = instances_by_name(top)
     members_ = members(proposal, sidecar["instances"])
@@ -392,7 +429,14 @@ def carry(old, want, placed_names=None):
         kept = dict(spec)
         present = {letter: n for letter, n in spec["devices"].items() if copies(want, n)}
         if not gone:
-            kept["terminals"] = terminals({"instances": want}, present, spec["params"].get("source", "common"))
+            now = connections({"instances": want}, present)
+            params = spec["params"]
+            saved = (params.get("source", "common"), params.get("gate", "separate"),
+                     " ".join(sorted(set(diode_names(params.get("diode"))))))
+            if "gate" in params and now != saved:
+                broken[name] = "the devices' source, gate or diode connections changed"
+            kept["terminals"] = terminals({"instances": want}, present, spec["params"].get("source", "common"),
+                                          spec["params"].get("gate", "separate"), spec["params"].get("diode", ""))
         want[name] = kept
     return broken
 

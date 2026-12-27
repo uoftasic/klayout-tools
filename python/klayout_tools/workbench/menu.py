@@ -27,7 +27,7 @@ Resize RTL Room.
 
 import pya
 
-from klayout_tools.core import actions
+from klayout_tools.core import actions, edits
 
 ROOT = "klayout_tools"
 TITLE = "klayout-tools"
@@ -43,23 +43,23 @@ MANUAL_CONFIG = "klayout-tools-manual-mode"
 
 # (folder name, title, [action IDs]): the "More tools" submenus and the sidebar's tree
 FOLDERS = [
-    ("schematic", "Schematic", ["schematic.import", "schematic.eco", "schematic.check", "schematic.live",
+    ("schematic", "Schematic", ["schematic.template", "schematic.import", "schematic.eco", "schematic.check", "schematic.live",
                                 "schematic.show", "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup",
                                 "schematic.names"]),
     ("matching", "Matched arrays", ["matching.make_array", "matching.from_constraints", "matching.split_array"]),
     ("rooms", "Rooms", ["rooms.select", "rooms.reconnect", "rooms.outlines", "rooms.copy", "rooms.make_block", "rooms.well_group",
-                          "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.place_in_row"]),
+                          "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.fold", "rooms.place_in_row"]),
     ("rtl", "RTL block", ["rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",
                           "rtl.preview_pdn", "rtl.suggest",
                           "rtl.search_size", "rtl.shrink", "rtl.apply_size", "rtl.place_pins", "rtl.check_pins", "rtl.harden",
                           "rtl.status", "rtl.history", "rtl.open_openroad"]),
     ("route", "Route", ["route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection",
-                        "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
-                        "route.label_ports",
-                        "route.grow_small_metal"]),
+                        "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.reconnect_changed", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
+                        "route.show_spacing", "route.see_through", "route.label_ports",
+                        "route.grow_small_metal", "route.fix_antennas"]),
     ("verify", "Verify", ["verify.drc_visible", "verify.drc_live", "verify.drc_clear", "schematic.locate_short",
-                          "schematic.locate_open", "verify.lvs", "verify.signoff", "verify.erc", "verify.tapeout_checks",
-                          "verify.fill_keepout"]),
+                          "schematic.locate_open", "verify.lvs", "verify.signoff", "verify.erc", "verify.erc_simulation",
+                          "verify.tapeout_checks", "verify.fill_keepout", "verify.limits", "verify.template"]),
     ("generators", "Generators", ["gen.place_cell", "gen.metal_mesh", "gen.via_wall"]),
     ("extract", "Extract and save", ["verify.pex", "verify.save_tapeout", "verify.save_filled"]),
 ]
@@ -107,17 +107,27 @@ def _toggle_manual_mode():
 
 
 def _flatten_instances(mw):
+    """Flatten the selected instances into their parent cells, all levels, as one undo step."""
     if not manual_mode():
         return
-    menu = mw.menu()
-    native_path = "edit_menu.selection_menu.flatten_insts"
     view = mw.current_view()
-    if not menu.is_valid(native_path):
-        mw.message("Use Edit > Selection > Flatten Instances", 5000)
-    elif view is None or not any(obj.is_cell_inst() for obj in view.each_object_selected()):
+    selected = [obj for obj in view.each_object_selected() if obj.is_cell_inst()] if view is not None else []
+    if not selected:
         mw.message("Select an instance to flatten", 5000)
-    else:
-        menu.action(native_path).trigger()
+        return
+    instances = {}
+    for obj in selected:                    # an instance picked twice (two paths) is flattened once
+        inst = obj.inst()
+        instances.setdefault((inst.cell_index, inst.parent_cell.cell_index(), inst.cplx_trans.to_s()), inst)
+    view.clear_selection()                  # the selection refers to the instances about to go
+    view.transaction("Flatten instances")
+    try:
+        for inst in instances.values():
+            if inst.is_valid():
+                inst.flatten()
+    finally:
+        view.commit()
+    mw.message("Flattened %d instance%s" % (len(instances), "" if len(instances) == 1 else "s"), 5000)
 
 
 def _install_manual_actions(mw):
@@ -129,7 +139,7 @@ def _install_manual_actions(mw):
     actions.register(MANUAL_MODE, toggle)
 
     flatten = pya.Action()
-    flatten.title = "Flatten selected instances..."
+    flatten.title = "Flatten selected instances"
     flatten.on_triggered = lambda: _flatten_instances(mw)
     actions.register("workbench.flatten_instances", flatten)
 
@@ -196,8 +206,9 @@ def install():
         from klayout_tools.schematic import ui as schematic_ui
         from klayout_tools.verify import engine as verify_engine
         from klayout_tools.verify import ui as verify_ui
-        from klayout_tools.workbench import doctor, erc, generators, layer_panel, lvs, overlay_view, pex, sidebar, signoff, tapeout_checks
+        from klayout_tools.workbench import doctor, erc, generators, layer_panel, limits, lvs, overlay_view, pex, sidebar, signoff, tapeout_checks, template, template_check
         from klayout_tools.workbench import rust_verify
+        edits.install()                    # tells the live checks of an edit at once
         sdl = schematic_ui.install()
         if sdl.rtl is None:
             sdl.rtl = RtlUI(sdl).install()
@@ -214,6 +225,9 @@ def install():
         pex.install()
         erc.install()
         tapeout_checks.install()
+        limits.install(sdl)
+        template.install(sdl)
+        template_check.install(sdl)
         generators.install()
         doctor.install()
         _install_manual_actions(mw)

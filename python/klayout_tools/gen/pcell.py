@@ -9,7 +9,8 @@ show an error icon on the parameter to blame and a GEN_ERROR text on 255/0.
 import logging
 
 import klayout.db as db
-from klayout_tools.core import overlays
+from klayout_tools.core import limits, overlays
+from klayout_tools.pdk import GENERIC_LAYERS
 
 from . import guard_ring
 from .rules import PDKS
@@ -131,6 +132,15 @@ class GuardRingPCell(db.PCellDeclarationHelper):
             _error_marker(self.layout, self.cell, "GUARD_RING", e)
 
 
+def _mark_limit(pdk, states):
+    """The error icon on ``top`` when it is above the highest metal of the layout being edited (``core.limits``)."""
+    st = states.parameter("top")
+    why = limits.current_metal_reason(pdk, GENERIC_LAYERS[pdk][st.value])
+    if why:
+        st.icon = db.PCellParameterState.ErrorIcon
+        st.tooltip = why
+
+
 class ViaStackPCell(db.PCellDeclarationHelper):
     """Via stack between two metals, sized by box or by current (sky130A)."""
 
@@ -181,6 +191,7 @@ class ViaStackPCell(db.PCellDeclarationHelper):
             st = states.parameter(e.param if e.param in self.EDITABLE else "bottom")
             st.icon = db.PCellParameterState.ErrorIcon
             st.tooltip = str(e)
+        _mark_limit(self.pdk, states)
 
     def produce_impl(self):
         from .via_stack import draw as draw_stack
@@ -367,6 +378,7 @@ class ViaWallPCell(db.PCellDeclarationHelper):
             st.tooltip = str(e)
         except Exception:
             pass
+        _mark_limit(self.pdk, states)
 
     def can_create_from_shape_impl(self):
         return self.shape.is_box() or self.shape.is_polygon()

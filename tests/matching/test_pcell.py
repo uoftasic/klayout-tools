@@ -103,13 +103,67 @@ class TestPlacement(unittest.TestCase):
             ly, top, c = make("T", {"devices": "A:4,B:4", "dummies": mode, "rows": 2, "cols": 4})
             self.assertEqual(len(props(ly, c)), n, mode)
 
+    def test_overlap_individual_guards(self):
+        import klayout.db as db
+        from klayout_tools import pdk
+
+        table = pdk.get("sky130A")
+        params = {"devices": "A:2,B:2", "override": "AB/BA", "dummies": "none"}
+        for options, rings in (({}, 4), ({"overlap_guards": True}, 1),
+                               ({"overlap_guards": True, "gap_y": 0.5}, 2)):
+            with self.subTest(options=options):
+                ly, _, cell = make("T", dict(params, **options))
+                self.assertEqual(len(props(ly, cell)), 4)
+
+                regions = {}
+                for layer in ("tap", "li", "diff"):
+                    index = ly.find_layer(*table.layer(layer))
+                    regions[layer] = db.Region(cell.begin_shapes_rec(index)).merged()
+                self.assertEqual(regions["tap"].count(), rings)
+                self.assertEqual((regions["li"] & regions["tap"]).merged().count(), rings)
+                self.assertEqual(regions["diff"].count(), 4)
+
+    def test_metal1_over_individual_guards(self):
+        import klayout.db as db
+        from klayout_tools import pdk
+
+        table = pdk.get("sky130A")
+        params = {"devices": "A:2,B:2", "override": "AB/BA", "dummies": "none", "guard_met1": True}
+        for overlap, count in ((False, 4), (True, 1)):
+            with self.subTest(overlap=overlap):
+                ly, _, cell = make("T", dict(params, overlap_guards=overlap))
+                self.assertEqual(len(props(ly, cell)), 4)
+                regions = {}
+                for layer in ("li", "met1", "mcon", "tap"):
+                    index = ly.find_layer(*table.layer(layer))
+                    regions[layer] = db.Region(cell.begin_shapes_rec(index)).merged()
+                rails = regions["li"] & regions["tap"]
+                cuts = regions["mcon"].inside(rails)
+                self.assertTrue(rails.not_interacting(cuts).is_empty())
+                strap = regions["met1"].interacting(cuts)
+                self.assertEqual(strap.count(), count)
+                self.assertTrue((rails - strap).is_empty())
+                self.assertTrue(cuts.space_check(round(table.um("mcon_s") / ly.dbu)).is_empty())
+
+    def test_guard_straps_reject_insufficient_explicit_gap(self):
+        from klayout_tools.matching import arrays
+
+        ly, _, cell = make("T", {"devices": "A:2,B:2", "override": "AB/BA", "dummies": "none",
+                                 "guard_met1": True, "gap_x": 0.005})
+        self.assertIn("too close to adjacent rails", " ".join(arrays._error_cell(ly, cell).split()))
+
     def test_error_marker(self):
+        from klayout_tools.core import overlays
+
         ly, top, c = make("T", {"devices": "A:1,B:1", "centroid": "exact"})
         texts = [s.text_string for li in ly.layer_indexes() for s in c.shapes(li).each() if s.is_text()]
         self.assertTrue(any(t.startswith("CC_ERROR") for t in texts), texts)
         ly, top, c = make("T", {"unit": "no_such_cell"})
         texts = [s.text_string for li in ly.layer_indexes() for s in c.shapes(li).each() if s.is_text()]
         self.assertTrue(any("no PCell no_such_cell" in t for t in texts), texts)
+        ly, top, c = make("T", {"unit_params": "w=1 l=0.5 nf=2 guard=0", "overlap_guards": True})
+        texts = [s.text_string for s in c.shapes(ly.find_layer(*overlays.PCELL_ERROR)).each() if s.is_text()]
+        self.assertTrue(any("rectangular contacted ring" in " ".join(t.split()) for t in texts), texts)
         # MAT-8: a long reason is wrapped, so it reads in the view
         from klayout_tools.matching.pcell import ERROR_LINE, error_text
         lines = error_text(ValueError("the S/D stripes fit 2 routing track(s), a row needs 3: make the unit's "
@@ -202,6 +256,10 @@ class TestVerify(unittest.TestCase):
         "cc_pf_ring": {"unit": "sky130_magic/sky130_fd_pr__pfet_01v8", "devices": "A:4,B:4",
                        "unit_params": "w=1 l=0.5 nf=2 guard=0"},
         "cc_nf_guard": {"devices": "A:3,B:5", "dummies": "edge"},
+        "cc_nf_overlap_guard": {"devices": "A:2,B:2", "override": "AB/BA", "overlap_guards": True},
+        "cc_pf_overlap_guard": {"unit": "sky130_magic/sky130_fd_pr__pfet_01v8", "devices": "A:2,B:2",
+                                "override": "AB/BA", "unit_params": "w=2 l=0.5 nf=1 guard=1",
+                                "route": "tracks", "overlap_guards": True, "guard_met1": True},
         # (w=0.6 l=0.15 is not used: Magic's unit alone breaks m1.6, met1 area)
         "cc_ratio_guard": {"devices": "1:2:4:8", "dummies": "ring", "unit_params": "w=1 l=0.5 nf=1 guard=1"},
     }

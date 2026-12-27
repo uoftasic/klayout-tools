@@ -24,7 +24,7 @@ import re
 import klayout.db as db
 from klayout_tools.core import overlay_store, overlays, props
 
-from . import extensions
+from . import abut, extensions, fold
 
 MARGIN = 1.0           # um round a new room's devices
 _TEXT = re.compile(r"^(\S+) \((\S+)\)$")
@@ -249,6 +249,18 @@ def _insert(shapes, region, tags):
         shapes.insert(db.PolygonWithProperties(poly, tags))
 
 
+def _put_back(layout, top, table, left, inside):
+    """Insert ``left`` [(layer name, Region, tags)], what the room's edge cut off its wires, into ``top`` without the
+    parts that are narrower than the layer allows, together with the room's new wires ``inside`` {layer name:
+    Region}: a bend at the edge leaves a sliver."""
+    whole = {name: reg.dup() for name, reg in inside.items()}
+    for name, reg, _ in left:
+        whole.setdefault(name, db.Region()).insert(reg)
+    for name, reg, tags in left:
+        half = round(table.width_space(name)[0] / layout.dbu) // 2 - 1
+        _insert(top.shapes(layout.layer(*table.layer(name))), reg & whole[name].merged().sized(-half).sized(half), tags)
+
+
 def _new_branches(layout, top):
     """A function mapping a copied shape's tags to ones of a new branch: each source branch gets its own new
     branch (the next creation order, a new UUID), with its member numbers and width kept, so the copy is a
@@ -278,11 +290,11 @@ def wires(layout, top, sidecar, table, path):
     """[(layer name, Shape)] of the top cell's metal and cuts that belong to room ``path``: shapes touching its
     rectangle on a net of its devices (found by extraction)."""
     from .check import extract
-    from .terminals import inside_point, terminals as find_terminals
+    from .terminals import inside_point, placed
     room = read(layout, top)[path]
     l2n, regions = extract(layout, top, table)
     ours = set()
-    for t in find_terminals(layout, top, sidecar, table):
+    for t in placed(layout, top, sidecar, table):         # whatever their names
         if t.instance == path or t.instance.startswith(path + "/"):
             reg = regions.get(t.layer)
             net = l2n.probe_net(reg, t.at) if reg is not None else None
@@ -311,7 +323,8 @@ def wires(layout, top, sidecar, table, path):
 
 def copy(layout, top, sidecar, table, src, dst, mirror=False):
     """Room ``src``'s placement and wires repeated onto room ``dst`` (same block), as is or ``mirror``ed left to
-    right: each device of ``dst`` placed where its counterpart is in ``src``, relative to the room; ``dst``'s own
+    right: each device of ``dst`` placed where its counterpart is in ``src``, relative to the room, with its
+    abutments and folds; ``dst``'s own
     wires removed and ``src``'s copied, cut at the room's edge; ``dst`` resized to ``src``. Returns a report:
     {"placed": [...], "missing": [relative names with no counterpart], "wires": n, "removed": n,
     "overlaps": [(device, device)]}."""
@@ -345,17 +358,22 @@ def copy(layout, top, sidecar, table, src, dst, mirror=False):
             rep["missing"].append(rel)
             continue
         insts[other].dcplx_trans = t * insts[name].dcplx_trans
+        specs = [sidecar["instances"][n] for n in (name, other)]
+        if fold.fingers(insts[name]) != fold.fingers(insts[other]) and specs[0]["params"] == specs[1]["params"]:
+            fold.set_fold(insts[other], specs[1], fold.fingers(insts[name]), table.grid)
         rep["placed"].append(other)
+    abut.carry(layout, top, top, sidecar, {src + p[len(dst):]: p for p in rep["placed"]}, t)
     # the target's own wires out (a wire leaving the room keeps its part outside), the source's in, cut at the
     # room's edge; vias only whole
     cuts = {cut for _, cut, _, _ in table.stack if cut}
     drect = db.Region(db_.to_itype(layout.dbu))
+    left, drawn = [], {}
     for name, sh in old_wires:
         if not sh.is_valid():
             continue
         outside = db.Region(sh.polygon) - drect
         if not outside.is_empty() and name not in cuts:
-            _insert(top.shapes(layout.layer(*table.layer(name))), outside, _tags(sh))
+            left.append((name, outside, _tags(sh)))
         sh.delete()
         rep["removed"] += 1
     rect = db.Region(sb.to_itype(layout.dbu))
@@ -366,14 +384,19 @@ def copy(layout, top, sidecar, table, src, dst, mirror=False):
             continue
         piece = (poly & rect).transformed(it)
         _insert(top.shapes(layout.layer(*table.layer(name))), piece, tags)
+        drawn.setdefault(name, db.Region()).insert(piece)
         rep["wires"] += 1
+    _put_back(layout, top, table, left, drawn)
     _set_box(layout, top, read(layout, top)[dst], t * sb)
-    # devices of the target that now overlap anything else
+    # devices of the target that now overlap anything else, other than the partner they are abutted to
     insts = instances_by_name(top)
+    shared = {frozenset((r[0], r[2])) for r in abut.records(top, sidecar)}
     placed = set(rep["placed"])
     for a in sorted(placed):
         for b, ib in insts.items():
-            if b != a and (b not in placed or b > a) and (insts[a].dbbox() & ib.dbbox()).area() > 1e-6:
+            if b == a or (b in placed and b < a) or frozenset((a, b)) in shared:
+                continue
+            if (insts[a].dbbox() & ib.dbbox()).area() > 1e-6:
                 rep["overlaps"].append((a, b))
     return rep
 
@@ -453,6 +476,10 @@ def make_block(layout, top, sidecar, table, path, block_sidecar):
         inst = insts[n]
         new = cell.insert(db.DCellInstArray(inst.cell_index, db.DCplxTrans(to_cell * inst.dcplx_trans)))
         new.set_property(props.SDL_INSTANCE, PREFIX + n[len(path) + 1:])
+        if fold.fingers(inst) is not None:
+            new.set_property(props.FOLD, str(fold.fingers(inst)))
+    abut.carry(layout, top, cell, sidecar, {n: n[len(path) + 1:] for n in members(sidecar, path)}, to_cell)
+    abutted = abut.records(top, sidecar)
     rect = db.Region(box.to_itype(layout.dbu))
     it = to_cell.to_itrans(layout.dbu)
     cuts = {cut for _, cut, _, _ in table.stack if cut}
@@ -475,15 +502,22 @@ def make_block(layout, top, sidecar, table, path, block_sidecar):
                 for port, (dev, term) in port_at.items()}
         here = wires(layout, top, sidecar, table, p) if p != path else old_wires
         prect = db.Region(r["box"].to_itype(layout.dbu))
+        left = []
         for name, sh in here:
             if sh.is_valid():
                 rest = db.Region(sh.polygon) - prect
                 if not rest.is_empty() and name in cuts:
                     continue                    # a cut across the room's edge stays in the top, joining both sides
-                if not rest.is_empty() and name not in cuts:
-                    _insert(top.shapes(layout.layer(*table.layer(name))), rest, _tags(sh))
+                if not rest.is_empty():
+                    left.append((name, rest, _tags(sh)))
                 sh.delete()
+        place = db.ICplxTrans(db.DCplxTrans(r["box"].left, r["box"].bottom), layout.dbu)
+        _put_back(layout, top, table, left, {name: db.Region(cell.shapes(layout.layer(*table.layer(name)))).transformed(
+            place) for name in {item[0] for item in left}})
         insts = instances_by_name(top)
+        for a, _, b, _ in abutted:
+            if a.startswith(p + "/") and b.startswith(p + "/"):
+                abut.remove_fill(layout, top, a, b)
         for n in members(sidecar, p):
             if n in insts:
                 insts[n].delete()

@@ -8,7 +8,8 @@ paths, phase numbers and statuses in them are as they were when written. Current
 |---|---|
 | [hw-fet-spec.md](hw-fet-spec.md) | The original HW_FET spec; the implementation is in [hw-fet.md](../guide/hw-fet.md) |
 | [common-centroid-prep.md](common-centroid-prep.md) | CC_ARRAY design notes and literature review; the implementation is in [centroid.md](../guide/centroid.md) |
-| [sdl-hierarchy-plan.md](sdl-hierarchy-plan.md) | xschem `.sch` import, hierarchy, rooms, blocks kept as cells (done); its open follow-ups are in [schematic-import.md](../design/schematic-import.md) |
+| [sdl-hierarchy-plan.md](sdl-hierarchy-plan.md) | xschem `.sch` import, hierarchy, rooms, blocks kept as cells (done); its follow-ups are in [schematic-import.md](schematic-import.md) |
+| [schematic-import.md](schematic-import.md) | Importer gaps against efabless's sky130 importer: `.param`, `.include`, more sky130 devices (SCH-3, done) |
 | [unification.md](unification.md) | One package, one library per PDK, one macro and menu, the shared `core` (PLT-1 to PLT-3) |
 | [overlays.md](overlays.md) | Overlay layers, the tapeout GDS and the `<layout>.kt.json` sidecar (PLT-4, PLT-5) |
 | [prior-art-sdl.md](prior-art-sdl.md) | Source review of OpenLayout, the JKU plugins and others, which led to building `sdl` (now `klayout_tools.schematic`) |

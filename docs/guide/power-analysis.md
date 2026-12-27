@@ -283,6 +283,47 @@ em.to_rdb([r], "em.lyrdb", "buck")                                  # violations
 the limits and markers, and that the high side's simulated current plus the drivers' equals the input
 current.
 
+## Where the power goes: `loss` (PWR-6)
+
+`loss` simulates a testbench and puts each device's average power, and its power density, on the linked layout:
+
+```sh
+python3 -m klayout_tools.power loss designs/buck/sky130A/buck.gds \
+    --testbench designs/buck/sky130A/tb_buck.spice --from 10u --to 20u --rdb power.lyrdb
+```
+
+```text
+x1 dissipates 12.5 mW on average from 10 us to 20 us
+instance                      power    part        W/mm2   box (um)
+XMPH                        6.24 mW   50.0%        6.489   (1.41,3.46;193.7,8.46)
+XMNL                        6.19 mW   49.6%        12.85   (1.41,-8.46;97.7,-3.46)
+XMHP3                       20.3 uW    0.2%       0.5583   (-25.56,3.7;-19.51,9.7)
+...
+```
+
+`--rdb` writes a marker database: open it in KLayout with **Tools > Marker Browser**, where every instance is a box, in
+categories by density.
+
+- **Power.** The simulation runs on a copy of the testbench in which the cell has a 0 V source in series with every
+  device terminal (`sim.device_power`). A device's power is the sum of voltage times current over its terminals, so it
+  holds for MOS devices with their junctions, resistors, BJTs and standard cells on both PDKs. The devices add up to
+  the power into the cell's ports. For the buck above, the testbench's input power minus its output power is 12.47 mW.
+- **Window.** `--from` and `--to` should span whole periods of a settled circuit, so the energy stored in capacitances
+  cancels. The default is the second half of the simulation. The report says so when the two halves of the window
+  differ by more than 10 %.
+- **Layout.** Copies of a device (`m` > 1) share its power equally. A matched array gets the power of its devices, and
+  a block kept as a cell that of what is in it. Devices without an instance in the layout are listed.
+- **Density** is over the box around the instance's diffusion (its polysilicon for a resistor), without the guard ring.
+  That is where the heat starts. There is no thermal model: how it spreads in the substrate is not computed.
+- **Testbench.** It needs a transient (`tran` or `run` in its control block, or `.tran`), and an instance of the cell,
+  which may be inside the testbench's own subcircuits. Only the first transient counts. With several instances of the
+  cell, the one that dissipates most is mapped, or the one `--instance` names.
+- **Schematic only.** Wiring losses are not included; [EM and IR](#em-and-ir-from-simulated-currents-pwr-4) covers the
+  metal.
+
+In Python: `power.analysis.loss.run`, `report` and `to_rdb`. `tests/power/test_loss.py` checks resistor circuits whose
+power is known by hand, and the two-phase clock, whose output drivers dissipate C·V²·f.
+
 ## Design-space sweep: `sweep`
 
 ```

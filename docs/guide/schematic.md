@@ -25,8 +25,85 @@ check.to_rdb(res, "ota5t")    # open/short/floating categories with flight-line 
 | `xschem.py` | Netlists an xschem `.sch` in batch with the PDK's xschemrc, in LVS mode with `lvs_ignore 1`: an instance marked `lvs_ignore` (xschem-tools' stimulus sources, a testbench's supplies) is left out, as LVS leaves it out. Also reads the symbols' positions for **Use schematic positions** |
 | `devmap.py` + `maps/<pdk>.json` | Netlist model → library and PCell, with **expressions** (`"w": "W / nf"`) and **units**: lengths are turned into um first (`W=4u`, or a bare `W=4` in the PDK's netlist scale, 1e-6 on sky130A). Maps are generated from klayout-magic-pcells' manifests by `tools/schematic/build_maps.py` |
 | `importer.py` | Places new devices below existing geometry, in rows (p, n, other) or by xschem symbol position. Tags each instance with **user property 1 = `sdl:<name>`**, writes the sidecar `<layout>.kt.json` (schematic path and SHA-256, ports, per instance: model, PCell, parameters, net per terminal). On update: changed parameters are applied in place, new devices parked, removed ones reported and kept |
-| `terminals.py` | MOS terminals from geometry: S/D strips = diffusion − poly touching a gate, numbered from the left/bottom, D on even strips (Magic's convention, checked against the sky130A labels); G = each poly shape over diffusion, probed on the channel; B = the cell's tap when it has one |
+| `terminals.py` | MOS terminals from geometry: S/D strips = diffusion − poly touching a gate, numbered from the left/bottom, D on even strips (Magic's convention, checked against the sky130A labels); G = each poly shape over diffusion, probed on the channel; B = the cell's tap when it has one; a device wired the other way round has S on the even strips ([Source and drain swapped](#source-and-drain-swapped)). Drain-extended transistors: every strip beside a gate is a source, the bars in the drift wells are the drains |
+| `template.py` | Reads and checks a cell template, draws its outline, pins and pads, and writes the matching xschem symbol ([Cell templates](#cell-templates)) |
+| `source_drain.py` | Which transistors are wired with source and drain swapped, read from the wiring ([Source and drain swapped](#source-and-drain-swapped)) |
 | `check.py` | `LayoutToNetlist` over the conductors and cuts in `klayout_tools.pdk` (`CONDUCTORS`, `CONNECT`, `TOUCH`; diffusion cut by poly), each terminal probed; open = a net in several clusters (MST flight lines), short = a cluster holding several nets, floating = on no conductor. Top-level texts naming a port, on a metal's label layer, are terminals too |
+
+## Cell templates
+
+A shared chip gives every cell the same outline, pins, power pads and limits. A template puts them in one YAML file, and
+**klayout-tools > More tools > Schematic > New layout from template...** opens a new layout with them drawn. Mistakes
+in the file (a pin outside the outline, metal under its minimum width or closer than its spacing) are listed together
+before anything is opened.
+
+```yaml
+format: 1
+name: example_analog_cell
+pdk: sky130A
+size: [80, 50]                 # um; the outline's lower left corner is (0, 0)
+
+limits:                        # as Verify > Layout limits
+  top_metal: met3              # met4 and met5 belong to the chip
+  forbid: ["*cap_mim*"]
+
+# at: the pin's centre along its edge, from the lower left corner; size: [along the edge, into the cell] (um)
+pins:
+  - {name: VINP,  edge: left,   at: 35, layer: met2, size: [1, 2], role: input}
+  - {name: VINN,  edge: left,   at: 25, layer: met2, size: [1, 2], role: input}
+  - {name: EN,    edge: left,   at: 10, layer: met2, size: [1, 2], role: enable}
+  - {name: IBIAS, edge: bottom, at: 40, layer: met2, size: [1, 2], role: bias}
+  - {name: VOUT,  edge: right,  at: 30, layer: met2, size: [1, 2], role: output}
+
+# box: [left, bottom, right, top] (um)
+power:
+  - {name: VDD, layer: met3, box: [5, 45, 75, 48], role: supply}
+  - {name: VSS, layer: met3, box: [5, 2, 75, 5],   role: ground}
+```
+
+| Key | Meaning |
+|---|---|
+| `format` | The version of this format, 1 |
+| `name`, `pdk`, `size` | The cell's name, `sky130A` or `gf180mcuD`, and [width, height] in um from (0, 0) |
+| `limits` | Optional: `top_metal` and `forbid`, set as the layout's [limits](live-drc.md#layout-limits). Pins and pads have to be within them |
+| `pins` | On an `edge` (`left`, `right`, `bottom`, `top`); `role` is `input`, `enable`, `bias`, `output`, `inout` (the default) or `unused` |
+| `matched_arrays` | Optional, `true` or `false` (the default): [the check](#check-a-cell-against-its-template) also wants each matched group in one CC_ARRAY |
+| `testbench` | Optional: the voltages, currents and limits for [the cell's testbenches](simulation.md#testbenches-from-a-cell-template) |
+| `power` | Pads anywhere inside the outline, for the chip's straps to land on; `role` is `supply` or `ground`. A net may have several |
+
+The outline is drawn on the PDK's boundary layer (`prBoundary` on sky130A, `PR_bndry` on gf180mcuD). Every pin and pad
+has its metal, pin shape and label, so once a schematic whose ports have the same names is imported into the cell,
+flight lines run to them. **Import schematic...** places the devices below the outline; move them inside.
+
+The xschem symbol `<name>.sym` is written next to the template with the same pins in the same order; an existing symbol
+that differs is replaced only after asking. xschem's **Symbol > Make schematic from symbol** starts a schematic with
+those ports. The limits are saved in the layout's sidecar with its first save. Without KLayout's window:
+
+```sh
+python3 -m klayout_tools.schematic.template cell.yaml                                   # check the file
+python3 -m klayout_tools.schematic.template cell.yaml --gds cell.gds --sym cell.sym     # and write both
+```
+
+### Check a cell against its template
+
+**klayout-tools > More tools > Verify > Check against template...** checks the open cell and lists what does not fit in
+the marker browser. It takes the template the layout was started from, or the only one beside the layout file with this
+cell's name, and asks for the file otherwise.
+
+| Checked | What is reported |
+|---|---|
+| Name and outline | Another cell name; no outline, or one of another size or place |
+| Inside | Each device or shape that reaches over the outline. The tools' own layers (rooms, labels) don't count |
+| Limits | Metals above the template's `top_metal` and devices it forbids, even when the layout's own limits were changed |
+| Pins and power pads | Missing metal, pin shape or label; not connected to a device (except pins with the role `unused`); connected to another pin; pads of one supply not connected to each other; metal, cuts or a MIM capacitor over a power pad |
+| Matched devices | With `matched_arrays: true`: a matched group of the schematic's [constraint file](constraints.md) that is not in one placed CC_ARRAY |
+
+It does not replace DRC and LVS. In a script, and in a signoff receipt, which then passes only when the cell fits:
+
+```sh
+python3 -m klayout_tools.verify.template cell.yaml cell.gds --rdb template.lyrdb          # exits 1 with findings
+python3 -m klayout_tools.verify.receipt cell.gds my_cell cell.spice --template cell.yaml
+```
 
 ## The routed 5T OTA
 
@@ -108,12 +185,12 @@ headless):
 | Check connectivity (Ctrl+Alt+K) | Yellow flight lines join routing metal on disconnected pieces, each with its net's name at its middle (the same size on screen at any zoom). An orange box marks a terminal probe used when the piece has no routing access candidate. Red outlines bound the terminals involved in each short, and magenta boxes mark floating terminals. A guard ring whose metal reaches no schematic net is a *floating guard ring* (dashed magenta outline; see [generators.md](generators.md#guard_ring)). Results appear in the SDL connectivity marker browser and the sidebar's Issues tab. Devices drawn with other parameters than the schematic's (a W changed in the PCell dialog) are listed too, under "parameter", as a warning that leaves "clean" alone; Update from schematic puts them back. |
 | Locate open | Outlines each separately connected piece of an open net in a colour of its own and zooms to the net, so a net split into many pieces shows which metal belongs where; the message lists each piece's terminals. With several open nets it asks which; also in the sidebar's Verify folder (`schematic.debug.open_pieces`) |
 | Locate short | Where a short is: walks the shorted net's shapes (as drawn, joined where they touch and through cuts) from a terminal of one net to a terminal of the other, outlines the shortest way in light blue and zooms to it. The bridge is on that path. With several shorts it asks which; also in the sidebar's Verify folder (`schematic.debug.short_path`, `tests/route/test_nets.py`) |
-| Live connectivity | Refreshes after the first 150 ms poll that sees a committed edit. For cells wider or taller than 2 mm, live checks run up to a budget of 2,000 shapes and instances counted through the hierarchy. Use Check connectivity for a larger manual check. |
-| Update from schematic (ECO)... | Re-imports a changed netlist (by default the linked one) onto the placed layout and shows what changed. A linked `.sch` is netlisted again first; "Check connectivity" says when the schematic changed since the last import or update. |
+| Live connectivity | Refreshes right after an edit made in KLayout or with a tool of this package; a 150 ms poll finds the others. For cells wider or taller than 2 mm, live checks run up to a budget of 2,000 shapes and instances counted through the hierarchy. Use Check connectivity for a larger manual check. |
+| Update from schematic (ECO)... | Re-imports a changed netlist (by default the linked one) onto the placed layout and shows what changed. A linked `.sch` is netlisted again first; "Check connectivity" says when the schematic changed since the last import or update. Wires that no longer fit a changed device: [Reconnect changed devices](routing.md#reconnect-changed-devices). |
 | Show connectivity | On by default. Off hides the flight lines, short and floating markers; the check and Live connectivity keep running (the marker browser and status bar still report). On again draws the last result. Clear flight lines only clears them until the next check |
 | Clear flight lines | |
-| Show selection in xschem | The selected device (or a matched array's first device), or the net of the selected wire, selected and zoomed to (a device) or highlighted (a net) in a running xschem. xschem listens when its xschemrc sets `set xschem_listen_port 2021` (the PDKs' xschemrc have the line commented out; `$KT_XSCHEM_PORT` picks another port). A device inside a block instance shows as the block instance on the top schematic (`schematic.xprobe`, `tests/schematic/test_xprobe.py`). |
-| Follow xschem selection | On by default (checkable). The other direction: what you select in xschem is shown in the layout. A device (`M1` is the layout's `XM1`, with every copy of an `m > 1` device and the matched array holding it) is selected and zoomed to; a net label or pin, or a net highlighted in xschem (`k`, which is also how to follow a wire's net: xschem gives a selected wire no net name), has its metal outlined. KLayout asks xschem a few times a second while it answers (every 3 s while it doesn't), only for a layout with a schematic link, and holds off while a tool other than Select is in use; what Show selection in xschem sent isn't shown back. Same set-up as above: `set xschem_listen_port 2021` in the xschemrc (`schematic.xfollow`, `tests/schematic/test_xfollow.py`, `tests/gui/test_xfollow_gui.py`). |
+| Show selection in xschem | The selected device (or a matched array's first device), or the net of the selected wire, selected and zoomed to (a device) or highlighted (a net) in a running xschem. xschem listens when the xschem-tools add-on is hooked into its xschemrc (on `127.0.0.1` only), or when the xschemrc sets `set xschem_listen_port 2021` (xschem's own server, on every interface; the PDKs' xschemrc have the line commented out). `$KT_XSCHEM_PORT` picks another port ([contract](../contracts/xschem/messages.md#transport)). A device inside a block instance shows as the block instance on the top schematic (`schematic.xprobe`, `tests/schematic/test_xprobe.py`). |
+| Follow xschem selection | On by default (checkable). The other direction: what you select in xschem is shown in the layout. A device (`M1` is the layout's `XM1`, with every copy of an `m > 1` device and the matched array holding it) is selected and zoomed to; a net label or pin, or a net highlighted in xschem (`k`, which is also how to follow a wire's net: xschem gives a selected wire no net name), has its metal outlined. KLayout asks xschem a few times a second while it answers (every 3 s while it doesn't), only for a layout with a schematic link, and holds off while a tool other than Select is in use; what Show selection in xschem sent isn't shown back. Same set-up as above: the xschem-tools add-on, or `set xschem_listen_port 2021`, in the xschemrc (`schematic.xfollow`, `tests/schematic/test_xfollow.py`, `tests/gui/test_xfollow_gui.py`). |
 | Make matched array from selection, Make matched arrays from constraints, Split matched array | Two or more imported transistors (a pair, a mirror) replaced by one routed common-centroid CC_ARRAY that the check, router and LVS take as one device; from the selection, or each `common_centroid` group of the constraint file; split back. More tools > Matched arrays, and the sidebar: see [centroid.md](centroid.md#in-a-schematic-driven-layout-matched-arrays). |
 | Route all flight lines (Ctrl+Alt+R), Label ports; the Route tool in the toolbar | Wiring by hand (the wire follows the cursor) and routing flight lines: see [routing.md](routing.md). |
 
@@ -212,6 +289,44 @@ KLayout moves the individual selected objects together; wires that cross the roo
 and Reconnect room joins them again. The room's rectangle and text store its boundary, and schematic instance
 paths identify the members.
 
+### Source and drain swapped
+
+A MOS transistor's source and drain are drawn alike, and both LVS engines accept them swapped. The schematic names
+them, and Magic's cells start with the drain on the left. So a strip can be tied to the net next to it, whichever of the
+two the schematic calls it: the source's net to the left strip, when that is where the guard ring or the rail is.
+
+Draw such a wire with KLayout's own tools (a box from the strip to the ring). The check then takes the device as swapped
+instead of reporting a short: its flight lines go to the other strip, and the Route tool, Route all, Move Routed and
+Reconnect changed devices follow. The status bar names it: `XM2 wired with source and drain swapped, which LVS accepts`.
+Nothing is stored. The wiring alone says so, and without that wire the device is as the schematic has it again. The Route
+tool itself keeps to the nets the strips have at that moment, so the first wire that turns a device round is not drawn
+with it.
+
+A transistor that got more fingers can look the same: its old wires land on strips that would fit the other way round.
+[Reconnect changed devices](routing.md#reconnect-changed-devices) therefore keeps a swap only where source and drain are
+wired completely. With one of them still open it draws the device's wires again as the schematic has them.
+
+What decides (`schematic/source_drain.py`) is the metal whose net is known: port labels, gates, bodies, resistors, blocks.
+A device with a strip on another net's metal, where all its strips would be right the other way round, is swapped. Its
+strips then tell the nets of the metal they are on, which can decide the next device in a stack. A device that is wrong
+either way is a short, as before: its source tied to its drain, or both strips on one net. Where no known net is
+reached yet, the schematic's orientation stays, and a wire between two such devices can show as a short until one of
+their nets has a label or a gate on it.
+
+These keep the schematic's orientation:
+
+- matched devices, where the current has to flow the same way: the match groups and symmetric pairs of the
+  [constraint file](constraints.md), or, without a file, the current mirrors and differential pairs that are found in the
+  schematic (not two transistors that only share a supply). To allow a swap there, write a constraint file without
+  that group;
+- abutted transistors, whose shared strip fixes it, and CC_ARRAY;
+- power cells (PWR_FINGER, HW_FET) and models whose drain is drawn differently from the source: sky130A
+  `g5v0d16v0`, gf180mcuD `10v0_asym` and `_dss` (`ONE_WAY` in the rule table).
+
+Tested on every other MOS model of both PDKs with one to three fingers, and with one of two copies swapped: KLayout and
+netgen LVS match (`tests/schematic/test_source_drain.py`). A NAND gate drawn this way with the mouse is clean in both DRC
+decks and matches in both LVS engines (`tests/gui/test_source_drain_gui.py`).
+
 ### Abutment (PLC-3)
 
 Two linked transistors that share a net on an end source/drain strip can share that diffusion
@@ -222,19 +337,49 @@ More tools > Rooms and the layout sidebar's Rooms folder.
 
 | | |
 |---|---|
-| Abut selected transistors | Select two. The second moves to the first, on whichever side and mirroring moves it least. A device with an even number of fingers has its drain on both ends, so it is swapped (property `MOS_SWAP`, source on the ends) when the shared net is its source. One undo step, then the check. It refuses, and says why, when no end net is shared, when the end contacts differ in size (give them the same width), when the device would land on another instance, or when the two cells together break a spacing rule: on sky130A, one-finger devices at L 0.15 um have facing gate contacts 0.20 um apart (poly.2 wants 0.21), so use L 0.35 or more, or an even number of fingers |
+| Abut selected transistors | Select two. The second moves to the first, on whichever side and mirroring moves it least. A device with an even number of fingers has its drain on both ends, so it is swapped (property `MOS_SWAP`, source on the ends) when the shared net is its source. A device that is wired with source and drain swapped is abutted by the nets its strips have, and keeps them. One undo step, then the check. It refuses, and says why, when no end net is shared, when the end contacts differ in size (give them the same width), when the device would land on another instance, or when the two cells together break a spacing rule: on sky130A, one-finger devices at L 0.15 um have facing gate contacts 0.20 um apart (poly.2 wants 0.21), so use L 0.35 or more, or an even number of fingers |
 | Chain selected transistors in a row | Lines up two or more in the order that shares the most diffusion: each device is an edge between its source and drain nets, and an Euler trail through each connected group is a row with no break. The first device of the order stays where it is; each next one is abutted to the one before. Where no order can share, the next run starts 1 um to the right. The status bar gives the number of breaks and any pair that could not be abutted. One undo step |
 
+[Move Routed](routing.md#move-routed) does both by hand: a transistor dragged next to one it can share a strip with
+jumps onto it, and a row moves as one. KLayout's own Move does neither, and leaves a broken abutment when it moves one
+device of a row.
+
 Each abutment is recorded on both instances (property `ABUT`, a JSON list `[[a, terminal, b, terminal], ...]`), so an
-undo of Abut or Chain takes the record back too; the sidecar's older `abut` list is read for layouts that have no such
-property yet. Check connectivity lists,
-as a warning, abutments that no longer hold: a device moved away, or an update from the schematic changed one
-width. Where the two cells' implants or wells leave a notch beside the shared strip (gf180mcuD's n+ stops 0.06 um
-short at each end, NP.2 wants 0.4), abut fills it in a small cell `ABUT_FILL_<a>_<b>` next to the devices.
+undo of Abut or Chain takes the record back too. Copy room and Make block from room take the abutments along: the
+swapped source and drain, the record and the implant fill (`tests/schematic/test_room_abut.py`). The sidecar's older
+`abut` list is read for layouts that have no such property yet. Check connectivity lists, as a warning, abutments that
+no longer hold: a device moved away, or an update from the schematic changed one width. Where the two cells' implants
+or wells leave a notch beside the shared strip (gf180mcuD's n+ stops 0.06 um short at each end, NP.2 wants 0.4), abut
+fills it in a small cell `ABUT_FILL_<a>_<b>` next to the devices.
 The devices must be MOS of the same cell with the same width, with `guard=0` (rings per group: Generate shared well
 and taps), and with gates running up and down. Tested on sky130A and gf180mcuD n- and p-channel pairs, one and two
 fingers: no DRC finding beyond what the cells show apart, and both LVS engines match
-(`tests/schematic/test_abut.py`).
+(`tests/schematic/test_abut.py`; dragged together, moved as a row and taken apart: `tests/route/test_snap.py`).
+
+### Fold to a height (PLC-3)
+
+**Fold transistors to a height...** (klayout-tools > More tools > Rooms, and the sidebar) redraws linked transistors
+with more fingers, so that each fits a height such as a row's. It takes the selected ones, or every linked transistor
+of the cell with none selected, asks for the maximum height of a device, guard ring included, and is one undo step.
+
+- **What changes:** the number of fingers and the width of each; the total width and the length stay the schematic's.
+  A device gets the smallest even number of fingers that fits: both its ends are then the same terminal, so either can
+  [abut](#abutment-plc-3). It gets an odd number only where no even one gives a width in steps of 0.01 um, the steps
+  Magic draws. One that fits as the schematic has it is left, or drawn that way again, so folding to a larger height
+  unfolds.
+- **What stays:** each device's position (the middle of its cell) and all wires. In a routed cell, [Reconnect
+  changed devices](routing.md#reconnect-changed-devices) repairs those that no longer fit; the status bar names
+  devices that now overlap, and Place again makes room. A shared well and tap ring around a folded device has to be
+  generated again, as the check then says.
+- **Left alone, with the reason in the status bar:** devices too high at any number of fingers, and the drain-extended
+  ones (`g5v0d16v0`, `10v0_asym`), which Magic does not draw in plain fingers.
+
+The schematic keeps its `nf`, so a simulation of it doesn't see the folded device's smaller drain. The number of
+fingers is on the instance (property `FOLD`), and Undo takes it back too. An update from the schematic keeps it and
+draws the new width in as many fingers; where that isn't possible the device is drawn as in the schematic and listed.
+Copy room and Make block from room take folds along. Tested on sky130A and gf180mcuD (`tests/schematic/test_fold.py`):
+a buffer of 1.26 to 20 um wide one-finger devices folded to 5.5 um, placed again and routed, is clean in both DRC
+decks and matches the one-finger schematic in KLayout LVS and netgen.
 
 ### Standard cells
 
@@ -297,8 +442,7 @@ The link file holds one entry per cell (format `sdl2`) once there is more than o
 keeps the `sdl1` file it always had. `tests/schematic/test_blocks.py`. `tests/schematic/test_rooms.py`: a four-channel inverter chain, one
 room routed and copied onto the others (one mirrored), no flight line left inside any room, then routed between
 rooms: DRC-clean and LVS-matched in both engines. `tests/schematic/test_hierarchy.py`; the plan for rooms and blocks kept as cells is
-[sdl-hierarchy-plan.md](../archive/sdl-hierarchy-plan.md) (archived; its open
-follow-up is SCH-3 in the [roadmap](../ROADMAP.md)). `tests/schematic/test_rooms.py` also moves a room and
+[sdl-hierarchy-plan.md](../archive/sdl-hierarchy-plan.md) (archived). `tests/schematic/test_rooms.py` also moves a room and
 reconnects it, and `tests/gui/test_room_move_gui.py` does it with KLayout's own Move and Undo.
 
 ## Overlays and the tapeout GDS
@@ -371,13 +515,15 @@ On sky130A the ring (Magic's `sky130_gen_sealring.py`) sits 6 µm outside the ou
 
 To keep fill out of an area (an inductor, a sensitive node, a pad), draw it on the fill-keepout overlay: **klayout-tools > More tools > Verify > Draw fill keepout** adds that layer (255/40, in the Overlays group), selects it and starts the box tool. Fill leaves out every fill shape touching a keepout, and Save tapeout GDS leaves the keepouts out like the other overlays. In Python, `fill.generate(..., keepouts=[DBox, ...])` adds more. On a 1 × 0.9 mm test chip of 15 % stripes it took 90 s and brought all 175 failing windows within the limits. On gf180mcuD the fill is the PDK's own KLayout script (`fill_all.rb`, run with `--pdk gf180mcuD`); keepouts are also drawn on NDMY (111/5), so the script fills around them and its DCF.1a rule (every gap of 20 µm or more needs dummy COMP) excepts them. On sky130A, check filled layouts with Magic DRC: the PDK's KLayout deck reads only the drawing datatypes, so fill (xx/28) passes it unchecked.
 
-The antenna check, with Magic, on sky130A and gf180mcuD:
+The antenna check, on sky130A and gf180mcuD:
 
 ```sh
 python3 -m klayout_tools.verify.antenna chip.gds [--top CELL] [--pdk sky130A] [--rdb antenna.lyrdb]
 ```
 
-Magic extracts the cell and runs `antennacheck` against the PDK's antenna rules, as the PDK's `check_antenna.py`, and each violation is listed with its layer, effective ratio and limit, and the gate and the antenna it reaches (both as markers with `--rdb`). It exits 1 on a violation. Magic prints the violations only in its debug mode, so a plain run looks clean; the check counts Magic's markers too and stops with an error if they disagree with what it read. Every reference layout passes.
+Magic extracts the cell and runs `antennacheck` against the PDK's antenna rules, as the PDK's `check_antenna.py`, and each violation is listed with its layer, effective ratio and limit, and the gate and the antenna it reaches (both as markers with `--rdb`). It exits 1 on a violation. Magic prints the violations only in its debug mode, so a plain run looks clean; the check counts Magic's markers too and stops with an error if they disagree with what it read.
+
+Magic checks each net from one of its gates. A second gate that only a higher metal joins to the first is left out, whatever hangs on its lower metals. So the check also measures every gate itself, from poly up, against the same limits (`schematic.antennas`; the two agree within 0.1 % on li to met4 and within 0.6 % on met5). A violation that either finds counts, and the list says when only one of them did. Some that only Magic reports are not real, because it includes the metal above: a jump on top of a via stack (sky130A li, gf180mcuD metal3), any gate wire on gf180mcuD metal4 that continues on metal5, and on sky130A a gate that reaches met5 through a via4 ([upstream findings](../reference/upstream-findings.md), entry 41). Every reference layout passes. **Route > Fix antennas with jumps** repairs them ([routing.md](routing.md#fix-antennas)).
 
 While editing, Live DRC and **DRC visible area** mark
 each failed PCell on the canvas ("PCell failed: <its message>"), and the sidebar's Issues tab lists it with the
@@ -401,8 +547,7 @@ other quick-check results; click the row to zoom to it.
 - sky130A varactors (`cap_var`, `_lvt`, `_hvt`, C0 C1 B as xschem orders them): terminals from geometry (kind
   `rings`), the cell's pieces smallest first: the gate, the n-tap, the p-tap ring. `cap_var_lvt` and `_hvt`
   match in the KLayout deck, which reads them as capacitors compared by gate area and perimeter (`verify.signoff`
-  writes xschem's W and L that way); netgen doesn't match them. Not mapped: the photodiode, whose cell has no
-  labels and three pieces for two pins (`tests/schematic/test_passives.py`).
+  writes xschem's W and L that way); netgen doesn't match them (`tests/schematic/test_passives.py`).
 - Diodes, bipolar transistors and MOM capacitors (`tests/schematic/test_devices.py`):
 
   | | sky130A | gf180mcuD |
@@ -423,7 +568,22 @@ other quick-check results; click the row to zoom to it.
   engine (Magic doesn't extract the cell; the KLayout deck leaves its bulk off the substrate). The deck-side
   rewrites and these limits are findings 26-31 in [upstream-findings.md](../reference/upstream-findings.md). A device whose
   netlist line lacks a parameter its map needs (a diode without `perim`) is reported as unmapped with the reason.
-  Not mapped: photodiodes, inductors, ESD devices.
+  Not mapped: inductors, ESD devices.
+- The sky130A photodiode (`photodiode.sym`, pins A K as xschem orders them; one size, 3 × 3 µm, whatever `area` and
+  `perim` say): K is the tap in the middle, A the outermost p-tap ring, which is the substrate. The ring between them is
+  the cell's deep n-well guard ring. The symbol has no pin for it and the check does not mention it; wire it to a quiet
+  supply by hand. It matches in both LVS engines (`verify.signoff` gives Magic's extracted model xschem's name, and
+  writes `m` copies out). The KLayout deck joins parallel photodiodes and compares no size, so only netgen notices a
+  missing one. The cell fails both DRC decks on its own, on `dnwell.2` (KLayout) and `nwell.5a, 7` (Magic): finding 42 in
+  [upstream-findings.md](../reference/upstream-findings.md).
+- Drain-extended transistors. The import names the devices whose PDK cell has a problem:
+  - sky130A `nfet_g5v0d16v0`: DRC-clean, and matches in netgen (the KLayout deck doesn't know it, finding 24). Draw
+    several as copies (`m`), not fingers: Magic extracts every second finger as a `g5v0d10v5`
+    ([why](hw-fet.md#magic-extracts-extended-drain-devices-one-way-round-only)).
+  - sky130A `pfet_g5v0d16v0`: the cell's drain lies in the substrate, so it only fits where the drain is on ground
+    (finding 43). For any other net choose HW_FET in Device setup; it puts a deep n-well under the drains.
+  - gf180mcuD `nfet_10v0_asym`, `pfet_10v0_asym`: Magic draws the drain without contacts, so nothing can be wired to it
+    and Route all reports the net (finding 44).
 - Standard cells: the libraries in [Standard cells](#standard-cells); on gf180mcuD xschem has no symbols for
   them, so the schematic is a netlist.
 - gf180mcuD transistors are imported with the guard ring's metal1 only where it has contacts (Magic's default,

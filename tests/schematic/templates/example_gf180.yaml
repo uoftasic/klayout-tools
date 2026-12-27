@@ -1,0 +1,22 @@
+# An example cell template for the tests: a small analog cell for a shared chip. The values are placeholders.
+format: 1
+name: example_gf180_cell
+pdk: gf180mcuD
+size: [80, 50]                 # um; the outline's lower left corner is (0, 0)
+
+limits:                        # as Verify > Layout limits
+  top_metal: metal3              # metal4 and metal5 belong to the chip
+  forbid: ["*cap_mim*"]
+
+# at: the pin's centre along its edge, from the lower left corner; size: [along the edge, into the cell] (um)
+pins:
+  - {name: VINP,  edge: left,   at: 35, layer: metal2, size: [1, 2], role: input}
+  - {name: VINN,  edge: left,   at: 25, layer: metal2, size: [1, 2], role: input}
+  - {name: EN,    edge: left,   at: 10, layer: metal2, size: [1, 2], role: enable}
+  - {name: IBIAS, edge: bottom, at: 40, layer: metal2, size: [1, 2], role: bias}
+  - {name: VOUT,  edge: right,  at: 30, layer: metal2, size: [1, 2], role: output}
+
+# box: [left, bottom, right, top] (um)
+power:
+  - {name: VDD, layer: metal3, box: [5, 45, 75, 48], role: supply}
+  - {name: VSS, layer: metal3, box: [5, 2, 75, 5],   role: ground}

@@ -17,8 +17,12 @@
                                   any net of a layout linked to its schematic: resistance from the pad (its
                                   port label, else --pad) to the device terminals, IR drop for --current,
                                   Elmore delays of a gate net with --gate (PWR-3)
-  erc LAYOUT [--rdb out.lyrdb]    power ERC of a linked layout: latch-up, floating wells and gates, SOA
-                                  with the constraint file's net voltages (PWR-5)
+  erc LAYOUT [--rdb out.lyrdb] [--raw tb.raw [--testbench tb.spice]]
+                                  power ERC of a linked layout: latch-up, floating wells and gates, SOA
+                                  with the constraint file's net voltages and a simulation's waveforms (PWR-5)
+  loss LAYOUT --testbench TB [--from 10u --to 20u] [--instance x1] [--rdb power.lyrdb]
+                                  simulate TB and put each device's average power and power density on the
+                                  linked layout (PWR-6)
   audit FILE [--regen]            report the HW_FET cells in a file
   cache {stats,prune,clear}       this package's disk cache
 
@@ -390,27 +394,49 @@ def cmd_net(args):
     return 0
 
 
-def cmd_erc(args):
+def _linked(path):
+    """(layout, top cell, link, rule table) of a layout linked to its schematic."""
     import klayout.db as db
     from klayout_tools import pdk as pdk_rules
     from klayout_tools.core import sidecar
-    from klayout_tools.power import erc, pcell
+    from klayout_tools.power import pcell
     from klayout_tools.schematic import importer
+    sc = importer.read_sidecar(sidecar.path(path))
+    pdk = sc.get("pdk", "sky130A")
     try:
         import klayout_magic_pcells as kmp
-        kmp.register("sky130A")
+        kmp.register(pdk)
     except ImportError:
         pass
     pcell.register()
     ly = db.Layout()
-    ly.read(args.layout)
-    sc = importer.read_sidecar(sidecar.path(args.layout))
-    top = ly.cell(sc.get("top") or "") or ly.top_cell()
-    found = erc.run(ly, top, sc, pdk_rules.get(sc.get("pdk", "sky130A")), args.layout)
+    ly.read(path)
+    return ly, ly.cell(sc.get("top") or "") or ly.top_cell(), sc, pdk_rules.get(pdk)
+
+
+def cmd_erc(args):
+    from klayout_tools.power import erc
+    ly, top, sc, table = _linked(args.layout)
+    found = erc.run(ly, top, sc, table, args.layout, raw_path=args.raw, bench=args.testbench)
     print(erc.report(found))
     if args.rdb:
         print(erc.to_rdb(found, args.rdb, top.name))
     return 1 if any(not m.startswith("nets without a voltage") for _, m, _ in found) else 0
+
+
+def cmd_loss(args):
+    import os
+    from klayout_tools.core import sidecar
+    from klayout_tools.power.analysis import loss
+    from klayout_tools.schematic import netlist
+    ly, top, sc, table = _linked(args.layout)
+    start, stop = (None if t is None else netlist.si(t) for t in (args.start, args.stop))
+    work = args.work or os.path.join(sidecar.work_dir(args.layout), "power")
+    r = loss.run(ly, top, sc, table, args.testbench, work, start, stop, args.instance)
+    print(loss.report(r))
+    if args.rdb:
+        print(loss.to_rdb(r, args.rdb, top.name))
+    return 0
 
 
 def main(argv=None):
@@ -462,6 +488,16 @@ def main(argv=None):
     p = sub.add_parser("erc")
     p.add_argument("layout")
     p.add_argument("--rdb", help="write the findings as a KLayout marker database")
+    p.add_argument("--raw", help="an ngspice raw file: check the voltages of its analyses too")
+    p.add_argument("--testbench", help="the netlist that wrote --raw (default: the one beside it that does)")
+    p = sub.add_parser("loss")
+    p.add_argument("layout")
+    p.add_argument("--testbench", required=True, help="a netlist with a transient of the layout's cell")
+    p.add_argument("--from", dest="start", help="start of the averaging window (default: half the simulation)")
+    p.add_argument("--to", dest="stop", help="its end (default: the end); give whole periods")
+    p.add_argument("--instance", help="which instance of the cell, when the testbench has several (x1, xb.xdut)")
+    p.add_argument("--work", help="folder for the simulation (default: beside the layout, <layout>.kt/power)")
+    p.add_argument("--rdb", help="write the map as a KLayout marker database")
     p = sub.add_parser("audit")
     p.add_argument("file")
     p.add_argument("--regen", action="store_true")
@@ -469,7 +505,7 @@ def main(argv=None):
     p.add_argument("action", choices=("stats", "prune", "clear"))
     args = ap.parse_args(argv)
     return {"doctor": cmd_doctor, "devices": cmd_devices, "check": cmd_check, "generate": cmd_generate,
-            "hw": cmd_hw, "verify": cmd_verify, "ron": cmd_ron, "gate": cmd_gate, "sweep": cmd_sweep, "net": cmd_net, "erc": cmd_erc, "audit": cmd_audit, "cache": cmd_cache}[args.cmd](args)
+            "hw": cmd_hw, "verify": cmd_verify, "ron": cmd_ron, "gate": cmd_gate, "sweep": cmd_sweep, "net": cmd_net, "erc": cmd_erc, "loss": cmd_loss, "audit": cmd_audit, "cache": cmd_cache}[args.cmd](args)
 
 
 if __name__ == "__main__":

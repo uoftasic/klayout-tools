@@ -39,15 +39,18 @@ from it (``RETRIES`` times); what remains is reported in ``Route.violations``.
 """
 
 import heapq
+import random
 from dataclasses import dataclass, field
 from math import ceil
 
 import klayout.db as db
 import numpy as np
 
+from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS as DEFAULT_LAYERS
 
-from .branches import Branch
+from . import halo, slant
+from .branches import Branch, ownership
 
 # cost per um along x and along y
 COST = {"li": (4.0, 4.0), "met1": (1.5, 1.5), "met2": (3.0, 1.0), "met3": (1.0, 3.0), "met4": (3.0, 1.0),
@@ -56,6 +59,13 @@ VIA_COST = 1.0
 RETRIES = 3            # searches again, around what the last one broke
 MAX_CELLS = 12_000_000  # default 3D grid cap (~72 MB buffers; covers ~85x85 um at 50 nm pitch)
 MAX_EXPAND = 250_000   # default A* node-expansion cap across windows and retries
+LIMIT_REACHED = "search limit reached"
+RETRY_FACTOR = 8       # Route all searches a flight line that reached the cap once more, this much further
+RETRY_FAILURES = 3     # and stops trying again after this many such searches found nothing (some 25 s each)
+RIP_ROUNDS = 8         # Route all takes the wires around a failed flight line out and routes them in this many orders
+RIP_EXPAND = 60_000    # with short searches: another order finds more than a longer search
+RIP_CROWDING = 1.0     # and a step that closes in another net's contact costing this much more per um
+RIP_FAILURES = 3       # and stops after this many flight lines it could not help so
 
 
 class NoRoute(RuntimeError):
@@ -72,6 +82,7 @@ class _Layer:
     area: float         # um2
     cost: tuple
     w_min: int = 0      # the layer's minimum width (width checks)
+    hole: float = 0.0   # the minimum area of a hole in the metal, um2 (0: no rule)
 
     @property
     def wide_wire(self):
@@ -100,6 +111,16 @@ class _Via:
 
 
 @dataclass
+class _Mim:
+    cap: str            # the capacitor layer
+    metal: str          # its bottom plate's metal
+    space: int          # that metal, on another net, to the capacitor (dbu)
+    cuts: dict          # cut layer -> distance to the capacitor (dbu)
+    grow: int           # the bottom plate the decks measure from, past the capacitor (dbu)
+    plate_space: int    # that plate to metal joined to it, and the drawn plate to other metal (dbu; 0: no rule)
+
+
+@dataclass
 class Route:
     net: str
     shapes: dict = field(default_factory=dict)       # layer name -> Region (dbu)
@@ -111,8 +132,29 @@ class Route:
     width: float = None   # um, when routed wider than the minimum (RTE-11)
     centreline: list = field(default_factory=list)   # [(layer name, x, y)] dbu: corners and vias (RTE-10)
 
+    branch: tuple = None  # (order, uid) of the shapes inserted last (``branches``)
+
     def insert(self, layout, cell, table):
-        Branch(layout, cell, table).insert(self.shapes, self.width, self.centreline)
+        branch = Branch(layout, cell, table)
+        branch.insert(self.shapes, self.width, self.centreline)
+        self.branch = (branch.order, branch.uid)
+
+
+def layer_rules(table, name, dbu):
+    """The _Layer of the layer ``name``: its width, spacing and area rules in dbu."""
+    w, s = (v or 0 for v in table.width_space(name))
+    wide, area, hole = (table.rules.get(name + key) for key in ("_s_wide", "_area", "_hole_area"))
+    return _Layer(name, int(round(w / dbu)), int(round(s / dbu)), int(round((wide.value if wide else s) / dbu)),
+                  int(round(wide.wide / dbu)) if wide else 1 << 40, area.value if area else 0.0,
+                  COST.get(name, (1.0, 1.0)), int(round(w / dbu)), hole.value if hole else 0.0)
+
+
+def mim_rules(table, dbu):
+    """[_Mim]: what keeps metal and cuts away from the PDK's MIM capacitors."""
+    return [_Mim(cap, metal, int(round(table.um(rule) / dbu)),
+                 {cut: int(round(table.um(key) / dbu)) for cut, key in cuts.items()},
+                 int(round(table.um(grow) / dbu)), int(round(table.um(joined) / dbu)) if joined else 0)
+            for cap, (metal, rule, cuts, grow, joined) in table.mim_keepout.items()]
 
 
 def _closer(a, b, space):
@@ -132,16 +174,9 @@ class Router:
         self.grid = max(int(round(table.grid / dbu)), 1)
         self.margin = int(round(margin / dbu))
         self.square_metals = set(square_metals)
-        names = layers or DEFAULT_LAYERS[table.name]
-        self.layers = []
-        for n in names:
-            w, s = table.width_space(n)
-            wide = table.rules.get(n + "_s_wide")
-            area = table.rules.get(n + "_area")
-            self.layers.append(_Layer(n, int(round(w / dbu)), int(round(s / dbu)),
-                                      int(round((wide.value if wide else s) / dbu)),
-                                      int(round(wide.wide / dbu)) if wide else 1 << 40,
-                                      area.value if area else 0.0, COST.get(n, (1.0, 1.0)), int(round(w / dbu))))
+        # the layout's highest metal (core.limits) holds for every tool that routes
+        names = limits.allowed(layout, table, layers or DEFAULT_LAYERS[table.name])
+        self.layers = [layer_rules(table, n, dbu) for n in names]
         stack = {m: (cut, lo, hi) for m, cut, lo, hi in table.stack}
         self.vias = []
         for lo, hi in zip(names, names[1:]):
@@ -154,7 +189,14 @@ class Router:
                                   (int(arr.wide), int(round(arr.value / dbu))) if arr else None))
         self.width = None
         self.set_width(width)
+        self.mims = mim_rules(table, dbu)
+        # The capacitors whose bottom plate is on the net being wired: a wire in progress may pass them, as it can
+        # still join the plate. Empty for finished wiring, which has to touch the plate or keep away.
+        self.own_plates = db.Region()
+        self._net_plates = []
+        self._plates_off = True            # keep the net's wires off its own plates too (``route_to``)
         self._cut_names = {c for _, c, _ in table.connect if c in table.layers}
+        self.crowding = 0            # what wire next to another net's contact costs more per um (``_near_contacts``)
         self.extract()
 
     def set_width(self, width=None):
@@ -190,6 +232,22 @@ class Router:
         from klayout_tools.schematic import abstract
         self.l2n, self.regions = abstract.extract(self.ly, self.top, self.T)
         self._cuts = {}
+        self._caps = {}
+
+    def reach(self):
+        """How far around a contact the wires count that can close it in, dbu: two wires and their spacings beside a
+        via pad, on the widest layer."""
+        return max(2 * (layer.w + layer.s) for layer in self.layers) + max(max(v.pad) for v in self.vias)
+
+    def _capacitors(self, mim):
+        """The MIM capacitors on layer ``mim.cap``, as a Region."""
+        if mim.cap not in self._caps:
+            li = self.ly.find_layer(*self.T.layer(mim.cap))
+            self._caps[mim.cap] = db.Region(self.top.begin_shapes_rec(li)).merged() if li is not None else db.Region()
+        return self._caps[mim.cap]
+
+    def no_capacitors(self):
+        return all(self._capacitors(mim).is_empty() for mim in self.mims)
 
     def _net(self, term):
         reg = self.regions.get(term.layer)
@@ -244,7 +302,11 @@ class Router:
         Manual snaps keep minimum-width centrelines and reach them from the closest grid row or column."""
         inset = max(hw - 1, 0) if snap else hw
         slack = min(self.p // 2, inset) if snap else 0
-        for bx in self._boxes(region.sized(-inset)):
+        for piece in slant.pieces(region.sized(-inset)):
+            if not piece.is_box():
+                self._mark_piece(mask, piece)
+                continue
+            bx = piece.bbox()
             gx = gy = 0
             if slack:
                 # When an interval has no grid node, admit the closest one.
@@ -254,8 +316,29 @@ class Router:
                     gy = slack
             self._mark(mask, bx, gx, strict=False, grow_y=gy)
         if not mask.any():
-            for bx in self._boxes(region):
-                self._mark(mask, bx, 0, strict=False)
+            self._mark_inside(mask, region)
+
+    def _mark_inside(self, mask, region):
+        """Set the nodes of ``mask`` on the metal ``region``."""
+        for piece in slant.pieces(region):
+            if piece.is_box():
+                self._mark(mask, piece.bbox(), 0, strict=False)
+            else:
+                self._mark_piece(mask, piece)
+
+    def _mark_piece(self, mask, piece):
+        """Set the nodes of ``mask`` inside the convex Polygon ``piece``."""
+        for where, xs, ys in self._nodes(mask, piece.bbox()):
+            mask[where] |= slant.distance(piece, xs, ys) == 0
+
+    def _nodes(self, mask, box):
+        """One (slices of ``mask``, x, y) of the nodes in ``box``, or none if there are none."""
+        p, x0, y0 = self.p, self.x0, self.y0
+        i0, i1 = max(-(-(box.left - x0) // p), 0), min((box.right - x0) // p, mask.shape[1] - 1)
+        j0, j1 = max(-(-(box.bottom - y0) // p), 0), min((box.top - y0) // p, mask.shape[0] - 1)
+        if i0 <= i1 and j0 <= j1:
+            xs, ys = np.meshgrid(x0 + np.arange(i0, i1 + 1) * p, y0 + np.arange(j0, j1 + 1) * p)
+            yield (slice(j0, j1 + 1), slice(i0, i1 + 1)), xs, ys
 
     @staticmethod
     def _boxes(region):
@@ -283,14 +366,58 @@ class Router:
             near = xs[None, :] ** 2 + ys[:, None] ** 2 < space * space
             mask[j0:j1 + 1, i0:i1 + 1] |= near
 
-    def _obstacles(self, layer, others, grow_narrow, mask, grow_extra=0):
-        for b in self._boxes(others):
-            wide = layer.wide_wire or min(b.width(), b.height()) >= layer.wide
-            space = (layer.s_wide if wide else layer.s) + grow_extra
-            if layer.name in self.square_metals:
-                self._mark(mask, b, grow_narrow + space)
+    def _metal_walls(self, layer, others):
+        return halo.metal_walls(layer, others, layer.name in self.square_metals, self._broad(layer, others.bbox()))
+
+    def _broad(self, layer, box):
+        """The wide parts of the layout's metal on ``layer`` in ``box``, as wide as they are beyond it."""
+        if layer.s_wide <= layer.s or box.empty():
+            return db.Region()
+        return halo.wide_part(layer, self._region(layer.name) & db.Region(box.enlarged(layer.wide, layer.wide)))
+
+    def _plate_walls(self, mim, caps):
+        return halo.plate_walls(mim, caps, self._region(mim.metal) if not caps.is_empty() else caps)
+
+    def walls(self, z, own, others, window):
+        """[Wall]: what the wires of layer ``z`` keep away from in ``window`` (dbu Box): the metal ``others`` (Region)
+        and the MIM capacitors that don't sit on ``own``, the net's metal on that layer."""
+        layer = self.layers[z]
+        out = list(self._metal_walls(layer, others))
+        for mim in self.mims:
+            if mim.metal == layer.name:
+                near = self._capacitors(mim).interacting(db.Region(window.enlarged(mim.space, mim.space)))
+                out += self._plate_walls(mim, near.not_interacting(own))
+        return out
+
+    def _mark_walls(self, mask, walls, inner):
+        """Set the nodes where a square of half-size ``inner`` is too close to one of ``walls``."""
+        for wall in walls:
+            if wall.shape is not None:
+                square = db.Polygon(db.Box(-inner, -inner, inner, inner))
+                for where, xs, ys in self._nodes(mask, wall.box.enlarged(inner + wall.space, inner + wall.space)):
+                    mask[where] |= slant.near(wall.shape, square, xs, ys, wall.space, wall.square)
+            elif wall.square:
+                self._mark(mask, wall.box, inner + wall.space)
             else:
-                self._keep_away(mask, b, grow_narrow, space)
+                self._keep_away(mask, wall.box, inner, wall.space)
+
+    def _obstacles(self, layer, others, inner, mask):
+        self._mark_walls(mask, self._metal_walls(layer, others), inner)
+
+    def _near_contacts(self, others, shape):
+        """The nodes (bool, of ``shape``) where a wire leaves no track free between itself and the metal of a placed
+        cell on another net (``others``): it closes that contact in on this side."""
+        mask = np.zeros(shape, bool)
+        for z, layer in enumerate(self.layers):
+            li = self.ly.find_layer(*self.T.layer(layer.name))
+            if li is None:
+                continue
+            it = self.top.begin_shapes_rec_touching(li, others[z].bbox())
+            it.min_depth = 1
+            cells = db.Region(it)
+            for box in self._boxes(others[z] & cells):
+                self._mark(mask[z], box, layer.w // 2 + layer.s + layer.w_min + layer.s)
+        return mask
 
     # ------------------------------------------------------------------ routing
     def route(self, a, b, net_name="", insert=False, focus=None, max_cells=MAX_CELLS, width=None, limit=MAX_EXPAND):
@@ -331,15 +458,22 @@ class Router:
         best = None
         last = None
         budget = [limit]
-        for span, k in ((focus_span, 1), (expanded_span, 3), (expanded_span, 8)):
+        spans = ((focus_span, 1), (expanded_span, 3), (expanded_span, 8))
+        # A net reaches its own MIM bottom plate by the capacitor cell's contacts, on another layer, where a landing
+        # cannot leave a jog at the plate; on the plate's own metal only when there is no such route.
+        passes = [True] if self.no_capacitors() else [True, False]
+        for plates_off, (span, k) in ((off, s) for off in passes for s in spans):
+            if best is not None and not plates_off:
+                break
+            self._plates_off = plates_off
             window = span.enlarged(self.margin * k, self.margin * k)
             _, _, nx, ny = self._grid(window)
             if nx * ny * len(self.layers) > max_cells:
                 # the smaller windows' failure says what blocks the route; the budget only when none ran
                 last = last or NoRoute("route search window too large")
-                break
+                continue
             if budget[0] <= 0:
-                last = last or NoRoute("search limit reached")
+                last = last or NoRoute(LIMIT_REACHED)
                 break
             try:
                 r = self._route(na, nbs, window, net_name, budget=budget)
@@ -368,6 +502,8 @@ class Router:
         self.x0, self.y0, nx, ny = self._grid(window)
         nz = len(L)
         grow_max = max(max(l_.s_wide for l_ in L) + max([max(v.pad) for v in V] + [l_.w // 2 for l_ in L]), 0) + self.p
+        if not self.no_capacitors():
+            grow_max += max(mim.space for mim in self.mims)
         clip = db.Region(window.enlarged(grow_max, grow_max))
         wire = np.zeros((nz, ny, nx), bool)
         start = np.zeros((nz, ny, nx), bool)
@@ -388,13 +524,108 @@ class Router:
             self._obstacles(L[k + 1], others[k + 1], v.pad[1], via[k])
             for bx in self._boxes(self._region(v.cut) & clip):
                 self._keep_away(via[k], bx, v.half, v.space)
+        self._mim_obstacles(window, own, wire, via)
         return wire, via, start, goal, own, others
+
+    def _mim_obstacles(self, window, own, wire, via):
+        """Keep the bottom-plate metal away from the capacitors of other nets, and cuts away from every capacitor."""
+        L, V = self.layers, self.vias
+        index = {layer.name: z for z, layer in enumerate(L)}
+        self.own_plates = db.Region()
+        self._net_plates = []          # (layer index, _Mim, capacitors) of the net's own, for ``_route``
+        for mim in self.mims:
+            reach = max([mim.space, *mim.cuts.values()]) + max([max(v.pad) for v in V] + [l_.w for l_ in L])
+            caps = self._capacitors(mim).interacting(db.Region(window.enlarged(reach, reach)))
+            if caps.is_empty():
+                continue
+            z = index.get(mim.metal)
+            if z is not None:
+                mine = caps.interacting(own[z])
+                self.own_plates += mine
+                if not mine.is_empty():
+                    self._net_plates.append((z, mim, mine))
+                self._off_plate(z, mim, caps.not_interacting(mine), wire, via)
+            for k, v in enumerate(V):
+                if v.cut in mim.cuts:
+                    for bx in self._boxes(caps):
+                        self._mark(via[k], bx, v.half + mim.cuts[v.cut])
+
+    def _off_plate(self, z, mim, caps, wire, via):
+        """Keep the wires and via pads of layer ``z`` away from the capacitors ``caps`` (Region)."""
+        V = self.vias
+        walls = list(self._plate_walls(mim, caps))
+        self._mark_walls(wire[z], walls, self.layers[z].w // 2)
+        if z < len(V):
+            self._mark_walls(via[z], walls, V[z].pad[0])
+        if z > 0:
+            self._mark_walls(via[z - 1], walls, V[z - 1].pad[1])
+
+    def mim_errors(self, shapes, metal=None):
+        """[(rule text, DBox)]: pieces of ``shapes`` ({layer name: Region}) too close to a MIM capacitor: metal of its
+        bottom plate's layer that is not joined to the plate (``metal``: that layer with the shapes in it, by layer
+        name; default the layout's and the shapes), and cuts on or next to it."""
+        dbu = self.ly.dbu
+        out = []
+
+        def close(pieces, caps, space, metric=db.Metrics.Euclidian):
+            zone = pieces.bbox().enlarged(space, space)
+            near = caps.interacting(db.Region(zone))
+            hit = db.Region([(ep.first.bbox() + ep.second.bbox()).enlarged(1, 1) for ep in
+                             pieces.separation_check(near, space, False, metric).each()])
+            return hit + (pieces & near)
+
+        for mim in self.mims:
+            caps = self._capacitors(mim)
+            if caps.is_empty():
+                continue
+            r = shapes.get(mim.metal)
+            if r is not None and not r.is_empty():
+                other = caps if metal is not None else caps.not_interacting(self.own_plates)
+                if metal is not None:
+                    whole = metal[mim.metal].dup()     # a Region interacting with itself comes out empty
+                else:
+                    near = db.Region(r.bbox().enlarged(mim.space, mim.space))
+                    whole = (self._region(mim.metal).interacting(near) + r).merged()
+                for piece in whole.interacting(r).each():
+                    joined = db.Region(piece)
+                    rest = other.not_interacting(joined)
+                    for poly in close((r & joined).merged(), rest.sized(mim.grow),
+                                      mim.space - mim.grow).merged().each():
+                        out.append(("%s to a MIM capacitor < %g" % (mim.metal, mim.space * dbu),
+                                    poly.bbox().to_dtype(dbu)))
+                    if mim.plate_space:
+                        # the drawn plate, new or old, to the metal beside it (Magic)
+                        beside = whole.interacting(other) if joined.interacting(caps).is_empty() \
+                            else whole.not_interacting(joined)
+                        for poly in close((r & joined).merged(), beside, mim.plate_space,
+                                          db.Metrics.Square).merged().each():
+                            out.append(("%s to a MIM bottom plate < %g" % (mim.metal, mim.plate_space * dbu),
+                                        poly.bbox().to_dtype(dbu)))
+                        # KLayout's deck: the metal, joined or not, to the part of it within the virtual plate
+                        plate = caps.interacting(joined).sized(mim.grow) & joined
+                        new = r.sized(1)
+                        for ep in joined.separation_check(plate, mim.plate_space, False, db.Metrics.Euclidian,
+                                                          None, None, None, False).each():
+                            if not (new & db.Region(ep.first.bbox().enlarged(1, 1))).is_empty():
+                                out.append(("%s to its MIM bottom plate < %g" % (mim.metal, mim.plate_space * dbu),
+                                            ep.bbox().to_dtype(dbu)))
+            for cut, space in mim.cuts.items():
+                r = shapes.get(cut)
+                if r is not None and not r.is_empty():
+                    for poly in close(r.merged(), caps, space, db.Metrics.Square).merged().each():
+                        out.append(("%s to a MIM capacitor < %g" % (cut, space * dbu), poly.bbox().to_dtype(dbu)))
+        return out
 
     def _route(self, na, nbs, window, net_name, budget=None):
         L, V = self.layers, self.vias
         wire, via, start, goal, own, others = self._prepare([na], nbs, window)
+        self.own_plates = db.Region()
+        if self._plates_off:
+            for z, mim, caps in self._net_plates:
+                self._off_plate(z, mim, caps, wire, via)
         best = None
         index = {l_.name: z for z, l_ in enumerate(L)}
+        near = self._near_contacts(others, wire.shape) if self.crowding else None
         for _ in range(RETRIES + 1):
             start &= ~wire
             goal &= ~wire
@@ -405,10 +636,10 @@ class Router:
             if budget is not None and budget[0] <= 0:
                 if best is not None:
                     return best
-                raise NoRoute("search limit reached")
+                raise NoRoute(LIMIT_REACHED)
             try:
                 path = self._search(wire, via, start, goal,
-                                    limit=budget[0] if budget is not None else MAX_EXPAND, _budget=budget)
+                                    limit=budget[0] if budget is not None else MAX_EXPAND, _budget=budget, near=near)
             except NoRoute:
                 if best is not None:
                     return best
@@ -428,14 +659,14 @@ class Router:
                     self._mark(via[k], box, V[k].space + V[k].half)
                     continue
                 z = index[rule.split()[0]]
-                self._mark(wire[z], box, L[z].s + L[z].w // 2)
+                self._mark(wire[z], box, (L[z].s_wide if "wide metal" in rule else L[z].s) + L[z].w // 2)
                 if z < len(V):
                     self._mark(via[z], box, L[z].s + V[z].pad[0])
                 if z > 0:
                     self._mark(via[z - 1], box, L[z].s + V[z - 1].pad[1])
         return best
 
-    def _search(self, wire, via, start, goal, limit=MAX_EXPAND, _budget=None):
+    def _search(self, wire, via, start, goal, limit=MAX_EXPAND, _budget=None, near=None):
         if limit is None:
             limit = MAX_EXPAND
         nz, ny, nx = wire.shape
@@ -447,7 +678,10 @@ class Router:
         cy = [max(1, round(l_.cost[1] * pu * scale)) for l_ in self.layers]
         via_cost = round(VIA_COST * scale)
         # Compact 1-byte-per-cell buffers instead of .ravel().tolist() (8x smaller, avoids multi-GB OOM).
-        free = np.ascontiguousarray(~wire, dtype=np.uint8).tobytes()
+        # 0: no wire here, 1: free, 2: free, but each step here costs ``crowd`` more
+        crowd = round(self.crowding * pu * scale)
+        free = np.ascontiguousarray(~wire * np.uint8(1) if near is None else ~wire * (np.uint8(1) + near),
+                                    dtype=np.uint8).tobytes()
         novia = np.ascontiguousarray(via, dtype=np.uint8).tobytes()
         isgoal = np.ascontiguousarray(goal, dtype=np.uint8).tobytes()
         gz, gy, gx = np.nonzero(goal)
@@ -507,7 +741,7 @@ class Router:
                     continue
                 expanded += 1
                 if expanded > limit:
-                    raise NoRoute("search limit reached")
+                    raise NoRoute(LIMIT_REACHED)
                 if isgoal[i]:
                     path = []
                     while i != -1:
@@ -525,7 +759,7 @@ class Router:
                 if x > 0:
                     j = i - 1
                     if free[j]:
-                        gj = gi + cxz
+                        gj = gi + cxz if free[j] == 1 else gi + cxz + crowd
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
@@ -535,7 +769,7 @@ class Router:
                 if x < nx - 1:
                     j = i + 1
                     if free[j]:
-                        gj = gi + cxz
+                        gj = gi + cxz if free[j] == 1 else gi + cxz + crowd
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
@@ -545,7 +779,7 @@ class Router:
                 if y > 0:
                     j = i - nx
                     if free[j]:
-                        gj = gi + cyz
+                        gj = gi + cyz if free[j] == 1 else gi + cyz + crowd
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
@@ -555,7 +789,7 @@ class Router:
                 if y < ny - 1:
                     j = i + nx
                     if free[j]:
-                        gj = gi + cyz
+                        gj = gi + cyz if free[j] == 1 else gi + cyz + crowd
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
@@ -583,31 +817,29 @@ class Router:
             if _budget is not None:
                 _budget[0] = max(0, _budget[0] - expanded)
 
-    def _geometry(self, path, own, others, net_name, window):
-        """The metal of ``path`` (nodes (z, y, x), neighbours or vias), cleaned up against ``own`` and checked."""
-        shapes, out = self._draw(path, net_name)
+    def _geometry(self, path, own, others, net_name, window, corners=None):
+        """The metal of ``path`` (nodes (z, y, x), neighbours or vias), cleaned up against ``own`` and checked.
+        ``corners``: where it is drawn, if not on the nodes."""
+        shapes, out = self._draw(corners or self.corners(path), net_name)
         self._clean(shapes, own, others)
         out.shapes = shapes
         out.violations = self._new_violations(shapes)
         return out
 
-    def _draw(self, path, net_name=""):
-        """({layer name: Region}, Route without shapes) of a path, as drawn: wires and vias, no clean-up."""
-        L, V, p = self.layers, self.vias, self.p
+    def _draw(self, corners, net_name=""):
+        """({layer name: Region}, Route without shapes) of a wire along ``corners`` ([(layer index, Point)]), as drawn:
+        wires and vias, no clean-up."""
+        L, V = self.layers, self.vias
         dbu = self.ly.dbu
         shapes = {}
 
         def add(name, box):
             shapes.setdefault(name, db.Region()).insert(box)
 
-        def node(y, x):
-            return db.Point(self.x0 + x * p, self.y0 + y * p)
-
-        out = Route(net_name, landings=tuple(node(y, x).to_dtype(dbu) for _, y, x in (path[0], path[-1])),
-                    width=self.width)
-        out.centreline = self.centreline(path)
-        runs, changes = [[path[0]]], []
-        for q in path[1:]:
+        out = Route(net_name, landings=tuple(at.to_dtype(dbu) for _, at in (corners[0], corners[-1])), width=self.width)
+        out.centreline = self.centreline(corners)
+        runs, changes = [[corners[0]]], []
+        for q in corners[1:]:
             if q[0] == runs[-1][-1][0]:
                 runs[-1].append(q)
             else:
@@ -616,16 +848,27 @@ class Router:
         for run in runs:
             z = run[0][0]
             hw = L[z].w // 2
-            corners = [run[0]] + [q1 for q0, q1, q2 in zip(run, run[1:], run[2:])
-                                  if (q1[1] - q0[1], q1[2] - q0[2]) != (q2[1] - q1[1], q2[2] - q1[2])] + [run[-1]]
-            for c0, c1 in zip(corners, corners[1:]):
-                add(L[z].name, db.Box(node(c0[1], c0[2]), node(c1[1], c1[2])).enlarged(hw, hw))
-                out.length += (abs(c1[1] - c0[1]) + abs(c1[2] - c0[2])) * p * dbu
+            points = [at for _, at in run]
+            stretches = list(zip(points, points[1:])) or [(points[0], points[0])]
+            leans = [False] + [a.x != b.x and a.y != b.y for a, b in stretches] + [False]
+            for k, (a, b) in enumerate(stretches):
+                out.length += a.distance(b) * dbu
+                if leans[k + 1]:              # at 45 degrees (RTE-20), with the wire's end square where the run ends
+                    add(L[z].name, slant.strip(a, b, hw, slant.half(L[z].w, self.grid)))
+                    for at in ([a] if k == 0 else []) + ([b] if k == len(stretches) - 1 else []):
+                        add(L[z].name, db.Box(at, at).enlarged(hw, hw))
+                    continue
+                box = db.Box(a, b).enlarged(hw, hw)
+                if a != b and (leans[k] or leans[k + 2]):        # it stops at a 45 degree bend, mitred by the strip
+                    along = db.Vector(hw * ((b.x > a.x) - (b.x < a.x)), hw * ((b.y > a.y) - (b.y < a.y)))
+                    box = db.Box(a if leans[k] else a - along, b if leans[k + 2] else b + along).enlarged(
+                        abs(along.y), abs(along.x))
+                add(L[z].name, box)
         placed = {}
         for q0, q1 in changes:                       # a via between the two layers
             lo = min(q0[0], q1[0])
             v = V[lo]
-            c = node(q1[1], q1[2])
+            c = q1[1]
             cuts = [db.Box(db.Point(c.x + ox, c.y + oy), db.Point(c.x + ox, c.y + oy)).enlarged(v.size // 2,
                                                                                                 v.size // 2)
                     for ox in v.offsets() for oy in v.offsets()]
@@ -640,21 +883,25 @@ class Router:
             out.vias += 1
         return shapes, out
 
-    def centreline(self, path):
-        """[(layer name, x, y)] in dbu of a path's ends, corners and vias (both ends of each), on the grid
-        ``_draw`` uses: what ``Branch.insert`` records so the leg can be redrawn after a drag (RTE-10)."""
-        L, p = self.layers, self.p
+    def centreline(self, corners):
+        """[(layer name, x, y)] of ``corners``: what ``Branch.insert`` records so the leg can be redrawn after a drag
+        (RTE-10)."""
+        return [(self.layers[z].name, at.x, at.y) for z, at in corners]
+
+    def corners(self, path):
+        """[(layer index, Point)] of a path's ends, bends and vias (both ends of each), in dbu."""
         out = []
         for k, q in enumerate(path):
             if 0 < k < len(path) - 1:
                 a, b = path[k - 1], path[k + 1]
                 if a[0] == q[0] == b[0] and (q[1] - a[1], q[2] - a[2]) == (b[1] - q[1], b[2] - q[2]):
                     continue                     # the middle of a straight run
-            out.append((L[q[0]].name, self.x0 + q[2] * p, self.y0 + q[1] * p))
+            out.append((q[0], db.Point(self.x0 + q[2] * self.p, self.y0 + q[1] * self.p)))
         return out
 
     def _clean(self, shapes, own, others):
-        """Notches, corner gaps and necks between the new metal (``shapes``, changed in place) and ``own``."""
+        """Notches, corner gaps, necks, gaps beside wide metal and small holes between the new metal (``shapes``,
+        changed in place) and ``own``."""
         L = self.layers
         # notches: gaps under the spacing between the new metal and the net's own, filled
         for z, layer in enumerate(L):
@@ -663,17 +910,27 @@ class Router:
                 continue
             metric = db.Metrics.Square if layer.name in self.square_metals else db.Metrics.Euclidian
             r.merge()
-            u = (r + own[z]).merged()
-            h = layer.s // 2 + 1
-            r = (r + (u.sized(h).sized(-h) - u).interacting(r)).merged()
-            # corner to corner gaps under the spacing (which sizing leaves open): the box between the two
-            # corners, where it keeps the spacing to every other net
-            keep = others[z].sized(layer.s_wide)
-            for ep in (r + own[z]).merged().space_check(layer.s, False, metric).each():
-                box = db.Region(ep.bbox())
-                if box.interacting(r).is_empty() or not (box & keep).is_empty():
-                    continue
-                r = (r + box).merged()
+            h, keep = layer.s // 2 + 1, others[z].sized(layer.s_wide)
+            slants = slant.is_slanted(r) or slant.is_slanted(own[z])
+            for _ in range(3 if slants else 1):         # what fills a gap beside a 45 degree edge can leave another
+                before = r
+                if slants:
+                    r = self._fill_notches(layer, r, own[z], others[z], metric)
+                u = (r + own[z]).merged()
+                gaps = (u.sized(h).sized(-h) - u).interacting(r)
+                if slants:                              # what the sizing leaves along 45 degree edges is no gap
+                    gaps = db.Region([g for g in gaps.each() if g.is_rectilinear() and all(
+                        v % self.grid == 0 for q in g.each_point_hull() for v in (q.x, q.y))])
+                r = (r + gaps).merged()
+                # corner to corner gaps under the spacing (which sizing leaves open): the box between the two
+                # corners, where it keeps the spacing to every other net
+                for ep in (r + own[z]).merged().space_check(layer.s, False, metric).each():
+                    box = db.Region(self._on_grid(ep.bbox()))
+                    if box.interacting(r).is_empty() or not (box & keep).is_empty():
+                        continue
+                    r = (r + box).merged()
+                if (r ^ before).is_empty():
+                    break
             # necks: where a wire end overhangs a corner of metal narrower than the wire, two inner corners
             # come closer than the width across metal; a box of the width between them closes the neck
             keep_s = layer.s_wide if layer.wide_wire else layer.s
@@ -684,22 +941,85 @@ class Router:
                     b = ep.bbox()
                     gx, gy = max(layer.w_min - b.width(), 0), max(layer.w_min - b.height(), 0)
                     g = self.grid                          # outwards onto the manufacturing grid
-                    cand = db.Region(db.Box((b.left - gx // 2) // g * g, (b.bottom - gy // 2) // g * g,
-                                            -(-(b.right + gx - gx // 2) // g) * g,
-                                            -(-(b.top + gy - gy // 2) // g) * g))
-                    if cand.interacting(r).is_empty():
-                        continue
-                    if (not (cand & others[z]).is_empty()
-                            or not cand.separation_check(others[z], keep_s, False, metric).is_empty()):
-                        continue
-                    patch += cand
+                    # about the middle of the neck, else to one side of it, away from metal of another net
+                    for fx, fy in ((1, 1), (1, 0), (1, 2), (0, 1), (2, 1), (0, 0), (0, 2), (2, 0), (2, 2)):
+                        x, y = gx * fx // 2, gy * fy // 2
+                        cand = db.Region(db.Box((b.left - x) // g * g, (b.bottom - y) // g * g,
+                                                -(-(b.right + gx - x) // g) * g, -(-(b.top + gy - y) // g) * g))
+                        if cand.interacting(r).is_empty():
+                            break
+                        if ((cand & others[z]).is_empty()
+                                and cand.separation_check(others[z], keep_s, False, metric).is_empty()):
+                            patch += cand
+                            break
                 if patch.is_empty():
                     break
                 r = (r + patch).merged()
+            if slants:                        # the boxes may have made new ones
+                r = self._fill_notches(layer, r, own[z], others[z], metric)
+            # small holes, and gaps beside the net's own wide metal under its spacing
+            for _ in range(3):
+                metal = r + own[z] + self._region(layer.name)       # ``own`` is cut off at the window
+                gaps = [db.Region(self._on_grid(ep.bbox())) for ep in self._near_wide(layer, metal, r)]
+                gaps = [gap for gap in gaps if not gap.is_empty()]
+                fill = [gap for gap in gaps + [db.Region(h) for h in self._small_holes(layer, metal, r)]
+                        if (gap & keep).is_empty()]
+                if not fill:
+                    break
+                before = r
+                for gap in fill:
+                    r = r + gap
+                r = r.merged()
+                if (r ^ before).is_empty():
+                    break
             shapes[layer.name] = r
 
+    def _near_wide(self, layer, metal, new):
+        """[EdgePair]: where wide parts of the Region ``metal`` have other metal closer than their spacing, at
+        the shapes ``new``. One net's metal counts too: the decks measure notches the same way."""
+        if layer.s_wide <= layer.s or new.is_empty():
+            return []
+        reach = layer.s_wide + layer.wide           # so far out, a part that is wide near ``new`` still is
+        near = (metal & db.Region(new.bbox().enlarged(reach, reach))).merged()
+        broad = halo.wide_part(layer, near)
+        if broad.is_empty():
+            return []
+        metric = db.Metrics.Square if layer.name in self.square_metals else db.Metrics.Euclidian
+        edges = near.edges()
+        wide = edges & broad.edges()
+        pairs = list(wide.separation_check(edges - wide, layer.s_wide, False, metric).each())
+        pairs += wide.space_check(layer.s_wide, False, metric).each()
+        return [ep for ep in pairs if not new.interacting(db.Region(ep.bbox().enlarged(1, 1))).is_empty()]
+
+    def _small_holes(self, layer, metal, new):
+        """[Polygon]: the holes under the layer's minimum area in the Region ``metal``, beside ``new``."""
+        if not layer.hole or new.is_empty():
+            return []
+        least = layer.hole / self.ly.dbu ** 2
+        reach = int(least / layer.s) + layer.s      # no such hole is longer, or it would be narrower than a gap may be
+        near = (metal & db.Region(new.bbox().enlarged(reach, reach))).merged()
+        return [hole for hole in near.holes().interacting(new).each() if hole.area() < least - 0.5]
+
+    def _on_grid(self, box):
+        """``box`` with its edges moved outwards onto the manufacturing grid."""
+        g = self.grid
+        return db.Box(box.left // g * g, box.bottom // g * g, -(-box.right // g) * g, -(-box.top // g) * g)
+
+    def _fill_notches(self, layer, r, own, others, metric):
+        """The new metal ``r`` with the 45 degree notches filled that it leaves with ``own`` (``slant.notches``), where
+        that keeps the spacing to every other net."""
+        for _ in range(3):
+            fill = [t for t in slant.notches((r + own).merged(), layer.s, self.grid)
+                    if not (new := db.Region(t)).interacting(r).is_empty() and (new & others).is_empty()
+                    and new.separation_check(others, layer.s, False, metric).is_empty()]
+            if not fill:
+                break
+            r = (r + db.Region(fill)).merged()
+        return r
+
     def _new_violations(self, shapes):
-        """Width/space violations near the route that the route brings, and route pieces under the minimum area."""
+        """Width/space violations near the route that the route brings, the spacing beside wide metal and holes under
+        the minimum area included, and route pieces under the minimum area."""
         dbu = self.ly.dbu
         out = []
         for z, layer in enumerate(self.layers):
@@ -709,6 +1029,7 @@ class Router:
             near = r.bbox().enlarged(layer.s_wide * 2, layer.s_wide * 2)
             before = (self._region(layer.name) & db.Region(near)).merged()
             after = (before + r).merged()
+            slants = slant.is_slanted(r)
             metric = db.Metrics.Square if layer.name in self.square_metals else db.Metrics.Euclidian
 
             def errs(reg):
@@ -717,10 +1038,20 @@ class Router:
                     found[str(ep)] = ("%s width < %g" % (layer.name, layer.w_min * dbu), ep.to_dtype(dbu))
                 for ep in reg.space_check(layer.s, False, metric).each():
                     found[str(ep)] = ("%s space < %g" % (layer.name, layer.s * dbu), ep.to_dtype(dbu))
+                for ep in slant.beside(reg, layer.s).each() if slants else ():
+                    found[str(ep)] = ("%s space < %.3g at 45 degrees" % (
+                        layer.name, layer.s * slant.PARALLEL * dbu), ep.to_dtype(dbu))
                 return found
 
             old = errs(before)
             out.extend(v for k, v in sorted(errs(after).items()) if k not in old)
+            there = self._region(layer.name)
+            for find, text in ((self._near_wide, "space < %g beside wide metal" % (layer.s_wide * dbu)),
+                               (self._small_holes, "hole < %g um2" % layer.hole)):
+                found = find(layer, there + r, r)
+                old = {str(mark) for mark in find(layer, there, r)} if found else ()
+                out += [("%s %s" % (layer.name, text), mark.bbox().to_dtype(dbu)) for mark in found
+                        if str(mark) not in old]
             if layer.area:
                 for poly in after.interacting(r).each():
                     if poly.area() * dbu * dbu < layer.area - 1e-9:
@@ -735,53 +1066,155 @@ class Router:
             for ep in (before + r).space_check(v.space).each():
                 if str(ep) not in old:
                     out.append(("%s space < %g" % (v.cut, v.space * dbu), ep.to_dtype(dbu)))
-        return out
+        return out + self.mim_errors(shapes)
 
 
-def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, limit=MAX_EXPAND, priority=None, **kw):
+def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, limit=MAX_EXPAND, priority=None, only=None,
+                quick=False, further=True, swapped=None, **kw):
     """Route the flight lines of ``sdl.check`` (of ``nets``, or all) one at a time, inserting each and checking
     again: by priority group (``priority`` [[net, ...], ...], else the link's ``route_priority``; nets in no
-    group last), and within a group the shortest first. ``width=`` (um) routes them all at that wire width
-    (``Router``). Returns ([Route], [(net, reason)])."""
+    group last), and within a group the shortest first.
+
+    A flight line that failed may be closed in by wires drawn before it. The wires of this run on its net and on the
+    nets around its ends are then taken out and routed again in up to ``RIP_ROUNDS`` other orders (its net first, then
+    shuffled), away from the contacts of other nets where there is room. The first order that leaves fewer flight
+    lines open is kept, else the wires go back as they were. A net of an earlier priority group is not taken out.
+    Last, the flight lines whose search reached ``limit`` are searched ``RETRY_FACTOR`` times further, until
+    ``RETRY_FAILURES`` of these searches have failed.
+
+    ``only(net, a, b)`` says which flight lines (between the Terminals ``a`` and ``b``) to route; the others are left
+    alone. ``quick`` tries each line once, without the second orders and the longer search; ``further=False`` leaves
+    out only the longer search. ``swapped``: as in ``schematic.check.check``. ``width=`` (um) routes them all at that
+    wire width (``Router``). Returns ([Route], [(net, reason)]), the reasons of the nets still open."""
     from klayout_tools.schematic import check
     from . import priority as prio
     order = prio.rank(prio.groups(sidecar) if priority is None else priority)
     router = Router(layout, top, table, **kw)
-    done, failed, tried = [], [], set()
-    while True:
-        res = check.check(layout, top, sidecar, table)
-        todo = sorted(((order(net), p.distance(q), net, a, b, p, q)
-                       for net, pairs in res.pairs.items()
-                       if nets is None or net in nets
-                       for (a, b), (p, q) in zip(pairs, res.opens[net])
-                       if (net, str(a.at), str(b.at)) not in tried), key=lambda t: t[:3])
-        if not todo:
-            return done, failed
-        _, _, net, a, b, p, q = todo[0]
-        tried.add((net, str(a.at), str(b.at)))
-        try:
-            done.append(router.route(a, b, net, insert=True, focus=(p, q), max_cells=max_cells, limit=limit))
-        except NoRoute as e:
-            failed.append((net, str(e)))
+    limit = MAX_EXPAND if limit is None else limit
+
+    def lines(res, some):
+        """[(sort key, net, a, b, p, q, name of the line)] of the flight lines of nets ``some``."""
+        return [((order(net), p.distance(q), net), net, a, b, p, q, (net, str(a.at), str(b.at)))
+                for net, pairs in res.pairs.items() if some is None or net in some
+                for (a, b), (p, q) in zip(pairs, res.opens[net]) if only is None or only(net, a, b)]
+
+    def run(some, limit, key=lambda t: t[0], skip=(), most=None):
+        """Route the flight lines of nets ``some`` that are not in ``skip``, in the order of ``key``, until ``most``
+        have failed. Returns ([Route], {line: reason}, the last check)."""
+        got, missed = [], {}
+        while True:
+            res = check.check(layout, top, sidecar, table, swapped=swapped)
+            todo = [t for t in lines(res, some) if t[-1] not in missed and t[-1] not in skip]
+            if not todo or (most is not None and len(missed) >= most):
+                return got, missed, res
+            _, net, a, b, p, q, line = min(todo, key=key)
+            try:
+                got.append(router.route(a, b, net, insert=True, focus=(p, q), max_cells=max_cells, limit=limit))
+            except NoRoute as e:
+                missed[line] = str(e)
+
+    def rip_up(net, a, b, done, res):
+        """Route ``net`` and the nets around the ends ``a`` and ``b`` of its open flight line in other orders: (all
+        routes, {line: reason}, the last check), or None with the wires as they were when none leaves fewer open."""
+        near = db.Region([t.box.to_itype(layout.dbu) for t in (a, b)]).sized(router.reach())
+        victims = {r.net for r in done if r.net != net and order(r.net) >= order(net) and
+                   any(not reg.interacting(near).is_empty() for reg in r.shapes.values())}
+        if not victims:
+            return None
+        victims.add(net)
+        out = [r for r in done if r.net in victims]
+        before = len(lines(res, victims))
+        _take_out(layout, top, out)
+        router.extract()
+        router.crowding = RIP_CROWDING
+        for k in range(RIP_ROUNDS):
+            shuffled = random.Random(k)             # the same orders every time
+            got, missed, now = run(victims, min(limit, RIP_EXPAND), most=before, key=lambda t: (
+                order(t[1]), t[1] != net if k == 0 else shuffled.random(), t[0]))
+            if len(lines(now, victims)) < before:
+                router.crowding = 0
+                return [r for r in done if r.net not in victims] + got, missed, now
+            _take_out(layout, top, got)
+            router.extract()
+        router.crowding = 0
+        for r in out:
+            r.insert(layout, top, table)
+        router.extract()
+        return None
+
+    done, failed, res = run(nets, limit)
+    if quick:
+        return done, [(line[0], why) for line, why in failed.items() if line[0] in res.pairs]
+    tried, misses = set(), 0
+    while misses < RIP_FAILURES:
+        t = next((t for t in sorted(lines(res, nets), key=lambda t: t[0]) if t[-1] in failed and t[-1] not in tried),
+                 None)
+        if t is None:
+            break
+        tried.add(t[-1])
+        got = rip_up(t[1], t[2], t[3], done, res)
+        if got is None:
+            misses += 1
+            continue
+        done, missed, res = got
+        failed.update(missed)
+        now = {t[-1] for t in lines(res, nets)}
+        failed = {line: why for line, why in failed.items() if line in now}
+
+    again = {line: why for line, why in failed.items() if why == LIMIT_REACHED and line[0] in res.pairs}
+    if again and further:
+        others = {line: why for line, why in failed.items() if line not in again}
+        got, missed, res = run({line[0] for line in again}, limit * RETRY_FACTOR, skip=others, most=RETRY_FAILURES)
+        done += got
+        failed = {**others, **again, **missed}
+    return done, [(line[0], why) for line, why in failed.items() if line[0] in res.pairs]
 
 
-def net_terminals(layout, top, sidecar, table):
+def _take_out(layout, top, routes):
+    """Delete the shapes of ``routes`` (inserted Routes) from ``top``."""
+    branches = {r.branch for r in routes}
+    for li in layout.layer_indexes() if branches else ():
+        for shape in [s for s in top.shapes(li).each() if (tag := ownership(s)) is not None and tag[0] in branches]:
+            shape.delete()
+
+
+def net_terminals(layout, top, sidecar, table, extracted=None, swapped=None):
     """{net: [Terminal]}: every linked instance terminal, by its schematic net (``schematic.terminals.by_net``)."""
     from klayout_tools.schematic import terminals
-    return terminals.by_net(layout, top, sidecar, table)
+    return terminals.by_net(layout, top, sidecar, table, extracted, swapped)
+
+
+def _net_or_none(router, terminal):
+    """The extracted net under ``terminal`` (a label), None beside any metal."""
+    try:
+        return router._net(terminal)
+    except NoRoute:
+        return None
 
 
 def label_ports(router, terms, ports, layers=None):
     """A label (and pin) for each port net on its metal, so LVS sees the ports: on the highest of ``layers``
     (the router's metals) where the net has metal, at a point inside it. ``terms``: ``net_terminals``.
-    Returns {net: layer name}."""
+    A net that already has its label on metal at the top (a cell template's pin, an earlier run) keeps it and gets no
+    second one: LVS joins pieces labelled alike, so a second label would hide that the net is open.
+    Returns {net: layer name}, without the nets whose label is on metal the devices are not connected to."""
+    from klayout_tools.schematic import check
     ly, top, T = router.ly, router.top, router.T
+    have = {}
+    for t in check.port_terminals(ly, top, ports, T):
+        have.setdefault(t.name, []).append(t)
     names = [n for n in (layers or [l_.name for l_ in router.layers]) if n in T.label][::-1]
     out = {}
     for net in ports:
         if net not in terms:
             continue
         n = router._net(terms[net][0])
+        labelled = [(t.layer, at) for t in have.get(net, ()) for at in [_net_or_none(router, t)] if at is not None]
+        if labelled:
+            joined = [layer for layer, at in labelled if at.cluster_id == n.cluster_id]
+            if joined:
+                out[net] = joined[0]
+            continue
         for name in names:
             metal = router._own([n], name)
             if metal.is_empty():
@@ -865,8 +1298,14 @@ def fix_min_area(router, insert=True, near=None):
                 found = {str(e) for e in rest.separation_check(shape, layer.s, False, db.Metrics.Euclidian).each()}
                 found |= {str(e) for e in shape.width_check(layer.w_min, False, db.Metrics.Euclidian).each()}
                 found |= {str(e) for e in shape.space_check(layer.s, False, db.Metrics.Euclidian).each()}
+                if not router.no_capacitors():
+                    found |= {str(e) for e in router.mim_errors({layer.name: shape},
+                                                                {layer.name: (beside + shape).merged()})}
                 return found
 
+            if not router.no_capacitors():
+                reach = max(m.space for m in router.mims) + ceil(need_area / layer.w_min)
+                beside = rest.interacting(db.Region(b.enlarged(reach, reach)))
             before = errors(pad)
             done = None
             fits_wire = poly.is_box() and min(b.width(), b.height()) >= layer.w_min

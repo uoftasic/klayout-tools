@@ -4,6 +4,7 @@ netlists with the constraint file's voltages.
     python3 -m unittest tests.power.test_erc
 """
 
+import os
 import unittest
 
 from tests.power._util import HAVE_KLAYOUT
@@ -33,7 +34,7 @@ class TestLayout(unittest.TestCase):
         self.box(("tap", "psdm"), 17, 0, 18, 1)                 # 16 um away
         found = self.run_erc()
         self.assertEqual([c for c, _, _ in found], ["latch-up"])
-        self.assertIn("LU.3", found[0][1])
+        self.assertIn("LU.2", found[0][1])                      # n-diffusion; Magic's name for it
         self.top.clear()
         self.box(("diff", "nsdm"), 0, 0, 1, 1)
         self.box(("tap", "psdm"), 14, 0, 15, 1)                 # 13 um away
@@ -50,11 +51,80 @@ class TestLayout(unittest.TestCase):
         self.box(("tap", "nsdm"), 3, 0, 4, 1)
         self.assertEqual(self.run_erc(), [])
 
-    def test_other_pdk(self):
+    def test_reach_is_round_and_partial(self):
+        """A tap 17 um away on the diagonal is too far; of a long diffusion only the far end is reported."""
+        self.box(("diff", "nsdm"), 0, 0, 1, 1)
+        self.box(("tap", "psdm"), 13, 13, 14, 14)
+        self.assertEqual([c for c, _, _ in self.run_erc()], ["latch-up"])
+        self.top.clear()
+        self.box(("diff", "nsdm"), 0, 0, 8, 1)
+        self.box(("tap", "psdm"), 18, 0, 19, 1)
+        self.assertEqual([str(b) for _, _, b in self.run_erc()], ["(0,0;3,1)"])
+
+    def ring(self, l, b, r, t, w):
+        for box in ((l, b, r, b + w), (l, t - w, r, t), (l, b, l + w, t), (r - w, b, r, t)):
+            self.box(("nwell",), *box)
+
+    def test_a_tap_does_not_reach_across_a_well(self):
+        """Behind an n-well ring, outside a deep n-well, or around the bend of an n-well longer than the limit (Magic:
+        LU.2, LU.2.1 and LU.3 on the same shapes)."""
+        self.box(("diff", "nsdm"), 0, 0, 1, 1)
+        self.ring(-3, -3, 5, 5, 1.5)
+        self.box(("tap", "nsdm"), -2.5, 0, -2, 1)
+        self.box(("tap", "psdm"), 8, 0, 9, 1)
+        self.assertEqual([m[:4] for _, m, _ in self.run_erc()], ["LU.2"])
+        self.top.clear()
+        self.box(("diff", "nsdm"), 0, 0, 1, 1)
+        self.ring(-4, -4, 6, 6, 2)
+        self.box(("dnwell",), -3.5, -3.5, 5.5, 5.5)
+        self.box(("tap", "nsdm"), -3.5, 0, -2.5, 1)
+        self.box(("tap", "psdm"), 9, 0, 10, 1)
+        self.assertEqual([m for _, m, _ in self.run_erc()],
+                         ["LU.2: n-diffusion further than 15 um from a p-tap in its isolated p-well"])
+        self.box(("tap", "psdm"), 2, 0, 3, 1)                    # one inside
+        self.assertEqual(self.run_erc(), [])
+        self.top.clear()
+        for box in ((0, 0, 2, 12), (0, 10, 12, 12), (10, 0, 12, 12)):
+            self.box(("nwell",), *box)
+        self.box(("diff", "psdm"), 0.5, 0.5, 1.5, 1.5)
+        self.box(("tap", "nsdm"), 10.5, 0.5, 11.5, 1.5)
+        self.assertEqual([m[:4] for _, m, _ in self.run_erc()], ["LU.3"])
+
+
+COMP = os.path.join(os.environ.get("PDK_ROOT", "/foss/pdks"), "gf180mcuD", "libs.tech", "klayout", "tech", "drc",
+                    "testing", "unit", "comp")
+
+
+@unittest.skipUnless(HAVE_KLAYOUT and os.path.isfile(COMP + ".gds"), "needs klayout and gf180mcuD's DRC test layouts")
+class TestGf180Deck(unittest.TestCase):
+    def test_against_the_decks_own_test_layout(self):
+        """Every DF.13 and DF.14 error the PDK expects on its test layout is found. What is found beside them is one end
+        of a longer diffusion: the deck passes a diffusion when any part of it is near enough."""
+        import klayout.db as db
+        import klayout.rdb as rdb
+
         from klayout_tools import pdk as pdk_rules
         from klayout_tools.power import erc
-        found = erc.layout_checks(self.ly, self.top, pdk_rules.get("gf180mcuD"))
-        self.assertIn("need diff, tap", found[0][1])
+        ly = db.Layout()
+        ly.read(COMP + ".gds")
+        top, table = ly.top_cell(), pdk_rules.get("gf180mcuD")
+        found = erc.layout_checks(ly, top, table)
+        pieces = erc._diffusions(ly, top, table)
+        expected = rdb.ReportDatabase("")
+        expected.load(COMP + ".lyrdb")
+        rules = {c.name(): [v.polygon().bbox() for i in expected.each_item_per_category(c.rdb_id())
+                            for v in i.each_value()]
+                 for c in expected.each_category() if c.name()[:5] in ("DF.13", "DF.14")}
+        self.assertEqual(sorted(rules), ["DF.13_LV", "DF.13_MV", "DF.14_LV", "DF.14_MV"])
+        for rule, want in rules.items():
+            mine = [b for _, m, b in found if m.startswith(rule + ":")]
+            self.assertGreater(len(want), 40, rule)
+            self.assertEqual([str(b) for b in want if not any(b.touches(m) for m in mine)], [], rule)
+            kind = pieces["pdiff" if "DF.13" in rule else "ndiff"].merged()
+            for box in mine:
+                if not any(box.touches(b) for b in want):
+                    whole = kind.interacting(db.Region(box.to_itype(ly.dbu)))
+                    self.assertGreater(whole.bbox().to_dtype(ly.dbu).area(), box.area(), (rule, str(box)))
 
 
 @unittest.skipUnless(HAVE_KLAYOUT, "the klayout Python module is not installed")

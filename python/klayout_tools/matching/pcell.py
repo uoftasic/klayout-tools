@@ -28,7 +28,7 @@ DUMMY_CHOICES = (("full ring of dummy units", "ring"), ("dummy columns left and 
                  ("none (only the grid's own . cells)", "none"))
 EDITABLE = ("unit", "unit_params", "devices", "style", "rows", "cols", "override", "centroid", "dummies",
             "gap_x", "gap_y", "seed", "labels", "route", "source", "dummy_tie", "variation", "array_ring", "trunks",
-            "share")
+            "share", "overlap_guards", "guard_met1", "gate", "diode")
 ROUTE_CHOICES = (("no routing (place only)", "none"),
                  ("met2 row tracks + met3 trunks (MOS units)", "tracks"),
                  ("common bottom plate + met5 top-plate trunks (MIM units)", "mim"),
@@ -39,6 +39,16 @@ RESISTOR_ROUTES = ("res_series", "res_parallel")
 CENTROID_CHOICES = (("nearest when exact is impossible, with a warning", "near"),
                     ("exact only: refuse otherwise", "exact"))
 SOURCE_CHOICES = (("common source (pin S)", "common"), ("a source per device (pins <dev>_S)", "separate"))
+GATE_CHOICES = (("a gate pin per device (pins <dev>_G)", "separate"), ("one common gate (pin G)", "common"))
+# Connection presets: what picking one fills into Sources, Gates, Diode-connected and Dummies. "first" is the
+# first device of the Devices field (the reference of a mirror).
+CONNECTION_CHOICES = (("custom (set the fields below)", "custom"),
+                      ("diff pair / common source: shared source, a gate pin per device", "pair"),
+                      ("current mirror: shared source and gate, first device diode-connected", "mirror"),
+                      ("common gate / cascode: shared gate, a source per device", "cascode"),
+                      ("diode-connected devices: a source per device, each gate on its drain", "diodes"))
+CONNECTION_PRESETS = {"pair": ("common", "separate", False, "S"), "mirror": ("common", "common", True, "S"),
+                      "cascode": ("separate", "common", False, "DUM"), "diodes": ("separate", "separate", True, "DUM")}
 TIE_CHOICES = (("dummies off, tied to the source", "S"), ("dummies off, on their own pin DUM", "DUM"))
 TRUNK_CHOICES = (("left of the array", "left"), ("over the units (no extra area)", "over"),
                  ("left of the array, guard ring round the units only", "beside"))
@@ -241,6 +251,7 @@ def _unit_parameters(unit_value, unit_params):
 def _check_placement_inputs(v):
     lib_name, _, _ = _unit_parameters(v["unit"], v["unit_params"])
     rules = rules_mod.for_library(lib_name)
+    _check_guard_options(v, rules)
     for gap in ("gap_x", "gap_y"):
         if rules is None and v[gap] <= 0:
             raise PatternError("Give positive gap x and gap y for this unit's PDK.", gap)
@@ -249,6 +260,10 @@ def _check_placement_inputs(v):
         _check_resistor_inputs(v, lib_name)
     elif routing == "tracks" and not (rules and "route" in rules):
         raise PatternError("MOS track routing requires a sky130A unit.", "route")
+    elif routing == "tracks":
+        from .router import check_connections
+        check_connections({n for n, _ in parse_devices(v["devices"])}, v.get("source", "common"),
+                          v.get("gate", "separate"), tuple(diode_names(v.get("diode"))))
     elif routing in ("mim", "mim_top") and not (rules and "mim" in rules):
         raise PatternError("MIM routing requires a sky130A or gf180mcuD unit.", "route")
 
@@ -263,6 +278,37 @@ def _check_resistor_inputs(v, lib_name):
                            "array_ring")
     if v.get("trunks", "left") != "left":
         raise PatternError("Resistor routing uses trunks left of the array.", "trunks")
+
+
+def apply_connection(preset, devices, dummy_tie="S"):
+    """(source, gate, diode, dummy_tie) that a connection preset stands for. The diode-connected device of a
+    mirror is the first of the Devices field; "diodes" connects every device."""
+    source, gate, diode, tie = CONNECTION_PRESETS[preset]
+    try:
+        names = [n for n, _ in parse_devices(devices)]
+    except PatternError:
+        names = ["A"]
+    picked = (" ".join(names) if gate == "separate" else names[0]) if diode else ""
+    return source, gate, picked, tie
+
+
+def diode_names(text):
+    """The device letters in a Diode-connected field ("A B", "A,B")."""
+    names = text.replace(",", " ").split() if isinstance(text, str) else text or ()
+    return list(dict.fromkeys(names))
+
+
+def _check_guard_options(v, rules):
+    if v.get("guard_met1") and rules is None:
+        raise PatternError("Metal1 over the individual guards requires sky130A or gf180mcuD units.", "guard_met1")
+    if not v.get("overlap_guards"):
+        return
+    if rules is None:
+        raise PatternError("Guard-ring overlap requires sky130A or gf180mcuD units.", "overlap_guards")
+    if v.get("route") in ("mim", "mim_top"):
+        raise PatternError("MIM routing needs separate channels between the units.", "overlap_guards")
+    if v.get("share", "none") != "none":
+        raise PatternError("Guard-ring overlap needs separate device diffusion.", "overlap_guards")
 
 
 class CCArrayPCell(db.PCellDeclarationHelper):
@@ -293,9 +339,16 @@ class CCArrayPCell(db.PCellDeclarationHelper):
                    choices=[c for c in DUMMY_CHOICES])
         self.param("gap_x", self.TypeDouble, "Gap x between units (0 = DRC minimum)", default=0.0, unit="um")
         self.param("gap_y", self.TypeDouble, "Gap y between units (0 = DRC minimum)", default=0.0, unit="um")
+        self.param("overlap_guards", self.TypeBoolean, "Overlap individual guard rings on axes with zero gap",
+                   default=False)
+        self.param("guard_met1", self.TypeBoolean, "Metal1 over individual guard rings", default=False)
         self.param("seed", self.TypeInt, "Seed (optimized style)", default=1)
         self.param("route", self.TypeString, "Routing", default="none", choices=list(ROUTE_CHOICES))
         self.param("source", self.TypeString, "Sources (routing)", default="common", choices=list(SOURCE_CHOICES))
+        self.param("connection", self.TypeString, "Connections preset (fills the three fields below)", default="custom",
+                   choices=list(CONNECTION_CHOICES))
+        self.param("gate", self.TypeString, "Gates (routing)", default="separate", choices=list(GATE_CHOICES))
+        self.param("diode", self.TypeString, "Diode-connected devices (gate on own drain, e.g. A)", default="")
         self.param("dummy_tie", self.TypeString, "Dummies (routing)", default="S", choices=list(TIE_CHOICES))
         self.param("trunks", self.TypeString, "Trunks (routing)", default="left", choices=list(TRUNK_CHOICES))
         self.param("share", self.TypeString, "Diffusion between units", default="none",
@@ -328,6 +381,10 @@ class CCArrayPCell(db.PCellDeclarationHelper):
         if unit != last:
             self.unit_params = params_for_new_unit(unit, last, self.unit_params)
             setattr(self, LAST_UNIT, unit)
+        if self.connection != "custom":
+            self.source, self.gate, self.diode, self.dummy_tie = apply_connection(
+                self.connection, self.devices, self.dummy_tie)
+            self.connection = "custom"
         self.variation_info = ""
         values = self._values()
         try:
@@ -419,11 +476,17 @@ def draw(layout, cell, v):
     aspect = (bb.width() / bb.height()) if bb.height() > 0 else 1.0
     p = pattern_of(v, aspect)
     rules = rules_mod.for_library(lib_name)
+    _check_guard_options(v, rules)
     pitch_x = _shared_pitch(layout, unit, v, rules) if v.get("share", "none") == "source" else None
+    pitch_y = None
     if v.get("route", "none") in ("mim", "mim_top"):
         pitch_x = _mim_pitch(layout, unit, v, p, rules)
     gap_x, gap_y = v["gap_x"], v["gap_y"]
     resistor = v.get("route") in RESISTOR_ROUTES
+    overlap_y = gap_y <= 0 and not resistor  # routed resistor rows need space for their buses
+    if v.get("overlap_guards") and (gap_x <= 0 or overlap_y):
+        from .guards import pitches
+        pitch_x, pitch_y = pitches(layout, unit, rules_mod.LIBRARY_PDK[lib_name], rules, gap_x <= 0, overlap_y)
     if resistor:
         from . import res_router
         from .placer import auto_gaps, ring_cells
@@ -431,10 +494,14 @@ def draw(layout, cell, v):
         _, columns, _, _ = ring_cells(len(p.grid), len(p.grid[0]), v["dummies"])
         pdk = rules_mod.LIBRARY_PDK[lib_name]
         auto_x, auto_y = auto_gaps(layout, unit, rules)
-        gap_x, route_y = res_router.minimum_gaps(layout, unit, pdk, columns, max(gap_x, auto_x))
+        column_gap = max(gap_x, auto_x) if pitch_x is None else pitch_x - bb.width()
+        gap_x, route_y = res_router.minimum_gaps(layout, unit, pdk, columns, column_gap)
+        if pitch_x is not None and gap_x > column_gap + 1e-9:
+            raise PatternError("Overlapping guard rings leaves too little room for the resistor routing.",
+                               "overlap_guards")
         gap_y = max(gap_y, auto_y, route_y)
     info = place(layout, cell, unit, p.grid, gap_x, gap_y, v["dummies"], rules, labels=v["labels"],
-                 pitch_x=pitch_x)
+                 pitch_x=pitch_x, pitch_y=pitch_y, shared=False if v.get("overlap_guards") else None)
     rinfo = None
     trunks = v.get("trunks", "left")
     routed = v.get("route", "none") != "none"
@@ -458,7 +525,11 @@ def draw(layout, cell, v):
         from .router import route
         rinfo = route(layout, cell, unit, info["units"], rules, v.get("source", "common"), v.get("dummy_tie", "S"),
                       "left" if trunks == "beside" else trunks, left_of=left_of,
-                      ends="S" if v.get("share", "none") == "source" else None)
+                      ends="S" if v.get("share", "none") == "source" else None,
+                      gate=v.get("gate", "separate"), diode=tuple(diode_names(v.get("diode"))))
+    if v.get("guard_met1"):
+        from .guards import add_met1
+        add_met1(layout, cell, unit, info["units"], rules_mod.LIBRARY_PDK[lib_name])
     if ring is None:
         ring = _array_ring(layout, cell, v.get("array_ring", "none"), split_unit(v["unit"])[1], lib_name)
     return {"pattern": p, "placement": info, "route": rinfo, "unit": unit, "lib": lib_name, "ring": ring}

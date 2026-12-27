@@ -33,11 +33,10 @@ END = "<!-- signoff:end -->"
 
 # (design folder, pdk, layout (the GDS file's name), top cell, LVS schematic, black boxes,
 #  LVS engines left out with the reason)
-NETGEN_DUMMIES = "the layout's dummy devices are dropped only by the KLayout deck"
 TARGETS = [
     ("ota5t", "sky130A", "ota5t", "ota5t", "ota5t.spice", (), {}),
     ("ota5t", "gf180mcuD", "ota5t", "ota5t", "ota5t.spice", (), {}),
-    ("ota5t_cc", "sky130A", "ota5t_cc", "ota5t_cc", "ota5t_cc.spice", (), {"netgen": NETGEN_DUMMIES}),
+    ("ota5t_cc", "sky130A", "ota5t_cc", "ota5t_cc", "ota5t_cc.spice", (), {}),
     ("ldo", "sky130A", "ldo", "ldo", "ldo.spice", (), {}),
     ("ldo", "gf180mcuD", "ldo", "ldo", "ldo.spice", (), {}),
     ("buck", "sky130A", "buck", "buck", "buck.spice", (), {}),

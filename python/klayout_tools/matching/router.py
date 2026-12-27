@@ -93,18 +93,40 @@ def analyze_unit(layout, unit, R, ends=None):
     return {"stripes": list(zip(stripes, kinds)), "top": top, "bottom": bottom, "core": core}
 
 
-def _nets(dev, source, tie):
+GATES = ("separate", "common")
+
+
+def check_connections(devices, source, gate, diode):
+    """Refuse connection choices that short devices together or name a device that is not there."""
+    if gate not in GATES:
+        raise PatternError("gates: separate or common", "gate")
+    unknown = sorted(set(diode) - set(devices))
+    if unknown:
+        raise PatternError("diode-connected device %s is not one of the devices (%s)"
+                           % (", ".join(unknown), ", ".join(sorted(devices))), "diode")
+    if gate == "common" and len(diode) > 1:
+        raise PatternError("with a common gate only one device can be diode-connected (%s would short their "
+                           "drains together)" % ", ".join(diode), "diode")
+
+
+def _nets(dev, source, tie, gate="separate", diode=()):
     if dev == DUMMY:
         return {"D": tie, "G": tie, "S": tie}
-    return {"D": "%s_D" % dev, "G": "%s_G" % dev, "S": "S" if source == "common" else "%s_S" % dev}
+    d = "%s_D" % dev
+    if gate == "common":
+        g = "%s_D" % diode[0] if diode else "G"
+    else:
+        g = d if dev in diode else "%s_G" % dev
+    return {"D": d, "G": g, "S": "S" if source == "common" else "%s_S" % dev}
 
 
-def plan_rows(units, source="common", dummy_tie="S"):
+def plan_rows(units, source="common", dummy_tie="S", gate="separate", diode=()):
     """{row: {"sd": [net ...], "gate_top": net|None, "gate_bottom": net|None}}
     with the order mirrored on odd rows."""
     if source not in ("common", "separate"):
         raise PatternError("source: common or separate", "route")
     tie = "S" if dummy_tie == "S" else "DUM"
+    check_connections({u["device"] for u in units if u["device"] != DUMMY}, source, gate, diode)
     if tie == "S" and source != "common":
         raise PatternError("dummies can be tied to the source only with a common source", "route")
     rows = collections.defaultdict(list)
@@ -114,10 +136,15 @@ def plan_rows(units, source="common", dummy_tie="S"):
     for r, devs in sorted(rows.items()):
         act = sorted(set(d for d in devs if d != DUMMY))
         has_dummy = DUMMY in devs
-        gates = ["%s_G" % d for d in act]
+        gates = []
+        for d in act:
+            g = _nets(d, source, tie, gate, diode)["G"]
+            if g not in gates:
+                gates.append(g)
         if len(gates) > 2:
-            raise PatternError("row %d holds %d devices (%s); the router has two gate tracks per row. "
-                               "Use more rows or two devices" % (r, len(act), " ".join(act)), "devices")
+            raise PatternError("row %d holds %d devices (%s) with %d gate nets; the router has two gate tracks "
+                               "per row. Use more rows or fewer devices, or a common gate"
+                               % (r, len(act), " ".join(act), len(gates)), "devices")
         drains = ["%s_D" % d for d in act]
         if source == "common":
             srcs = ["S"] if act or (has_dummy and tie == "S") else []
@@ -168,7 +195,7 @@ TRUNKS = ("left", "over")
 
 
 def route(layout, top, unit, units, rules, source="common", dummy_tie="S", trunks="left", left_of=None,
-          ends=None):
+          ends=None, gate="separate", diode=()):
     """Draw the routing into ``top``. Returns {"nets": [...], "tracks": n,
     "vias1": n, "netlist": [(dev, D, G, S)] per unit}.
 
@@ -176,14 +203,16 @@ def route(layout, top, unit, units, rules, source="common", dummy_tie="S", trunk
     themselves, from the bottom row to the top one, so the array takes no area beyond its units (the trunks
     then need the array's width: one pitch per net). ``left_of`` (um): with "left", the trunk column goes left
     of this x as well (a guard ring drawn round the units only: the row tracks cross it on met2). ``ends`` "S":
-    the unit's end stripes are its source (units sharing them, ``analyze_unit``)."""
+    the unit's end stripes are its source (units sharing them, ``analyze_unit``). ``gate`` "common" joins every
+    device's gate on one net ``G``; ``diode`` lists devices whose gate is tied to their own drain (net ``<dev>_D``,
+    no gate pin): with a common gate, the one diode device sets the net of all gates (a current mirror)."""
     if trunks not in TRUNKS:
         raise PatternError("trunks: left or over", "trunks")
     if not rules or "route" not in rules:
         raise PatternError("no routing rules for this PDK yet", "route")
     R = rules["route"]
     pins = analyze_unit(layout, unit, R, ends)
-    plan = plan_rows(units, source, dummy_tie)
+    plan = plan_rows(units, source, dummy_tie, gate, diode)
     L = {k: _li(layout, R[k]) for k in ("met1", "via1", "met2", "via2", "met3", "met3_label", "met3_pin")}
     v1, e1, e2 = R["via1_size"], R["via1_m1_enc"], R["via1_m1_enc2"]
     w2 = R["met2_w"]
@@ -200,7 +229,7 @@ def route(layout, top, unit, units, rules, source="common", dummy_tie="S", trunk
         for n in plan[r]["sd"] + [plan[r]["gate_top"], plan[r]["gate_bottom"]]:
             if n and n not in order:
                 order.append(n)
-    order.sort(key=lambda n: (0 if n in ("S", "DUM") else 1, n))
+    order.sort(key=lambda n: (0 if n in ("S", "DUM", "G") else 1, n))
     tp = R["met3_w"] + R["met3_s"]
     yb = min(u["origin"].y + ub.bottom for u in units)
     yt = max(u["origin"].y + ub.top for u in units)
@@ -251,7 +280,7 @@ def route(layout, top, unit, units, rules, source="common", dummy_tie="S", trunk
             n_tracks += 1
         for u in row_units:
             o = u["origin"]
-            nets = _nets(u["device"], source, "S" if dummy_tie == "S" else "DUM")
+            nets = _nets(u["device"], source, "S" if dummy_tie == "S" else "DUM", gate, diode)
             if u["device"] == DUMMY:
                 if ends:
                     # shared end stripes: the plate is as wide as the unit only over the S/D stripes; across
@@ -292,7 +321,7 @@ def route(layout, top, unit, units, rules, source="common", dummy_tie="S", trunk
         top.shapes(L["met3_label"]).insert(db.DText(net, db.DTrans(db.DVector(x, y1 - wt / 2))))
     netlist = []
     for u in units:
-        n = _nets(u["device"], source, "S" if dummy_tie == "S" else "DUM")
+        n = _nets(u["device"], source, "S" if dummy_tie == "S" else "DUM", gate, diode)
         netlist.append((u["device"], n["D"], n["G"], n["S"]))
     return {"nets": order, "tracks": n_tracks, "vias1": n_via1, "netlist": netlist,
             "fingers": [k for _, k in pins["stripes"]]}

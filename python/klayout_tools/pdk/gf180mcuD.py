@@ -11,7 +11,7 @@ NAME = "gf180mcuD"
 GRID = 0.005
 
 LAYERS = {
-    "nwell": (21, 0), "dnwell": (12, 0), "comp": (22, 0), "poly2": (30, 0), "nplus": (32, 0),
+    "nwell": (21, 0), "dnwell": (12, 0), "lvpwell": (204, 0), "comp": (22, 0), "poly2": (30, 0), "nplus": (32, 0),
     "pplus": (31, 0), "dualgate": (55, 0), "contact": (33, 0),
     "metal1": (34, 0), "via1": (35, 0), "metal2": (36, 0), "via2": (38, 0), "metal3": (42, 0),
     "via3": (40, 0), "metal4": (46, 0), "via4": (41, 0), "metal5": (81, 0),
@@ -19,6 +19,7 @@ LAYERS = {
 }
 PIN = {"metal1": (34, 10), "metal2": (36, 10), "metal3": (42, 10), "metal4": (46, 10), "metal5": (81, 10)}
 LABEL = dict(PIN)
+OUTLINE = (0, 0)            # a cell's outline: PR_bndry
 
 STACK = [("metal1", "via1", "via1_enc", "via1_enc"), ("metal2", "via2", "via2_enc", "via2_enc"),
          ("metal3", "via3", "via3_enc", "via3_enc"), ("metal4", "via4", "via4_enc", "via4_enc"),
@@ -34,10 +35,29 @@ TOUCH = []
 # plate) rather than on metal4; extraction subtracts them
 CUT_OUT = [("poly2", "res_mk"), ("via4", "fusetop")]
 
+# MOS cells whose drain is drawn differently from their source (drift region, salicide block): source and drain can't
+# be swapped
+ONE_WAY = ("*_asym", "*_dss")
+
 # The metal a MIM capacitor's top-plate terminal is on (``schematic.terminals.cap_terminals``: above the cut that lands
 # on the plate), by Magic cell: the router and the flight lines reach up to it when the link has one
 # (``schematic.check.routing_layers``). Magic's cap_mim_2p0fF is MIM option B, between metal4 and metal5.
 MIM_TOP = {"cap_mim_2p0fF": "metal5"}
+
+# What wiring keeps away from a MIM capacitor (see sky130A.py). MIMTM.1 also holds for metal4 joined to the virtual
+# bottom plate (KLayout) and is measured from all the metal4 drawn in one piece with the plate (Magic).
+MIM_KEEPOUT = {"fusetop": ("metal4", "fusetop_met4_s", {"via3": "fusetop_via3_s", "via4": "fusetop_via4_s"},
+                           "fusetop_plate_grow", "fusetop_plate_s")}
+
+# Antenna rules (see sky130A.py), from libs.tech/magic/gf180mcuD.tech
+ANTENNA = {
+    "poly2": ("sidewall", 0.2, 200, None, 0), "contact": ("surface", 0, 10, None, 0),
+    "metal1": ("sidewall", 0.55, 400, None, 0), "via1": ("surface", 0, 20, None, 0),
+    "metal2": ("sidewall", 0.55, 400, None, 0), "via2": ("surface", 0, 20, None, 0),
+    "metal3": ("sidewall", 0.55, 400, None, 0), "via3": ("surface", 0, 20, None, 0),
+    "metal4": ("sidewall", 0.55, 400, None, 0), "via4": ("surface", 0, 20, None, 0),
+    "metal5": ("sidewall", 1.0025, 400, None, 0),
+}
 
 RULES = {
     "comp_w": R(0.22, "DF.1a", "drm", kind="width", on="comp"),
@@ -47,6 +67,10 @@ RULES = {
     "lu_max": R(20.0, "DF.13/DF.14", "drm", note="LV active to well or substrate tap"),
     "lu_max_mv": R(15.0, "DF.13_MV/DF.14_MV", "drm", note="MV (5 V/6 V) active to well or substrate tap"),
     "ndiff_nwell_s": R(0.43, "DF.16", "drm", note="LV n-active to unrelated n-well"),
+    "ndiff_nwell_s_mv": R(0.60, "DF.16_MV", "drm", note="5 V/6 V n-active to unrelated n-well"),
+    "ptap_nwell_s": R(0.12, "DF.17", "drm", note="LV p-active outside the n-well to n-well"),
+    "ptap_nwell_s_mv": R(0.16, "DF.17_MV", "drm", note="5 V/6 V p-active outside the n-well to n-well"),
+    "diff_tap_s_mv": R(0.36, "DF.3a_MV", "drm", note="5 V/6 V active spacing"),
     "nwell_comp_enc": R(0.12, "DF.4c", "drm", note="n-well around an n-tap"),
     "poly2_w": R(0.18, "PL.1", "drm", kind="width", on="poly2"),
     "poly2_s": R(0.24, "PL.3a", "drm", kind="space", on="poly2"),
@@ -74,7 +98,7 @@ RULES = {
                       note="different potential"),
     "metal1_w": R(0.23, "M1.1", "drm", kind="width", on="metal1"),
     "metal1_s": R(0.23, "M1.2a", "drm", kind="space", on="metal1"),
-    "metal1_s_wide": R(0.30, "M1.2b", "drm", kind="space", on="metal1", wide=10.5, note="metal wider than 10 um"),
+    "metal1_s_wide": R(0.30, "M1.2b", "drm", kind="space", on="metal1", wide=10.005, note="metal wider than 10 um"),
     "metal1_area": R(0.1444, "M1.3", "drm", kind="area", on="metal1"),
     "metal1_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via1": R(0.26, "V1.1", "drm", kind="exact", on="via1"),
@@ -87,7 +111,7 @@ RULES = {
                             "via1_enc (0.06) at its line ends"),
     "metal2_w": R(0.28, "M2.1", "drm", kind="width", on="metal2"),
     "metal2_s": R(0.28, "M2.2a", "drm", kind="space", on="metal2"),
-    "metal2_s_wide": R(0.30, "M2.2b", "drm", kind="space", on="metal2", wide=10.5),
+    "metal2_s_wide": R(0.30, "M2.2b", "drm", kind="space", on="metal2", wide=10.005),
     "metal2_area": R(0.1444, "M2.3", "drm", kind="area", on="metal2"),
     "metal2_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via2": R(0.26, "V2.1", "drm", kind="exact", on="via2"),
@@ -97,7 +121,7 @@ RULES = {
     "via2_enc": R(0.06, "V2.4a", "drm"),
     "metal3_w": R(0.28, "M3.1", "drm", kind="width", on="metal3"),
     "metal3_s": R(0.28, "M3.2a", "drm", kind="space", on="metal3"),
-    "metal3_s_wide": R(0.30, "M3.2b", "drm", kind="space", on="metal3", wide=10.5),
+    "metal3_s_wide": R(0.30, "M3.2b", "drm", kind="space", on="metal3", wide=10.005),
     "metal3_area": R(0.1444, "M3.3", "drm", kind="area", on="metal3"),
     "metal3_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via3": R(0.26, "V3.1", "drm", kind="exact", on="via3"),
@@ -107,6 +131,7 @@ RULES = {
     "via3_enc": R(0.06, "V3.4a", "drm"),
     "metal4_w": R(0.28, "M4.1", "drm", kind="width", on="metal4"),
     "metal4_s": R(0.28, "M4.2a", "drm", kind="space", on="metal4"),
+    "metal4_s_wide": R(0.30, "M4.2b", "drm", kind="space", on="metal4", wide=10.005),
     "metal4_area": R(0.1444, "M4.3", "drm", kind="area", on="metal4"),
     "metal4_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via4": R(0.26, "V4.1", "drm"),
@@ -114,12 +139,18 @@ RULES = {
     "via4_enc": R(0.06, "V4.4a", "drm"),
     "metal5_w": R(0.44, "MT.1", "drm", note="top metal 9K and 11K; 0.36 at 6K"),
     "metal5_s": R(0.46, "MT.2a", "drm", note="top metal 9K and 11K; 0.38 at 6K"),
+    "metal5_s_wide": R(0.60, "MT.2b", "drm", wide=10.005, note="metal wider than 10 um, as in Magic"),
     "metal5_area": R(0.5625, "MT.4", "drm"),
     "metal5_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     # MIM option B (FuseTop between metal4 and metal5; Magic's cap_mim_2p0fF)
     "fusetop_via3_s": R(0.66, "MIMTM.3", "mg", note="via3 in a bottom plate to the MIM cap: Magic counts only "
                         "plain metal4, not a via3 contact, as the plate's 0.6 um enclosure of FuseTop; 0.6 plus a "
                         "margin for the contact"),
+    "fusetop_plate_grow": R(1.06, "MIMTM.1", "drm", note="the virtual bottom plate: FuseTop grown by this, corners "
+                            "square"),
+    "fusetop_plate_s": R(1.2, "MIMTM.1", "drm", note="metal4 to the bottom plate, virtual or drawn"),
+    "fusetop_via4_s": R(1.06, "MIMTM.2", "drm", note="via4 on the bottom plate to the MIM cap: MIMTM.5 needs 0.4, but "
+                        "within 1.06 um of FuseTop a via4 also needs metal4 0.4 um round it, more than a wire has"),
     "fusetop_met4_s": R(2.26, "MIMTM.1", "drm", note="the bottom plate (FuseTop grown by 1.06 um) to other metal4 "
                         "1.2 um: 2.26 um from FuseTop"),
     "fusetop_bottom_s": R(1.66, "MIMTM.1", "drm", note="between two units' metal4 bottom plates: 1.2 um from the "

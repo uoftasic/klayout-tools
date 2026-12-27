@@ -94,8 +94,8 @@ fingers per row`.
   labelled on met4.
 
 `grid_w` is 0.385 to 3 um: at least a via3 with its enclosure (0.2 + 2 x 0.09 um, plus one grid step for centring;
-`finger.grid_w_min`), and under the 3.5 um wide-metal width. The stripes keep met3's and met4's wide spacing,
-0.4 um. A device too narrow for two stripes of that minimum a side is refused.
+`finger.grid_w_min`), and not over the 3 um from which metal counts as wide. The stripes keep met3's and met4's wide
+spacing, 0.4 um. A device too narrow for two stripes of that minimum a side is refused.
 
 nfet_01v8, L 0.15, W 1000 um, fingers 100 um long:
 

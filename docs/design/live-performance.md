@@ -6,7 +6,8 @@ Status:
 
 - **Step 1 done:** `dirty.fingerprint` gates both live ticks. The buck's idle tick went from about 400 ms to
   about 15 ms (SDL) and about 8 ms (Live DRC).
-- **Step 2 done:** live connectivity checks on the first quiet tick after an edit.
+- **Step 2 done:** live connectivity checks right after an edit that KLayout or a tool tells of (`core/edits.py`), if
+  the last check took up to 100 ms, else on the first quiet tick after it.
 - **Step 3.1 done:** no merging up front in `extract`. The buck check went from about 430–540 ms to about
   250–350 ms, same results.
 - **Step 3.2 dropped:** hierarchical extraction is unsafe; see below.

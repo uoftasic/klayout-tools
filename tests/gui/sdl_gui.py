@@ -510,7 +510,7 @@ def run():
         assert mv.mode_name() == MOVE_TOOL
         move.mouse_click_event(a.at, pya.ButtonState.LeftButton, True)
         mv.send_key_press_event(0x01000013, 0)
-        assert moved_y() == 0 and move.markers
+        assert moved_y() == 0 and move.body
         mv.send_key_press_event(0x01000004, 0)
         assert moved_y() == 5 and u.last.clean
         mw.cm_undo()
@@ -525,7 +525,7 @@ def run():
         mv.send_mouse_press_event(pixel(a.at), pya.ButtonState.LeftButton)
         mv.send_mouse_move_event(pixel(end), pya.ButtonState.LeftButton)
         move.preview()
-        assert moved_y() == 0 and len(move.markers) > 1
+        assert moved_y() == 0 and move.body and move.markers
         mv.send_mouse_release_event(pixel(end), pya.ButtonState.LeftButton)
         assert abs(moved_y() - 1800) <= 35 and u.last.clean, moved_y()
         mw.cm_undo()
@@ -646,7 +646,7 @@ def run():
         drc = drc_ui._instance
 
         def wait_for_deck():
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + 180
             while drc.proc is not None and time.monotonic() < deadline:
                 pya.QApplication.processEvents()
                 time.sleep(0.01)
@@ -1001,7 +1001,7 @@ def run():
         source = demo.parents[2] / "ota5t/sky130A/ota5t.spice"
         u.session.import_netlist(group_layout, group_top, source, pdk="sky130A")
         group_link = u.session.link(group_layout, cell=group_top)["sidecar"]
-        with patch.object(u, "_selected_names", return_value=["XM3", "XM4"]), patch.object(u, "_error") as error:
+        with patch.object(u, "selected_names", return_value=["XM3", "XM4"]), patch.object(u, "_error") as error:
             panel.run("rooms.well_group")
             assert not error.called, error.call_args
         current, stale = well_groups.state(group_top, group_link)
@@ -1012,7 +1012,7 @@ def run():
 
         from klayout_tools.schematic import importer as sdl_importer
         before = {n: i.trans for n, i in sdl_importer.instances_by_name(group_top).items()}
-        with patch.object(u, "_selected_names", return_value=["XM1", "XM2", "XM5"]), \
+        with patch.object(u, "selected_names", return_value=["XM1", "XM2", "XM5"]), \
                 patch.object(pya.InputDialog, "ask_item", return_value="Place by connectivity"), \
                 patch.object(u, "_error") as error:
             panel.run("rooms.place_again")

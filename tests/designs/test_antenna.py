@@ -97,6 +97,32 @@ class TestMagic(unittest.TestCase):
                 res = antenna.check(gds, design, os.path.join(self.work, design + pdk), pdk=pdk)
                 self.assertTrue(res.ok, res.summary())
 
+    def test_a_gate_magic_skips(self):
+        """Two gates joined by met2, a long met1 plate on one of them: Magic checks a net from one gate only, and calls
+        one of the two orders clean. The measurement of every gate finds both."""
+        import klayout.db as db
+        from klayout_tools import pdk as P
+        from klayout_tools.verify import antenna
+        T = P.get("sky130A")
+        by = set()
+        for plate_on in (0, 1):
+            gds = os.path.join(self.work, "ant.gds")
+            _gate_under_plate(gds, 1.0)
+            ly = db.Layout()
+            ly.read(gds)
+            one, top = ly.top_cell(), ly.create_cell("two")
+            for k in (0, 1):
+                top.insert(db.DCellInstArray(one.cell_index(), db.DVector(0, 40 * k)))
+                top.shapes(ly.layer(*T.layer("via"))).insert(db.DBox(0.6, 5 + 40 * k, 0.75, 5.15 + 40 * k))
+            top.shapes(ly.layer(*T.layer("met2"))).insert(db.DBox(0.4, 4.8, 0.95, 45.35))
+            top.shapes(ly.layer(*T.layer("met1"))).insert(db.DBox(0.4, 10 + 40 * plate_on, 1500, 19 + 40 * plate_on))
+            ly.write(gds)
+            res = antenna.check(gds, "two", os.path.join(self.work, "run%d" % plate_on))
+            (v,) = [v for v in res.violations if v.plane == "metal1"]
+            self.assertGreater(v.antenna.right, 1000)
+            by.add(v.by)
+        self.assertEqual(by, {"both", "gates"})
+
     def test_missing_cell_is_an_error(self):
         from klayout_tools.verify import antenna
         gds = os.path.join(self.work, "ant.gds")

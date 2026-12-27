@@ -9,9 +9,13 @@ The "Route" tool (toolbar) wires by hand, Altium-style
 * move: the wire follows the cursor from the last fixed point with one 90
   degree bend (round a wall if the bend can't be legal); red: only the part
   up to the wall is legal;
+* A (RTE-20): 45 degree bends instead, and back: a straight run and a 45 degree stretch (/ or B: the stretch first);
+* while a wire is drawn, the area its metal may not enter on its layer is shaded (``route.halo``), and a wire stopped
+  by a wall shows the gap with its value;
 * click: fixes that corner (the leg is inserted, one undo step); a click on
   another point on the net's metal (any layer) ends the wire there, with vias down
   or up as needed;
+* V, Shift+V (RTE-18): fixes the corner at the cursor with a via there and goes on one metal up or down;
 * 1, 2, 3 (0: li): the next leg on that metal, through the via stack at the
   last corner; / or B: the bend the other way round; Backspace: takes the
   last leg back; right click: ends the wire, staying in the tool; Esc: ends
@@ -39,13 +43,14 @@ import os
 
 import pya
 
-from klayout_tools.core import actions as core_actions
+from klayout_tools.core import actions as core_actions, colours, edits
 from klayout_tools.core.busy import working
 
 from klayout_tools.schematic.check import routing_layers
-from . import branches, maze, stubs
+from . import branches, maze, shade, stubs
 from . import nets as route_nets
-from .settings import route_width, set_route_width  # noqa: F401 (part of this module's API)
+from .settings import (route_width, set_route_width, set_slanted_bends,  # noqa: F401 (part of this module's API)
+                       slanted_bends)
 
 TOOL = "klayout_tools_route"
 UNROUTE_TOOL = "klayout_tools_unroute"
@@ -83,6 +88,14 @@ def ask_route_width(view):
         plugin._status()
     pya.Application.instance().main_window().message("Route: %s" % _width_text(), 5000)
     return route_width()
+
+
+def _bend_text(wiring=None):
+    if not slanted_bends():
+        return "90 degree bends"
+    if wiring is not None and not wiring.can_slant():
+        return "90 degree bends (all %s allows)" % wiring.layer_name()
+    return "45 degree bends"
 
 
 def _sdl():
@@ -130,6 +143,42 @@ def _report(view, routes, failed, note=""):
     return msg
 
 
+def show_layers(view):
+    """Add the metals and cuts that hold shapes in the view's cell but have no entry in its layer panel: a wire on a
+    metal the layout did not use before would be there and not be seen (a view opened without the PDK's layer file).
+    Called inside an edit's transaction: changed outside one, the layer list makes KLayout drop the undo history."""
+    from klayout_tools import pdk as pdk_rules
+    from klayout_tools.core import pdk as core_pdk
+    cv = view.active_cellview()
+    pdk = core_pdk.current(cv)
+    if pdk not in pdk_rules.NAMES:
+        return []
+    table, layout = pdk_rules.get(pdk), cv.layout()
+    shown = set()
+    it = view.begin_layers()
+    while not it.at_end():
+        node = it.current()
+        if not node.has_children() and node.cellview() in (-1, cv.index()):
+            shown.add((node.source_layer, node.source_datatype))
+        it.next()
+    added = []
+    if (-1, -1) in shown:                    # an entry for every layer (*/*)
+        return added
+    for name in (n for metal, cut, _, _ in table.stack for n in (metal, cut) if n):
+        layer = tuple(table.layer(name))
+        li = layout.find_layer(*layer)
+        if li is None or layer in shown or cv.cell.bbox_per_layer(li).empty():
+            continue
+        node = pya.LayerPropertiesNode()
+        node.source = "%d/%d@%d" % (layer + (cv.index() + 1,))
+        node.name = name
+        node.frame_color = node.fill_color = COLOURS.get(name, 0x808080)
+        node.dither_pattern = 5
+        view.insert_layer(view.end_layers(), node)
+        added.append(name)
+    return added
+
+
 def _run(view, title, work, note=lambda: ""):
     """``work(layout, cell, sidecar, table)`` -> ([Route], failed) as one undo step, then the check; ``note()``
     is added to the report."""
@@ -140,6 +189,7 @@ def _run(view, title, work, note=lambda: ""):
     try:
         with working(title):
             routes, failed = work(*ctx)
+        show_layers(view)
     finally:
         view.commit()
     _sdl().check(show_browser=False)
@@ -528,6 +578,30 @@ def reconnect_rings(view):
     return tied, failed
 
 
+def reconnect_changed(view):
+    """Repair the wiring of the devices whose contacts moved when they were drawn again (``route.refit``): the selected
+    ones, or with none selected those whose wires no longer fit. One undo step. Returns the ``refit.Report``."""
+    from . import refit
+    mw = pya.Application.instance().main_window()
+    ctx = _context(view)
+    if ctx is None:
+        return None
+    title = "Reconnect changed devices"
+    names = [n for n in _sdl().selected_names(view, view.active_cellview()) if n in ctx[2]["instances"]]
+    view.transaction(title)
+    try:
+        view.object_selection = []
+        with working(title):
+            rep = (refit.refit(*ctx, names, width=route_width()) if names else
+                   refit.refit_changed(*ctx, width=route_width()))
+        show_layers(view)
+    finally:
+        view.commit()
+    _recheck()
+    mw.message("%s: %s" % (title, refit.describe(rep)), 15000)
+    return rep
+
+
 def unroute_shorted(view):
     """The ECO rip-up: remove the routing of every net the connectivity check finds shorted (what a changed
     schematic broke), so Route all can route them again."""
@@ -540,6 +614,41 @@ def unroute_shorted(view):
             mw.message("Unroute shorted nets: no shorts", 5000)
         return found
     return _unroute(view, "Unroute shorted nets", nets_of)
+
+
+def fix_antennas(view):
+    """Draw a jump to the metal above next to every gate whose antenna ratio is too high (``route.jumps``), in one
+    undo step; with wires selected, only on their nets. Returns (jumps, failed) as ``jumps.repair`` does."""
+    from . import jumps
+    mw = pya.Application.instance().main_window()
+    ctx = _context(view)
+    if ctx is None:
+        return None
+    layout, cell, _, table = ctx
+    within = {}
+    for o in view.object_selection:
+        if o.is_cell_inst() or o.cv_index != view.active_cellview().index():
+            continue
+        info = layout.get_info(o.layer)
+        name = table.layer_name((info.layer, info.datatype))
+        if name is not None and not o.shape.is_text():
+            within.setdefault(name, pya.Region()).insert(o.shape.polygon.transformed(o.trans()))
+    view.transaction("Fix antennas")
+    try:
+        view.object_selection = []
+        done, failed = jumps.repair(layout, cell, table, within or None)
+        show_layers(view)
+    finally:
+        view.commit()
+    _recheck()
+    if not done and not failed:
+        msg = "every gate is within its antenna limits" + (" on the selected wires" if within else "")
+    else:
+        msg = "; ".join((["%d jump%s drawn (%s)" % (len(done), "" if len(done) == 1 else "s", ", ".join(
+            "%s over %s at (%.1f, %.1f) um" % (p.over, p.metal, p.at.x, p.at.y) for p in done[:3]))] if done else [])
+            + ["%s: %s" % (a.describe(), why) for a, why in failed[:3]])
+    mw.message("Fix antennas: " + msg, 15000)
+    return done, failed
 
 
 def grow_small(view):
@@ -574,11 +683,12 @@ def label(view):
         view.commit()
     missing = [p for p in sidecar.get("ports", []) if p not in got]
     pya.Application.instance().main_window().message(
-        "Route: %d ports labelled%s" % (len(got), "; no metal yet for " + ", ".join(missing) if missing else ""), 8000)
+        "Route: %d ports labelled%s" % (len(got), "; not connected to a labelled pin, or no metal yet: " + ", ".join(missing) if missing else ""), 8000)
     return got
 
 
 def _recheck():
+    edits.happened()
     s = _sdl()
     if s is not None:
         s.check(show_browser=False)
@@ -587,15 +697,45 @@ def _recheck():
 # preview colours per routing layer (the rest grey); illegal (cut short) legs are drawn red and dashed
 COLOURS = {"li": 0x9f6fff, "met1": 0x2f8fff, "met2": 0xff4fd0, "met3": 0x2fbf5f, "met4": 0xffa020,
            "metal1": 0x2f8fff, "metal2": 0xff4fd0, "metal3": 0x2fbf5f, "metal4": 0xffa020}
+LABEL_PX, LABEL_CHAR_PX = 14, 8              # the height of the text beside the cursor, the width of a character
+
+
+def _label(view, text, at, away=None, clear=0.0):
+    """A Marker with ``text`` beside ``at`` (DPoint), on the side away from the vector ``away`` and ``clear`` um off it:
+    black, or white where the view's background is dark, with an outline in the background's colour that keeps it
+    readable over a drawing."""
+    px = view.box().width() / max(view.viewport_width(), 1)              # um
+    right, up = away is None or away.x <= 0, away is None or away.y <= 0
+    x = at.x + clear + 8 * px if right else at.x - clear - (len(text) * LABEL_CHAR_PX + 8) * px
+    y = at.y + clear + 6 * px if up else at.y - clear - (LABEL_PX + 6) * px
+    m = pya.Marker(view)
+    m.set_text(pya.DText(text, pya.DTrans(x, y), LABEL_PX * px, -1))
+    m.color = m.frame_color = colours.contrast(view)
+    m.halo, m.vertex_size, m.text_frame_enabled = 1, 0, False
+    return m
+
+
+GAP_COLOUR = 0xd02020                        # the gap at a wall
 # keys while wiring, all unbound in KLayout's default shortcuts (tests/gui checks): the digits pick the layer
 # (metal n, 0 for li), / or B flips the bend, Backspace takes a leg back. Esc is KLayout's Edit > Cancel, which
 # reaches the tool as drag_cancel.
 KEY_DIGITS = {0x30 + n: n for n in range(10)}
 KEY_FLIP = (0x2f, 0x42)                              # / B
+KEY_BENDS = 0x41                                     # A
 KEY_BACKSPACE, KEY_ESCAPE = 0x01000003, 0x01000000
 _unroute_what = {"mode": "branch"}       # what a plain click takes in the Unroute tool: "branch" or "connection"
 KEY_NARROWER, KEY_WIDER = 0x5b, 0x5d                 # [ ]
-KEYS_USED = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "/", "B", "Backspace", "[", "]"]
+KEY_VIA = 0x56                                       # V, Shift+V
+KEYS_USED = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "/", "B", "A", "Backspace", "[", "]", "V", "Shift+V"]
+
+
+def gap_markers(view, gap, clear=0.0):
+    """[Marker]: a ``halo.Gap`` as a line between the two shapes, with its value beside the first, ``clear`` um off."""
+    line = pya.Marker(view)
+    line.set(gap.edge)
+    line.line_width, line.vertex_size = 2, 4
+    line.color = line.frame_color = GAP_COLOUR
+    return [line, _label(view, gap.text, gap.edge.p1, gap.edge.d(), clear)]
 
 
 class RoutePlugin(pya.Plugin):
@@ -607,6 +747,8 @@ class RoutePlugin(pya.Plugin):
         self.wiring = None
         self._wiring_cell = None
         self.markers = []
+        self.halo = []               # the shading of where the wire's metal may not go (``_draw_halo``)
+        self.halo_key = None         # the wire, grid and layer it was drawn for
         self.last = None             # the last cursor position
         self.maze_cursor = False
         self.ghost = None            # (connection key, connectivity result, previewed route)
@@ -639,16 +781,38 @@ class RoutePlugin(pya.Plugin):
                 m.line_style = 2
             self.markers.append(m)
 
+    def _draw_halo(self):
+        """Shade where the wire's metal may not go on its layer (RTE-1). Grown once for a wire, layer, width and window,
+        not on every mouse move; taken away when the wire ends."""
+        w = self.wiring
+        key = (id(w), w.builds, w.z) if w is not None else None
+        if key == self.halo_key:
+            return
+        self.halo_key = key
+        self.halo = shade.shading(self.view, w.halo(), w.dbu) if w is not None else []
+
+    def shade_again(self):
+        """The shading once more, after a change of how it is drawn."""
+        self.halo_key = None
+        self._draw_halo()
+
+    def _draw_gap(self, leg):
+        """The gap between a wire stopped at a wall and that wall, with its value."""
+        gap = self.wiring.gap(leg)
+        if gap is not None:
+            self.markers += gap_markers(self.view, gap, self.wiring.width() / 2)
+
     def _status(self, extra=""):
         w = self.wiring
         if w is None:
-            msg = "Route (%s) - click metal: start a wire; Ctrl+click a flight line: route it; [ ]: width" \
-                  % _width_text()
+            msg = "Route (%s, %s) - click metal: start a wire; Ctrl+click a flight line: route it; [ ]: width; " \
+                  "A: 45 or 90 degree bends" % (_width_text(), _bend_text())
             pya.Application.instance().main_window().message(msg + ("  " + extra if extra else ""), 20000)
             return
-        msg = "Route %s on %s, %s - Ctrl: maze to cursor; click: corner, on %s metal: end; 1-3: layer (0: li); " \
-              "/ or B: bend; [ ]: width; Backspace: back; right click: end; Esc: end and Select" % (
-                  w.net or "(no net)", w.layer_name(), _width_text(w.width()), w.net or "the net's")
+        msg = "Route %s on %s, %s, %s - Ctrl: maze to cursor; click: corner, on %s metal: end; V, Shift+V: via up, down; " \
+              "1-3: layer (0: li); " \
+              "/ or B: bend; A: 45 or 90 degrees; [ ]: width; Backspace: back; right click: end; Esc: end and Select" % (
+                  w.net or "(no net)", w.layer_name(), _width_text(w.width()), _bend_text(w), w.net or "the net's")
         pya.Application.instance().main_window().message(msg + ("  " + extra if extra else ""), 20000)
 
     def _wiring_valid(self):
@@ -658,6 +822,7 @@ class RoutePlugin(pya.Plugin):
             self.wiring = None
             self._wiring_cell = None
             self._clear()
+            self._draw_halo()
             return False
         cv = self.view.active_cellview()
         if cv.cell is None or (self._wiring_cell is not None and (cv.index(), cv.cell.cell_index()) != self._wiring_cell):
@@ -688,6 +853,8 @@ class RoutePlugin(pya.Plugin):
                 self.stop()
                 return None
             self._draw(leg.boxes, leg.ok, ghost=self.maze_cursor)
+            self._draw_halo()
+            self._draw_gap(leg)
             return leg
         return None
 
@@ -718,6 +885,7 @@ class RoutePlugin(pya.Plugin):
         w = self.wiring
         preview = w.maze_to(at, self.destination, finish=self._at_destination(at), refresh=refresh)
         self.destination_preview = (at, preview)
+        self._draw_halo()
         self._draw(preview.first.boxes if preview.first else (), width=2)
         if preview.continuation:
             self._draw(preview.continuation.boxes, ghost=True, append=True)
@@ -763,8 +931,10 @@ class RoutePlugin(pya.Plugin):
             self.view.transaction("Place maze leg")
             try:
                 w.commit_leg(leg)
+                show_layers(self.view)
             finally:
                 self.view.commit()
+            edits.happened()
             if not leg.finish:
                 _recheck()
                 self._show_destination(at, refresh=True)
@@ -780,18 +950,19 @@ class RoutePlugin(pya.Plugin):
 
         from .interactive import Wiring
         ly, cell, sidecar, table = ctx
-        terms = maze.net_terminals(ly, cell, sidecar, table)
-        for terminal in port_terminals(ly, cell, set(sidecar.get("ports", ())), table):
-            terms.setdefault(terminal.name, []).append(terminal)
         try:
-            self.wiring = Wiring(maze.Router(ly, cell, table, width=route_width(),
-                                             layers=routing_layers(sidecar, table)), p, terms)
+            router = maze.Router(ly, cell, table, width=route_width(), layers=routing_layers(sidecar, table))
+            terms = maze.net_terminals(ly, cell, sidecar, table, (router.l2n, router.regions))
+            for terminal in port_terminals(ly, cell, set(sidecar.get("ports", ())), table):
+                terms.setdefault(terminal.name, []).append(terminal)
+            self.wiring = Wiring(router, p, terms, slanted_bends())
         except maze.NoRoute as e:
             pya.Application.instance().main_window().message("Route: %s" % e, 5000)
             return False
         cv = self.view.active_cellview()
         self._wiring_cell = (cv.index(), cv.cell.cell_index())
         self.last = p
+        self._draw_halo()
         self._status()
         return True
 
@@ -803,11 +974,13 @@ class RoutePlugin(pya.Plugin):
         failed = None
         try:
             leg = self.wiring.commit(p, maze=self.maze_cursor)
+            show_layers(self.view)
         except maze.NoRoute as e:
             failed = e
         finally:
             # always close the undo step: LayoutView.cancel() would leave it open, and the next edit would join it
             self.view.commit()
+        edits.happened()
         if failed is not None:
             pya.Application.instance().main_window().message("Route: %s" % failed, 5000)
             self.stop()
@@ -825,6 +998,34 @@ class RoutePlugin(pya.Plugin):
             self._preview()
         return leg
 
+    def via(self, dz):
+        """V (``dz`` 1), Shift+V (-1): the leg to the cursor and a via at its end as one undo step, then on from there
+        one layer up or down. Where that can't be, nothing changes and the message says why."""
+        if not self._wiring_valid() or self.last is None:
+            return None
+        mw = pya.Application.instance().main_window()
+        if self.picking_destination or self.destination is not None:
+            mw.message("Route: finish or cancel Maze to destination before placing a via", 5000)
+            return None
+        try:
+            leg = self.wiring.via_leg(self.last, dz, maze=self.maze_cursor)
+        except maze.NoRoute as e:
+            mw.message("Route: no via placed, %s" % e, 6000)
+            return None
+        if len(leg.path) > 1:
+            self.view.transaction("Route leg and via")
+            try:
+                self.wiring.commit_leg(leg)
+                show_layers(self.view)
+            finally:
+                self.view.commit()
+            edits.happened()
+        else:
+            self.wiring.commit_leg(leg)
+        self._status()
+        self._preview()
+        return leg
+
     def stop(self):
         """End the wire (its legs stay) and check connectivity."""
         if self.wiring is None:
@@ -834,6 +1035,7 @@ class RoutePlugin(pya.Plugin):
         self.picking_destination = False
         self.destination = self.destination_preview = None
         self._clear()
+        self._draw_halo()
         _recheck()
 
     # -- events ---------------------------------------------------------------------------------------
@@ -960,8 +1162,18 @@ class RoutePlugin(pya.Plugin):
                 self._clear_ghost()
                 self._ghost(self.last)
             return True
+        if key == KEY_BENDS and not buttons:
+            on = set_slanted_bends(not slanted_bends())
+            if self._wiring_valid():
+                self.wiring.slanted = on
+                self._preview()
+            self._status()
+            return True
         if not self._wiring_valid():
             return False
+        if key == KEY_VIA:
+            self.via(-1 if buttons & pya.ButtonState.ShiftKey else 1)
+            return True
         if key in KEY_DIGITS:
             if not self.wiring.layer_numbered(KEY_DIGITS[key]):
                 self._status("no such layer, or no via possible here")
@@ -975,6 +1187,7 @@ class RoutePlugin(pya.Plugin):
                 self.wiring.back()
             finally:
                 self.view.commit()
+            edits.happened()
             self._status()
         elif key == KEY_ESCAPE:
             if not self._cancel_destination():
@@ -1096,8 +1309,10 @@ _drag_factory = None
 ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "maze_destination": "route.maze_destination",
               "unroute_branch": "route.unroute_branch", "unroute_connection": "route.unroute_connection", "unroute_shorted": "route.unroute_shorted",
               "move_routed": "route.move_routed", "drag_segment": "route.drag_segment", "remove_stubs": "route.remove_stubs",
-              "reconnect_rings": "route.reconnect_rings", "adopt_wiring": "route.adopt_wiring",
+              "reconnect_rings": "route.reconnect_rings", "reconnect_changed": "route.reconnect_changed",
+              "adopt_wiring": "route.adopt_wiring",
               "route_ports": "route.label_ports", "route_area": "route.grow_small_metal",
+              "fix_antennas": "route.fix_antennas",
               "route_width": "route.width", "routing_order": "route.order"}
 
 
@@ -1106,6 +1321,7 @@ def install(schematic_ui):
     workbench passes it, so route needs no UI module of another package."""
     from .drag_ui import TOOL as DRAG_TOOL, DragFactory
     from .move_ui import TOOL as MOVE_TOOL, MoveFactory
+    from . import native_ui
 
     global _factory, _unroute_factory, _move_factory, _drag_factory, _schematic_ui
     _schematic_ui = schematic_ui
@@ -1116,6 +1332,8 @@ def install(schematic_ui):
     _unroute_factory = UnrouteFactory()
     _move_factory = MoveFactory(_plugins)
     _drag_factory = DragFactory(_plugins)
+    native_ui.install(s)
+    shade.install(lambda: [p.shade_again() for p in _plugins if p.mode == TOOL and not p.view.destroyed()])
     mw = pya.Application.instance().main_window()
     for name, title, shortcut, cb in (("route_tool", "Route tool", None, lambda view: view.switch_mode(TOOL)),
                                       ("route_all", "Route all flight lines", "Ctrl+Alt+R", route_all),
@@ -1128,12 +1346,14 @@ def install(schematic_ui):
                                       ("unroute_shorted", "Unroute shorted nets", None, unroute_shorted),
                                       ("remove_stubs", "Remove stubs", None, remove_stubs),
                                       ("reconnect_rings", "Reconnect floating rings", None, reconnect_rings),
+                                      ("reconnect_changed", "Reconnect changed devices", None, reconnect_changed),
                                       ("adopt_wiring", "Make wiring editable", None, adopt_wiring),
                                       ("move_routed", "Move with routing", None, lambda view: view.switch_mode(MOVE_TOOL)),
                                       ("drag_segment", "Drag route segment", None,
                                        lambda view: view.switch_mode(DRAG_TOOL)),
                                       ("route_ports", "Label ports", None, label),
-                                      ("route_area", "Grow small metal to minimum area", None, grow_small)):
+                                      ("route_area", "Grow small metal to minimum area", None, grow_small),
+                                      ("fix_antennas", "Fix antennas with jumps", None, fix_antennas)):
         action_id = ACTION_IDS[name]
         a = pya.Action()
         a.title = title

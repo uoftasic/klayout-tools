@@ -364,7 +364,19 @@ def assemble(testbench, cfg=None, work=None, label=None, extract=False):
         body.append(line if inside else bind([line], "")[0])
         if head.startswith(".ends"):
             inside = False
-    unmatched = sorted(set(cfg.cells) - used_cells)
+    # a cell bound in the config but reached only inside an extracted parent is still in the testbench
+    in_testbench, todo, inside = set(), [], False
+    for line in top[1:]:
+        head = line.split()[0].lower() if line.split() else ""
+        inside = (inside or head == ".subckt") and not head.startswith(".ends")
+        if not inside and _is_instance(line):
+            todo.append(instance_cell(line))
+    while todo:
+        cell = todo.pop()
+        if cell in subckts and cell not in in_testbench:
+            in_testbench.add(cell)
+            todo += [instance_cell(line) for line in subckts[cell][1] if _is_instance(line)]
+    unmatched = sorted(set(cfg.cells) - used_cells - in_testbench)
     if unmatched:
         raise ConfigError("cell bindings not used in the testbench: %s" % ", ".join(unmatched))
     unknown = sorted(set(cfg.instances) - used)
@@ -389,13 +401,20 @@ def assemble(testbench, cfg=None, work=None, label=None, extract=False):
 _MEAS = re.compile(r"^\s*([A-Za-z_]\w*)\s*=\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)")
 
 
-def simulate(deck, timeout=3600, threads=None, record=True, memory_gb=None, require_results=True):
+# ngspice's report of a failed meas: "Error: measure  a0  find(AT) : out of interval" and " meas ac a0 ... failed!"
+_MEASURE_ERROR = re.compile(r"(?im)^\s*(?:error:\s*measure(?:ment)?\b.*|\.?meas(?:ure)?\s+.*\bfailed!)$")
+
+
+def simulate(deck, timeout=3600, threads=None, record=True, memory_gb=None, require_results=True,
+             failed_measures="error"):
     """Run ngspice in batch mode on ``deck`` (from its folder): {measurement: value}. ``threads``: ngspice's
     OpenMP threads, set in the deck's control block (the installed ``spinit`` sets ``num_threads``, which
     overrides ``OMP_NUM_THREADS``); several runs side by side should take one each. ``memory_gb`` caps the
     run's address space (``RLIMIT_AS``), so a runaway deck fails alone instead of taking the machine down.
     Writes ``<deck>.run.json`` (``sim.record``) unless ``record`` is False, whether the run succeeds or not.
-    Raises RuntimeError when ngspice fails, or measures nothing and ``require_results``."""
+    Raises RuntimeError when ngspice fails, or measures nothing and ``require_results``. A ``meas`` that ngspice
+    reports as failed fails the run too, unless ``failed_measures`` is "drop": the measurement is then left out
+    of the results and named in the record's ``measure_errors`` (a PVT batch, contract pvt-results.md)."""
     import time
     from klayout_tools.core.threads import tool_threads
     threads = threads or tool_threads()            # KT_DECK_THREADS, while tests run side by side
@@ -422,13 +441,17 @@ def simulate(deck, timeout=3600, threads=None, record=True, memory_gb=None, requ
         m = _MEAS.match(line)
         if m and not line.lstrip().startswith(("Warning", "Note", "Error")):
             found[m.group(1).lower()] = float(m.group(2))
-    measure_error = re.search(r"(?im)^\s*(?:error:\s*measure(?:ment)?\b.*|\.?meas(?:ure)?\s+.*\bfailed!)$", out)
+    measure_errors = [m.group().strip() for m in _MEASURE_ERROR.finditer(out)]
+    if failed_measures == "drop":
+        measure_error = None
+    else:
+        measure_error = measure_errors[0] if measure_errors else None
     failed = p.returncode != 0 or bool(measure_error) or (require_results and not found)
     tail = ("\n".join(l for l in out.splitlines() if "rror" in l)[-800:] or out[-800:]) if failed else None
     if measure_error:
-        tail = measure_error.group().strip()
+        tail = measure_error
     if record:
-        _record(deck, found, p.returncode, time.monotonic() - t0, tail)
+        _record(deck, found, p.returncode, time.monotonic() - t0, tail, measure_errors)
     if failed:
         raise RuntimeError("ngspice failed on %s: %s" % (deck, tail))
     return found
@@ -445,9 +468,9 @@ def _limit(memory_gb):
     return cap
 
 
-def _record(deck, results, exit_code, seconds, error):
+def _record(deck, results, exit_code, seconds, error, measure_errors=()):
     from . import record
-    record.write(deck, record.build(deck, results, exit_code, seconds, error))
+    record.write(deck, record.build(deck, results, exit_code, seconds, error, measure_errors=measure_errors))
 
 
 def compare(testbench, views=("schematic", "rc", "c"), cfg=None, work=None, extract=False):

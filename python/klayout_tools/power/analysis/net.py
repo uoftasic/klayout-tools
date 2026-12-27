@@ -37,10 +37,10 @@ MAX_NODES = 3_000_000
 def _net_shapes(layout, top, table, net, sidecar):
     """({layer: Region of the net}, [Terminal on the net], [port Terminal]) from the link and the layout."""
     from klayout_tools.schematic import check, terminals
-    terms = [t for t in terminals.terminals(layout, top, sidecar, table)
+    l2n, regions = check.extract(layout, top, table)
+    terms = [t for t in terminals.terminals(layout, top, sidecar, table, (l2n, regions))
              if sidecar["instances"][t.instance]["terminals"].get(t.name) == net]
     pins = check.port_terminals(layout, top, [net], table)
-    l2n, regions = check.extract(layout, top, table)
     probe = None
     for t in pins + terms:
         reg = regions.get(t.layer)

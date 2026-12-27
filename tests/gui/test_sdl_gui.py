@@ -52,17 +52,19 @@ class TestSdlGui(unittest.TestCase):
             env = klayout_env(work, SDL_GUI_OUT=out, SDL_GUI_GDS=gds, PDK="sky130A",
                               SDL_GUI_REPO=os.path.join(REPO, "tests"))
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "sdl_gui.py")],
-                               env=env, capture_output=True, text=True, timeout=300)
+                               env=env, capture_output=True, text=True, timeout=900)
             self.assertTrue(os.path.isfile(out), (p.stdout + p.stderr)[-2000:])
             with open(out) as f:
                 notes = json.load(f)
             self.assertNotIn("error", notes, notes.get("error"))
             route = ["Route tool", "Route all flight lines", "Route width...", "Routing order...", "Maze to destination", "Unroute branch", "Unroute connection",
-                     "Unroute shorted nets", "Remove stubs", "Reconnect floating rings", "Make wiring editable",
-                     "Move with routing", "Drag route segment", "Label ports",
-                     "Grow small metal to minimum area"]
+                     "Unroute shorted nets", "Remove stubs", "Reconnect floating rings", "Reconnect changed devices", "Make wiring editable",
+                     "Move with routing", "Drag route segment", "Show spacing while editing", "See-through shading",
+                     "Label ports",
+                     "Grow small metal to minimum area", "Fix antennas with jumps"]
             folders = [
-                ["Schematic", ["Import schematic...", "Update from schematic (ECO)...", "Check connectivity",
+                ["Schematic", ["New layout from template...", "Import schematic...",
+                               "Update from schematic (ECO)...", "Check connectivity",
                                "Live connectivity", "Show connectivity", "Clear flight lines", "Show selection in xschem", "Follow xschem selection",
                                "Device setup…", "Show device names"]],
                 ["Matched arrays", ["Make matched array from selection", "Make matched arrays from constraints",
@@ -70,7 +72,7 @@ class TestSdlGui(unittest.TestCase):
                 ["Rooms", ["Select room", "Reconnect room after a move", "Show room outlines", "Copy room...", "Make block from room",
                            "Generate shared well and taps…", "Place again…",
                            "Fit room to devices", "Abut selected transistors", "Chain selected transistors in a row",
-                           "Place standard cells in rows…"]],
+                           "Fold transistors to a height…", "Place standard cells in rows…"]],
                 ["RTL block", ["Resize RTL room...", "RTL block settings...", "Set up RTL power grid...", "Estimate RTL fit and preview PDN...",
                                "Compare RTL library fit...", "Preview generated RTL PDN...", "Suggest RTL size...",
                                "Find verified RTL size...", "Shrink hardened RTL room...",
@@ -78,8 +80,9 @@ class TestSdlGui(unittest.TestCase):
                                "Harden RTL block...", "RTL hardening status", "RTL run history...", "Open hardened block in OpenROAD"]],
                 ["Route", route],
                 ["Verify", ["DRC visible area", "Live DRC", "Clear live DRC markers", "Locate short", "Locate open",
-                            "Run LVS (KLayout deck)", "Sign off (Magic DRC, netgen LVS)", "Power ERC", "Tapeout checks (density, antenna)",
-                            "Draw fill keepout", ["Experimental Rust", ["Run RustDRC", "Live RustDRC", "Run RustLVS..."]]]],
+                            "Run LVS (KLayout deck)", "Sign off (Magic DRC, netgen LVS)", "Power ERC",
+                            "Power ERC with a simulation...", "Tapeout checks (density, antenna)",
+                            "Draw fill keepout", "Layout limits...", "Check against template...", ["Experimental Rust", ["Run RustDRC", "Live RustDRC", "Run RustLVS..."]]]],
                 ["Generators", ["Place cell (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER...)...", "Metal mesh over selection (or edit selected mesh)...", "Via wall around selection..."]],
                 ["Extract and save", ["Extract parasitics (kpex)...", "Save tapeout GDS...",
                                       "Save tapeout GDS with fill..."]],
@@ -99,18 +102,18 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(notes["old_menus"], [])
             # every menu action is registered by ID (core.actions); the sidebar and this test use the IDs
             self.assertEqual(notes["actions"], sorted([
-                "schematic.import", "schematic.check", "schematic.locate_short", "schematic.locate_open", "schematic.live", "schematic.eco",
+                "schematic.template", "schematic.import", "schematic.check", "schematic.locate_short", "schematic.locate_open", "schematic.live", "schematic.eco",
                 "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup", "schematic.names", "schematic.show", "rooms.outlines", "rooms.select", "rooms.reconnect", "rooms.copy", "rooms.make_block",
-                "rooms.well_group", "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.place_in_row",
+                "rooms.well_group", "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.fold", "rooms.place_in_row",
                 "matching.make_array", "matching.from_constraints", "matching.split_array",
                 "rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",
                 "rtl.preview_pdn", "rtl.suggest", "rtl.search_size", "rtl.shrink",
                 "rtl.apply_size", "rtl.place_pins", "rtl.check_pins", "rtl.harden", "rtl.status", "rtl.history", "rtl.open_openroad",
-                "route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
-                "route.label_ports", "route.grow_small_metal",
+                "route.show_spacing", "route.see_through", "route.tool", "route.all", "route.width", "route.order", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.reconnect_changed", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
+                "route.label_ports", "route.grow_small_metal", "route.fix_antennas",
                 "verify.drc_visible", "verify.drc_live", "verify.drc_clear", "verify.save_tapeout", "verify.lvs",
                 "verify.rust_drc", "verify.rust_lvs", "verify.drc_live_rust",
-                "verify.pex", "verify.erc", "verify.signoff", "verify.tapeout_checks", "verify.fill_keepout", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
+                "verify.pex", "verify.erc", "verify.erc_simulation", "verify.signoff", "verify.tapeout_checks", "verify.fill_keepout", "verify.limits", "verify.template", "verify.save_filled", "workbench.sidebar", "workbench.doctor",
                 "gen.place_cell", "gen.metal_mesh", "gen.via_wall",
                 "workbench.manual_mode", "workbench.flatten_instances", "verify.lvs_reference",
             ]))

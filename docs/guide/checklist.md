@@ -15,7 +15,9 @@ problems first, so check there before reporting.
 ## 2. Editing a routed layout
 
 - [ ] Move a routed device (Move with routing): the routes follow, one undo takes it back.
-- [ ] Drag Segment on a route with a run: the segment moves, its neighbours stretch.
+- [ ] KLayout's Box tool on a metal beside a wire: the wire's surroundings are shaded, and a box too close shows the gap.
+- [ ] Drag Segment on a route with a run: the segment moves, its neighbours stretch; a run that ends on a pin gets a jog;
+  wires that land on the segment go along.
 - [ ] Unroute a connection and route it again with Ctrl+click on its flight line.
 - [ ] Change a W in the schematic, then Schematic > Update from schematic: the device changes, the report lists
       it, one undo takes it back.

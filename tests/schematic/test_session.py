@@ -24,6 +24,8 @@ class TestReportText(unittest.TestCase):
         t = session.report_text({"added": ["XM6"], "renamed": {"N1": "NMIR"},
                                  "changed_params": {"XM1": {"w": (2.0, 3.0)}}})
         self.assertEqual(t.splitlines(), ["added: XM6", "renamed nets: N1 -> NMIR", "parameters: XM1 w 2 -> 3"])
+        self.assertEqual(session.report_text({"cautions": {"XM2": "no drain contacts"}}),
+                         "placed, but the PDK's cell has a problem: XM2: no drain contacts")
 
     def test_parameters_that_are_new_or_not_numbers(self):
         # an ECO's changed_params hold (None, new) for a parameter the device did not have, and strings for

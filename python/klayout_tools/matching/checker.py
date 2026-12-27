@@ -27,6 +27,7 @@ its marker database, so the Verify tab and live check show them.
 import klayout.db as db
 
 from klayout_tools.schematic import extensions
+from klayout_tools.schematic.terminals import gates_run_in_y
 
 TOL = 0.05              # um: centroids that coincide
 GAP = 2.0               # um: "adjacent"
@@ -42,7 +43,7 @@ class Device:
     def __init__(self, name, inst, layout, table, gates=None):
         """``gates``: the device's gate region in top coordinates, when it is not all of ``inst`` (a letter of a
         matched array)."""
-        member = gates is not None
+        member, strips = gates is not None, None
         if gates is None:
             diff_l, poly_l = table.gate
             cell = layout.cell(inst.cell_index)
@@ -51,6 +52,7 @@ class Device:
                 li = layout.find_layer(*table.layer(n))
                 reg[n] = db.Region(cell.begin_shapes_rec(li)) if li is not None else db.Region()
             gates = (reg[diff_l] & reg[poly_l]).merged().transformed(inst.cplx_trans)
+            strips = (reg[diff_l] - reg[poly_l]).merged().transformed(inst.cplx_trans).interacting(gates.sized(1))
         self.name, self.inst = name, inst
         dbu = layout.dbu
         self.box = gates.bbox().to_dtype(dbu) if member and not gates.is_empty() else inst.dbbox()
@@ -68,7 +70,10 @@ class Device:
         total = gates.area()
         self.centroid = db.DPoint(sx / total * dbu, sy / total * dbu)
         self.gate_box = gates.bbox().to_dtype(dbu)
-        self.vertical = sum(1 for p in gates.each() if p.bbox().height() >= p.bbox().width()) * 2 >= gates.count()
+        if strips is not None:
+            self.vertical = gates_run_in_y(gates, strips)
+        else:                                           # an array's units, in rows and columns: by the gates' shape
+            self.vertical = sum(p.bbox().height() >= p.bbox().width() for p in gates.each()) * 2 >= gates.count()
 
 
 def devices(layout, top, sidecar, table):
@@ -339,7 +344,7 @@ def check(layout, top, sidecar, table, constraints, l2n=None, regions=None, tol=
         from klayout_tools.schematic.check import extract
         l2n, regions = extract(layout, top, table)
     from klayout_tools.schematic.terminals import terminals
-    terms = terminals(layout, top, sidecar, table)
+    terms = terminals(layout, top, sidecar, table, (l2n, regions))
 
     def terms_of(net):
         return [t for t in terms if sidecar["instances"].get(t.instance, {}).get("terminals", {}).get(t.name, "")

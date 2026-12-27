@@ -87,12 +87,13 @@ whose deck is missing).
 
 The sky130A helper maps xschem MIM and varactor (`cap_var_lvt`, `_hvt`) dimensions to the deck's plate (gate) area and
 perimeter for comparison, writing them as C elements, as the deck reads them.
-Before the comparison it removes, from both netlists, every transistor whose source, gate and drain are on one
-net. Such a transistor is off and only loads that net, like a CC_ARRAY's dummy units
-([matched arrays](centroid.md#in-a-schematic-driven-layout-matched-arrays)), so the layout matches a schematic
+Before the comparison, every transistor whose source, gate and drain are on one net is removed from both netlists, in
+KLayout's decks and for netgen, on both PDKs. Such a transistor is off and only loads that net, like a CC_ARRAY's dummy
+units ([matched arrays](centroid.md#in-a-schematic-driven-layout-matched-arrays)), so the layout matches a schematic
 that doesn't draw them. Calibre's shorted-device filter does the same.
-It also accepts `blackboxes=("thermometer",)` to compare an already verified macro by its named interface pins
-after full-layout extraction. The Magic and netgen helper `verify.netgen_compare` accepts the same option.
+
+The sky130A helper also accepts `blackboxes=("thermometer",)` to compare an already verified macro by its named
+interface pins after full-layout extraction. The Magic and netgen helper `verify.netgen_compare` accepts the same option.
 The [reference signoff suite](../../tests/designs/test_hierarchical_signoff.py) checks both paths, including a
 changed capacitor dimension and a swapped macro pin connection.
 
@@ -107,6 +108,12 @@ in a background process, so the layout stays editable. When it finishes:
 - the sidebar's Issues tab lists every net, device and pin that doesn't match ("LVS · net VINN only in the layout:
   Mismatch"), under the **LVS** filter and in **All**; click a row to zoom to it on the layout;
 - the status line says "LVS: match" or how many mismatches there are.
+
+A port of the schematic that the layout does not connect counts as a mismatch ("LVS · pin VOUT only in the schematic:
+the port is not connected or not labelled"), in Run LVS and in signoff. KLayout's comparison alone reports a match
+there: it drops a net without devices, such as a labelled pin no wire reaches, and leaves the port on the schematic's
+side or pairs it with another name (a label inside a matched array, or two swapped labels). Run **Label ports** before
+LVS, and Check connectivity when a labelled port is still listed.
 
 The list comes from `klayout_tools.verify.lvs.mismatches` (`tests/lvs`: a 5T OTA against a schematic with a gate moved
 and a W changed); the GUI test runs it on the routed OTA, which matches.

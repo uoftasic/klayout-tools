@@ -26,6 +26,7 @@ The survey covered web search, the Salt.Mine package index (sami.klayout.org), a
 | [OpenLayout](https://github.com/vhdani04/OpenLayout) | Hub driving xschem + KLayout: lib/cell/view manager, connectivity panel, FasterCap PEX, sim tool with corners and post-layout configs | GPL-3; **ASAP7 only**; no releases | Study its architecture |
 | [Undine](https://github.com/kadomoto-lab/undine-eda) | Web-based, AI-native custom IC environment: xschem-compatible schematics, layout from PCells or schematic, KLayout/Magic/Netgen DRC/LVS, PEX, ngspice corners, MCP server, per-cell design intent | Apache-2.0; **alpha**; sky130, gf180, IHP | **Watch closely**; possible host for our generators; intent format overlaps our constraint file |
 | [Revolution EDA](https://github.com/eskiyerli/revolution-eda) | Own schematic and layout editors, config views, LVS, Xyce ADE | v0.9 (Jun 2026); may not be resold; sim plugins binary-only | Reference only |
+| [klayout-penguin](https://github.com/PenguinEino/klayout-penguin) | KLayout fork with feedback while drawing: a path stops at the smallest spacing, moved shapes snap to spacings and to each other, `V` places a via, violations are marked in place; devices are placed from an xschem schematic one by one with flight lines | GPL-3; TR-1um only; source published on Dec 26, 2026 (commit `de932f3`) | Ideas only, from its README and pictures: VER-1's measured values, the halos (RTE-1), the via key (RTE-18), the snapping in Move Routed (RTE-19) and 45° bends (RTE-20). Its code is not used, since klayout-tools is Apache-2.0. Look again as it grows |
 | [ORDeC](https://ordec.readthedocs.io/) (TU Berlin) | HDL-based entry plus web UI, schematic to layout | Active research platform | Reference |
 
 ## Extraction, simulation, verification
@@ -72,7 +73,7 @@ Struck-through parts are built (see the roadmap's status table).
   latch-up checks for any layout; Ron/IR and gate RC for any net or device, not just HW_FET.
 - **Matching:** a constraint file checked against the layout; diffusion sharing in CC arrays; matched passives
   (resistor arrays, capacitor DACs); analog building blocks; mismatch estimates in reports.
-- **Editing UX and routing:** ~~live incomplete-nets~~, design-rule-driven halos, ~~click-and-route~~, symmetric
+- **Editing UX and routing:** ~~live incomplete-nets~~, ~~design-rule-driven halos~~, ~~click-and-route~~, symmetric
   editing, LVS debug aids.
 - ~~**Schematic-driven layout for sky130/gf180** inside KLayout, with ECO updates~~ (`sdl`); left: cross-probing with
   xschem, more device kinds.

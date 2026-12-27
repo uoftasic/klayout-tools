@@ -21,6 +21,7 @@
 
 import json
 import os
+import re
 import sys
 
 import pya
@@ -29,7 +30,7 @@ import pya
 _here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.environ.get("KMP_REPO") or os.path.join(_here, "..", "..", "..", "klayout-magic-pcells"),
                                 "tools", "screenshots"))
-from qtdrive import (Canvas, Steps, app, dock, find, find1, global_rect, grab,  # noqa: E402
+from qtdrive import (Again, Canvas, Steps, app, dock, find, find1, global_rect, grab,  # noqa: E402
                      hover, key, mw, toplevel, type_text, union)
 
 SESSION = os.environ.get("KMP_SHOT_SESSION", "main")
@@ -364,6 +365,39 @@ def hw_type_ny():
     type_text(field(pcell_page(), "ny"), "4")
 
 
+# Typing is fire and forget: under load, a full test run placed HW_FET with nx 4 and ny still 10, so the ny keys
+# never reached the form's field (the form rebuilds its fields after each edit). Before placing, the steps wait
+# until the form has committed every value to the configuration (edit-inst-pcell-parameters, which the instance
+# tool places with), and type a field again when it does not show its value or has not committed it in 2 s.
+FORM_VALUES = (("P", "4"), ("N", "0"), ("nx", "4"), ("ny", "4"))
+_retype = {}
+
+
+def _committed(name):
+    m = re.search(r"(?:^!|;)%s:#*([^;]*)" % re.escape(name), app().get_config("edit-inst-pcell-parameters") or "")
+    return m.group(1) if m else None
+
+
+def _wait_committed(values):
+    pending = [(name, value) for name, value in values
+               if _committed(name) is None or float(_committed(name)) != float(value)]
+    if not pending:
+        return
+    name, value = pending[0]
+    _retype[name] = _retype.get(name, 0) + 1
+    if _retype[name] % 8 == 0 or field(pcell_page(), name).text != value:   # every 2 s, or a field that was reset
+        type_text(field(pcell_page(), name), value)
+    raise Again()
+
+
+def hw_nx_committed():
+    _wait_committed(FORM_VALUES[:3])
+
+
+def hw_form_committed():
+    _wait_committed(FORM_VALUES)
+
+
 def hw_small_note():
     pp = pcell_page()
     notes["before_place"] = {"icons": icons(pp), "info": field(pp, "info").text}
@@ -490,8 +524,8 @@ MAIN = [
     (800, hw_tool), (1500, hw_form), (3000, hw_form_grab), (300, hw_taps_off), (3000, hw_hover_lu),
     (1500, hw_lu_grab), (300, hw_taps_on), (2500, hw_type_p),
     (2500, hw_hover_p), (1500, hw_p_grab), (300, hw_type_p_ok), (2000, hw_type_n),
-    (2500, hw_hover_n), (1500, hw_n_grab), (300, hw_type_n_ok), (1500, hw_type_nx), (1500, hw_type_ny),
-    (2500, hw_small_note),
+    (2500, hw_hover_n), (1500, hw_n_grab), (300, hw_type_n_ok), (1500, hw_type_nx), (300, hw_nx_committed), (300, hw_type_ny),
+    (300, hw_form_committed), (2500, hw_small_note),
     (500, hw_place), (3000, hw_placed), (1500, hw_placed_grab),
     (500, hw_select), (2500, props_tab), (800, props_device), (2500, props_strap), (2500, props_nx),
     (2500, props_ny), (4000, props_grab),

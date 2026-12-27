@@ -15,16 +15,22 @@ the existing KLayout → xschem channel used the other way around.
 
 ### Transport
 
-* xschem listens when its xschemrc sets `set xschem_listen_port 2021`. The PDKs' xschemrc files ship that line
-  commented out (`$PDK_ROOT/sky130A/libs.tech/xschem/xschemrc`, `$PDK_ROOT/gf180mcuD/libs.tech/xschem/xschemrc`).
-  xschem-tools' rc lines turn it on ([environment.md](environment.md)).
+* xschem's own server (`socket -server` in `setup_tcp_xschem`, xschem 3.4.8RC) starts when an xschemrc sets
+  `set xschem_listen_port 2021`. It binds every interface and runs any Tcl it receives, so any host that can
+  reach the port can run commands in xschem, and through `exec` on the machine. The PDKs' xschemrc files ship
+  that line commented out (`$PDK_ROOT/sky130A/libs.tech/xschem/xschemrc`,
+  `$PDK_ROOT/gf180mcuD/libs.tech/xschem/xschemrc`).
+* xschem-tools does not set `xschem_listen_port`. In the GUI, its `tcl/xschem_tools.tcl` opens the server on
+  `127.0.0.1` only, port `$KT_XSCHEM_PORT`, else 2021, with xschem's own connection handler
+  (`socket -server xschem_server -myaddr 127.0.0.1 <port>`), so what it accepts and answers is xschem's. It does
+  not open it when the rc sets `xschem_tools_tcl_server 0` before the hook block, or when the rc sets
+  `xschem_listen_port` itself (xschem's own server, on every interface, then runs as before). When the port is
+  taken, it prints a warning on stderr and xschem starts without a server.
 * KLayout connects to `localhost`, port `$KT_XSCHEM_PORT`, else 2021, with a 2 s timeout (0.3 s for the
   selection poll).
 * Per command: connect, send one line of Tcl ending in `\n`, shut down the write side, read until xschem
   closes, close. xschem runs the line at global scope (`uplevel #0`) and sends back the result. When the
   command fails, it sends the error message instead, with no status flag. There is no framing and no version.
-* xschem's server (`socket -server` in `setup_tcp_xschem`, xschem 3.4.8RC) binds every interface and runs any
-  Tcl it receives.
 
 ### Commands klayout-tools sends
 

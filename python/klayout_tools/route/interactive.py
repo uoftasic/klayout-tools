@@ -1,6 +1,7 @@
 """Interactive wiring, Altium-style (roadmap Phase 5.3): a wire follows the
-cursor from the last fixed point with one 90 degree bend, each click fixes a
-corner, and a click on another point on the net's metal finishes it.
+cursor from the last fixed point with one 90 degree bend (or a 45 degree
+stretch, RTE-20), each click fixes a corner, and a click on another point on
+the net's metal finishes it.
 
 ``Wiring(router, at, terms)`` starts a wire on the metal under ``at`` (the
 highest routing layer there), on that piece's net. Then:
@@ -19,9 +20,17 @@ highest routing layer there), on that piece's net. Then:
 * ``layer(+1 / -1)``, ``layer_numbered(n)`` (metal n, 0 for li): the next
   leg on another layer, through the via stack at the last fixed point
   (refused where a via would break a rule);
+* ``via_leg(cursor, +1 / -1)`` (RTE-18): the leg to the cursor with a via to the next layer at its end, for
+  ``commit_leg`` to insert as one leg; refused, with the reason, where that via can't be;
+* ``slanted`` (RTE-20): the leg is a straight run and a 45 degree stretch instead (``flip()``: the stretch first),
+  wherever one of the two orders is legal and the PDK allows such edges on the layer (``can_slant``); elsewhere, and
+  round walls, it has right angles as before;
 * ``back()``: takes the last leg out again;
 * ``set_width(um)`` / ``wider()`` / ``narrower()`` (RTE-11): the wire width of the next legs, on the
   ``WIDTHS`` ladder from the layers' minimum; ``None`` is the minimum. Committed legs keep theirs.
+
+``halo()`` is where the next leg's metal may not go on its layer, for the tool to shade, and ``gap(leg)`` the gap a
+stopped leg leaves to what stopped it (RTE-1).
 
 Legality is the router's (``maze.Router``): the grid of free nodes is built
 once, over a window round the start (``SPAN``), and again when the cursor
@@ -34,6 +43,8 @@ from dataclasses import dataclass, field
 import klayout.db as db
 import numpy as np
 
+from . import halo as halos
+from . import slant
 from .branches import Branch
 from .maze import NoRoute
 
@@ -54,6 +65,9 @@ class Leg:
     finish: bool = False                           # ends on existing metal of the net
     shapes: dict = field(default_factory=dict)      # cleaned maze preview, reused at commit
     boxes: list = field(default_factory=list)      # [(layer name, DBox)] for drawing
+    ahead: tuple = None                            # the node (z, y, x) a wall kept it from, where it stopped at one
+    going_on: str = None                           # the layer it ends on with a via's bare pad, to go on from there
+    corners: list = None                           # [(z, Point)]: where it is drawn, also off the nodes (RTE-22)
 
 
 @dataclass
@@ -80,9 +94,9 @@ def _joined(free, a, b):
 
 
 class Wiring:
-    def __init__(self, router, at, terms=None):
+    def __init__(self, router, at, terms=None, slanted=False):
         """``router``: a maze.Router on the layout (freshly extracted); ``at``: a DPoint on metal;
-        ``terms``: maze.net_terminals, for the net's name and its other pieces."""
+        ``terms``: maze.net_terminals, for the net's name and its other pieces; ``slanted``: with 45 degree bends."""
         self.r = router
         self.dbu = router.ly.dbu
         try:                      # loaded here, on the click that starts a wire, not on a later mouse move
@@ -99,8 +113,10 @@ class Wiring:
         if self.z is None:
             raise NoRoute("no metal here to start a wire on")
         self.anchor = (self.z, at)                       # where the start piece is, to find it again
-        self.flipped = False
+        self.flipped = False                             # the bend the other way round, with right angles
+        self.slanted, self.slant_first = slanted, False  # 45 degree bends; that stretch before the straight run
         self.legs = []                                   # [(start (z, Point), [(layer name, Shape)])]
+        self.builds = 0                                  # how often the grid was built: ``halo`` changes with it
         self.branch = None
         self.done = False
         p = at.to_itype(self.dbu)
@@ -140,11 +156,50 @@ class Wiring:
         self.window = window if window is not None else db.Box(centre, centre).enlarged(half, half)
         self.wire, self.via, _, _, self.own, self.others = r._prepare([na], nbs, self.window)
         self.x0, self.y0 = r.x0, r.y0
+        self.own_plates = r.own_plates
         self.wire_free = ~self.wire
+        self.builds += 1
+        self._walls, self._bounds = {}, {}
 
     def _use(self):
         """The router's grid origin set to this wire's (another route may have moved it)."""
         self.r.x0, self.r.y0 = self.x0, self.y0
+        self.r.own_plates = self.own_plates
+
+    def _violations(self, shapes, finish, going_on=None):
+        """The router's findings for a leg; a finishing one has to join the net's own MIM plate or keep away.
+        ``going_on``: the layer the next leg starts on from a via's pad, which is too small only until then."""
+        r = self.r
+        kept, r.own_plates = r.own_plates, db.Region() if finish else self.own_plates
+        try:
+            found = r._new_violations(shapes)
+        finally:
+            r.own_plates = kept
+        return [v for v in found if going_on is None or not v[0].startswith(going_on + " area")]
+
+    def walls(self, z=None):
+        """What metal on layer ``z`` (default: the next leg's) keeps away from, in the window of the grid
+        (``halo.Wall``)."""
+        z = self.z if z is None else z
+        if z not in self._walls:
+            self._walls[z] = self.r.walls(z, self.own[z], self.others[z], self.window)
+            boxes = [(b.left, b.bottom, b.right, b.top, w.space, w.square) for w in self._walls[z] for b in (w.box,)]
+            self._bounds[z] = np.array(boxes, dtype=np.int64).reshape(-1, 6).T
+        return self._walls[z]
+
+    def halo(self):
+        """Where the next leg's metal may not go on its layer, as a Region (dbu): the other nets' metal grown by the
+        spacing it asks for, and MIM capacitors by theirs. It changes with the layer and with ``builds``."""
+        return halos.halo(self.walls(), self.window)
+
+    def gap(self, leg):
+        """The ``halo.Gap`` between a leg that stopped at a wall and that wall; None for another leg."""
+        if leg.ahead is None or not leg.path or leg.path[-1][0] != leg.ahead[0] or leg.ahead[0] != self.z:
+            return None
+        half = self.r.layers[self.z].w // 2
+        end, ahead = (db.Box(p, p).enlarged(half, half) for p in
+                      (leg.corners[-1][1], self._point(*leg.ahead[1:])))
+        return halos.gap(self.walls(), self.r.layers[self.z].name, end, ahead, self.dbu)
 
     def _index(self, p):
         """(y, x) of the node nearest a DPoint or Point."""
@@ -209,8 +264,7 @@ class Wiring:
         if target == z:
             r._ends(lands, piece, r.layers[z].w // 2, snap=True)
         else:
-            for box in r._boxes(piece):
-                r._mark(lands, box, 0, strict=False)
+            r._mark_inside(lands, piece)
             lo, hi = sorted((z, target))
             for k in range(lo, hi):
                 lands &= ~self.via[k]
@@ -241,7 +295,14 @@ class Wiring:
 
     # ------------------------------------------------------------------ editing
     def flip(self):
-        self.flipped = not self.flipped
+        if self.slanted and self.can_slant():
+            self.slant_first = not self.slant_first
+        else:
+            self.flipped = not self.flipped
+
+    def can_slant(self, z=None):
+        """Whether the PDK allows 45 degree edges on layer ``z`` (default: the next leg's)."""
+        return self.r.T.allows_45(self.r.layers[self.z if z is None else z].name)
 
     def layer(self, dz):
         """The next leg one layer up (+1) or down (-1); False where that can't be (no layer, or the via at the
@@ -253,7 +314,7 @@ class Wiring:
         point; False where that can't be."""
         if not 0 <= z < len(self.r.layers):
             return False
-        y, x = self._index(self.point[1])
+        y, x = self._start()
         lo, hi = sorted((self.point[0], z))
         if not self._inside(y, x) or any(self.via[k][y, x] for k in range(lo, hi)):
             return False
@@ -271,6 +332,60 @@ class Wiring:
 
     def layer_name(self):
         return self.r.layers[self.z].name
+
+    def via_leg(self, cursor, dz, maze=False):
+        """The Leg to ``cursor`` that ends in a via to the layer above (``dz`` 1) or below (-1), where the wire goes on
+        once ``commit_leg`` has inserted it. NoRoute, with the reason, where there is no such layer or the via would
+        break a rule; nothing is inserted then."""
+        z = self.z + dz
+        if not 0 <= z < len(self.r.layers):
+            raise NoRoute("no routing layer %s %s" % ("above" if dz > 0 else "below", self.layer_name()))
+        leg = self.preview(cursor, maze=maze, land=False, exact=False)
+        if leg.path[-1][0] != self.z or not leg.ok and leg.ahead is None:
+            raise NoRoute("no way to the cursor on %s" % self.layer_name())
+        (z0, *a), (_, *b) = leg.path[0], leg.path[-1]
+        path = leg.path
+        if a == b:                          # still at the last corner: from its own layer, past a layer key's choice
+            path = [(z0, *a)]
+        vias = self._stack(path, path[-1][0], z)
+        if len(path + vias) < 2:
+            return Leg(path=path)           # back on the corner's own layer
+        return self._preview_leg(path + vias, going_on=self.r.layers[z].name, corners=self._from_point(path + vias))
+
+    def _stack(self, path, z0, z1):
+        """The nodes of the via stack from layer ``z0`` to ``z1`` at the end of ``path``, or NoRoute with what a cut
+        there would break."""
+        _, y, x = path[-1]
+        at = self._point(y, x)
+        crossed = [(min(p[0], q[0]), self._point(*q[1:])) for p, q in zip(path, path[1:]) if p[0] != q[0]]
+        step = 1 if z1 > z0 else -1
+        out = []
+        for z in range(z0, z1, step):
+            k = min(z, z + step)
+            rule = self.r.vias[k]
+            here = db.Region(db.Box(at, at).enlarged(rule.half, rule.half))
+            if not (self.r._region(rule.cut) & here).is_empty():
+                raise NoRoute("there is a %s here already" % rule.cut)
+            apart = min((max(abs(at.x - c.x) - 2 * rule.half, 0) ** 2 + max(abs(at.y - c.y) - 2 * rule.half, 0) ** 2
+                         for cut, c in crossed if cut == k), default=rule.space ** 2)
+            if self.via[k][y, x] or apart < rule.space ** 2:
+                raise NoRoute("no room for a %s here: %s" % (rule.cut, self._via_stop(k, at)))
+            out.append((z + step, y, x))
+        return out
+
+    def _via_stop(self, k, at):
+        """What a via between layers ``k`` and ``k`` + 1 at ``at`` (dbu Point) is too close to, in words."""
+        rule = self.r.vias[k]
+        for z, half in zip((k, k + 1), rule.pad):
+            name, pad = self.r.layers[z].name, db.Box(at, at).enlarged(half, half)
+            gap = halos.gap(self.walls(z), name, pad, pad, self.dbu)
+            if gap is not None:
+                return gap.text if gap.edge.length() > 0 else "it would touch %s of another net" % name
+        near = db.Region(db.Box(at, at).enlarged(rule.half, rule.half))
+        for mim in self.r.mims:
+            if rule.cut in mim.cuts and not (near.sized(mim.cuts[rule.cut]) & self.r._capacitors(mim)).is_empty():
+                return "too close to a MIM capacitor"
+        return "too close to another %s" % rule.cut
 
     # ------------------------------------------------------------------ width (RTE-11)
     def width(self):
@@ -336,6 +451,90 @@ class Wiring:
             if not self._inside(y, x) or not self.wire_free[z, y, x]:
                 return nodes, i
         return nodes, len(nodes)
+
+    def _slant(self, z, a, b, slant_first):
+        """The nodes from a to b (nodes (y, x)) on z along a straight run and a 45 degree stretch, or None where they
+        are not all free or there is nothing to slant."""
+        dy, dx = b[0] - a[0], b[1] - a[1]
+        n, sy, sx = min(abs(dy), abs(dx)), 1 if dy > 0 else -1, 1 if dx > 0 else -1
+        if not n:
+            return None
+        bend = (a[0] + n * sy, a[1] + n * sx) if slant_first else (b[0] - n * sy, b[1] - n * sx)
+        start, straight = (a, (*bend, *b)) if slant_first else (bend, (*a, *bend))
+        stretch = [(z, start[0] + k * sy, start[1] + k * sx) for k in range(n + 1)]
+        if not self._free(z, *straight) or not self._clear(z, stretch, sy * sx):
+            return None
+        run = self._run(z, *straight)
+        return stretch[1:] + run if slant_first else run + stretch[1:]
+
+    def _clear(self, z, nodes, up):
+        """Whether a 45 degree stretch along ``nodes`` keeps away from everything on layer z. The free nodes are for the
+        square end of a wire, whose corners reach further than the stretch does, so where one of them isn't free the
+        stretch itself is measured. ``up``: 1 along (1, 1), -1 along (1, -1)."""
+        layer, ends = self.r.layers[z], [self._point(*n[1:]) for n in (nodes[0], nodes[-1])]
+        stretch = db.Region(slant.strip(*ends, layer.w // 2, slant.half(layer.w, self.r.grid)))
+        near = stretch.bbox()
+        for wall in self.walls(z):
+            if wall.shape is not None and wall.box.enlarged(2 * wall.space, 2 * wall.space).touches(near) \
+                    and not slant.beside(stretch, wall.space, db.Region(wall.shape)).is_empty():
+                return False
+        tight = [(y, x) for _, y, x in nodes if not self.wire_free[z, y, x]]
+        if not tight:
+            return True
+        points = [self._point(y, x) for y, x in tight]
+        o = db.Point(0, 0)
+        section = slant.strip(o, o, layer.w // 2, slant.half(layer.w, self.r.grid))       # of the wire at a node
+        if up < 0:
+            section = section.transformed(db.Trans(db.Trans.M0))
+        xs, ys = (np.array([getattr(p, axis) for p in points]) for axis in ("x", "y"))
+        around = db.Box(*(int(v) for v in (xs.min(), ys.min(), xs.max(), ys.max())))
+        for wall in self.walls(z):
+            reach = layer.w // 2 + wall.space
+            if wall.box.enlarged(reach, reach).touches(around) and slant.near(
+                    wall.shape or db.Polygon(wall.box), section, xs, ys, wall.space, wall.square).any():
+                return False
+        return True
+
+    def _slanted_leg(self, a, b, lead, tail, plain, cursor=None):
+        """The Leg from node a to b with a 45 degree stretch, the straight run first (``flip``: last), else the other way
+        round; None where neither keeps the rules. ``lead``, ``tail``: the vias before and after; ``plain``: the Leg to
+        take the rest from. ``cursor``: end at a wall beside b, if the cursor is nearer to that."""
+        z, end = self.z, self._point(*b)
+        for slant_first in (self.slant_first, not self.slant_first):
+            nodes = self._slant(z, a, b, slant_first)
+            if nodes is None:
+                continue
+            path = lead + nodes + tail
+            ways = [(self._from_point(path), plain.ahead)]
+            if len(lead) == 1:                      # from the last fixed point itself, and to the wall
+                def drawn(to, first=slant_first):
+                    return self._bent(z, self.point[1], to, first)
+                straight = drawn(end)
+                if straight is not None:
+                    ways.insert(0, (straight + [(up, end) for up, _, _ in tail], plain.ahead))
+                if cursor is not None and not plain.finish and not tail:
+                    at_wall = self._to_wall(end, b, cursor, plain.ahead, drawn)
+                    if at_wall is not None:
+                        ways.insert(0, at_wall)
+            for corners, ahead in ways:
+                try:
+                    leg = self._preview_leg(path, finish=plain.finish, small=True, corners=corners)
+                except NoRoute:
+                    continue
+                leg.ahead = ahead
+                return leg
+        return None
+
+    def _bent(self, z, a, b, slant_first):
+        """The corners from Point a to b on layer z along a straight run and a 45 degree stretch; None where the stretch
+        would be shorter than a step of the nodes."""
+        dx, dy = b.x - a.x, b.y - a.y
+        n = min(abs(dx), abs(dy))
+        if n < self.r.p:
+            return None
+        along = db.Vector(n if dx > 0 else -n, n if dy > 0 else -n)
+        bend = a + along if slant_first else b - along
+        return [(z, a)] + [(z, bend)] * (bend not in (a, b)) + [(z, b)]
 
     def _detour(self, z, a, b):
         """The cheapest way from a to b on layer z (steps plus BEND per bend), within DETOUR of the two; or None."""
@@ -468,12 +667,110 @@ class Wiring:
                     break
         raise NoRoute(failure)
 
-    def _preview_leg(self, path, prefix=None, finish=False):
-        leg = Leg(path=path, finish=finish)
+    # ------------------------------------------------------------------ off the nodes, at a wall (RTE-22)
+    def _start(self):
+        """The node (y, x) the next leg starts from. The last fixed point can lie between the nodes, at a wall: then the
+        nearest of those round it where the wire is free."""
+        z, p = self.point
+        y, x = self._index(p)
+        if self._point(y, x) == p:
+            return y, x
+        rows, columns = (sorted({int(v // self.r.p), int(-(-v // self.r.p))}) for v in (p.y - self.y0, p.x - self.x0))
+        near = [(self._point(j, i).sq_distance(p), j, i) for j in rows for i in columns
+                if self._inside(j, i) and self.wire_free[z, j, i]]
+        return min(near)[1:] if near else (y, x)
+
+    def _legal(self, corners):
+        """Whether the wire along ``corners`` keeps away from everything, its vias aside."""
+        for (z, a), (y, b) in zip(corners, corners[1:]):
+            if z != y:
+                continue
+            walls = self.walls(z)
+            layer = self.r.layers[z]
+            leans = a.x != b.x and a.y != b.y
+            box = db.Box(a, b).enlarged(layer.w // 2, layer.w // 2)
+            left, bottom, right, top, space, square = self._bounds[z]
+            dx = np.maximum(np.maximum(left - box.right, box.left - right), 0)
+            dy = np.maximum(np.maximum(bottom - box.top, box.bottom - top), 0)
+            near = np.where(square, np.maximum(dx, dy) < space, dx * dx + dy * dy < space * space)
+            metal = slant.strip(a, b, layer.w // 2, slant.half(layer.w, self.r.grid)) if leans else db.Polygon(box)
+            for k in np.flatnonzero(near):          # by the box round it: the shapes themselves may be further apart
+                wall = walls[k]
+                if wall.shape is None and not leans or slant.apart(
+                        metal, wall.shape or db.Polygon(wall.box), wall.square)[0] < wall.space - 1e-6:
+                    return False
+        return True
+
+    @staticmethod
+    def _moved(corners, at, free_end=True):
+        """``corners`` starting at the Point ``at`` instead, close by, with the first run moved along; None where that
+        run can't be: it ends in a via or a 45 degree bend, or at an end that has to stay (unless ``free_end``)."""
+        (z, a), rest = corners[0], corners[1:]
+        if not rest or rest[0][0] != z or rest[0][1] == a or (a.x != rest[0][1].x and a.y != rest[0][1].y):
+            return None
+        b = rest[0][1]
+        to = db.Point(b.x, at.y) if a.y == b.y else db.Point(at.x, b.y)
+        if to != b:
+            if len(rest) == 1 and not free_end:
+                return None
+            if len(rest) > 1 and (rest[1][0] != z or (b.x != rest[1][1].x and b.y != rest[1][1].y)):
+                return None
+        return [(z, at), (z, to)] + rest[1:]
+
+    def _from_point(self, path, free_end=False):
+        """The corners of ``path`` drawn from the last fixed point, where that is off the nodes: its first run moved
+        there, or else joined to it by a short piece."""
+        nodes = self.r.corners(path)
+        (z, a), p = nodes[0], self.point[1]
+        if p == a or z != self.point[0]:
+            return nodes
+        if len(nodes) == 1:
+            return [self.point]                     # the cursor is still there
+        ways = [self._moved(nodes, p, free_end)]
+        for bend in (db.Point(a.x, p.y), db.Point(p.x, a.y)):
+            ways.append([(z, p)] + [(z, bend)] * (bend not in (p, a)) + nodes)
+        return next((way for way in ways if way is not None and self._legal(way)), nodes)
+
+    def _to_wall(self, end, node, cursor, ahead, drawn):
+        """(the corners, the blocked node) of a leg that ends at ``node`` (y, x), its end moved on to where the spacing
+        to a wall beside it is just kept, if ``cursor`` is nearer to that; None to leave the end where it is. ``drawn``:
+        the corners of the leg to a Point, or None."""
+        z, best, at = self.z, None, end
+        c, grid = cursor.to_itype(self.dbu), self.r.grid
+        axes = (0, 1) if ahead is None or ahead[2] != node[1] else (1, 0)           # x first, unless the wall is above
+        for axis in axes:
+            on_node = self._point(*node)
+            if (at.y if axis else at.x) != (on_node.y if axis else on_node.x):
+                continue                            # it goes with the start of the leg
+            want = c.y - at.y if axis else c.x - at.x
+            step = 0
+            if ahead is not None:
+                step = ahead[1] - node[0] if axis else ahead[2] - node[1]
+            held = bool(step)
+            step = step or (want > 0) - (want < 0)
+            beside = (node[0] + step, node[1]) if axis else (node[0], node[1] + step)
+            if not step or not self._inside(*beside) or self.wire_free[(z, *beside)]:
+                continue
+            for d in range(self.r.p - grid, 0, -grid):
+                to = db.Point(at.x, at.y + step * d) if axis else db.Point(at.x + step * d, at.y)
+                corners = drawn(to)
+                if corners is None or corners[-1][1] != to:
+                    break
+                if self._legal(corners):
+                    if held or abs(want - step * d) < abs(want):
+                        best, at = (corners, ahead or (z, *beside)), to
+                    break
+        return best
+
+    def _preview_leg(self, path, prefix=None, finish=False, going_on=None, small=False, corners=None):
+        """The Leg along ``path``, cleaned up; NoRoute where it breaks a rule. ``small``: metal under the minimum area is
+        fine, as the wire may go on from there. ``corners``: where it is drawn, if not on the nodes."""
+        r = self.r
+        corners = corners or r.corners(path)
+        leg = Leg(path=path, finish=finish, going_on=going_on, corners=corners)
         if len(path) < 2:
             return leg
-        r = self.r
-        shapes, _ = r._draw(path)
+        shapes, _ = r._draw(corners)
         own = self.own
         if prefix:
             own = [region + prefix.get(layer.name, db.Region()) for layer, region in zip(r.layers, own)]
@@ -481,7 +778,7 @@ class Wiring:
         combined = dict(prefix or {})
         for name, region in shapes.items():
             combined[name] = combined[name] + region if name in combined else region
-        violations = r._new_violations(combined)
+        violations = [v for v in self._violations(combined, finish, going_on) if not small or " area < " not in v[0]]
         if violations:
             raise NoRoute(violations[0][0])
         leg.shapes = shapes
@@ -516,16 +813,16 @@ class Wiring:
             if not goals and finish:
                 raise NoRoute("no legal landing near the destination")
             z0, p0 = self.point
-            a = self._index(p0)
+            a = self._start()
             lead = self._vias(*a, z0, self.z)
             if lead is None:
                 raise NoRoute("the starting via stack is blocked")
             prefix = [(z0,) + a] + lead
             source = prefix[-1]
-            starting_cuts = r._draw(prefix)[0] if lead else None
+            starting_cuts = r._draw(r.corners(prefix))[0] if lead else None
             if finish:
                 path = prefix[:-1] + self._fixed_search(source, goals, starting_cuts)
-                return MazePreview(self._preview_leg(path, finish=True))
+                return MazePreview(self._preview_leg(path, finish=True, corners=self._from_point(path)))
         except NoRoute as error:
             return MazePreview(message=str(error))
 
@@ -546,7 +843,7 @@ class Wiring:
             try:
                 path = prefix[:-1] + self._fixed_search(source, [junction], starting_cuts, budget=budget)
                 end = next((i + 1 for i, node in enumerate(path) if node in goal_nodes), None)
-                leg = self._preview_leg(path[:end], finish=end is not None)
+                leg = self._preview_leg(path[:end], finish=end is not None, corners=self._from_point(path[:end]))
             except NoRoute as error:
                 if first is None:
                     problem = str(error)
@@ -567,11 +864,12 @@ class Wiring:
                 problem = "continuation: " + str(error)
         return MazePreview(first, message=problem)
 
-    def preview(self, cursor, maze=False):
-        """The Leg from the last fixed point to ``cursor`` (a DPoint)."""
+    def preview(self, cursor, maze=False, land=True, exact=True):
+        """The Leg from the last fixed point to ``cursor`` (a DPoint). ``land``: over metal of the net, end on it.
+        ``exact``: beside a wall, end where the spacing is just kept, off the nodes; else on the node before it."""
         self._ensure(cursor)
-        z0, p0 = self.point
-        a = self._index(p0)
+        z0 = self.point[0]
+        a = self._start()
         lead = [] if z0 == self.z else self._vias(a[0], a[1], z0, self.z)
         if lead is None:
             leg = Leg(ok=False)
@@ -584,7 +882,7 @@ class Wiring:
         # Both the starting piece and the net's other pieces can provide a landing.
         tail = []
         tail_cuts = ()
-        landing = self._landing(cursor, b, lead_cuts=lead_cuts) if self._inside(*b) else None
+        landing = self._landing(cursor, b, lead_cuts=lead_cuts) if land and self._inside(*b) else None
         if landing:
             lb, target = landing
             vias = self._vias(*lb, z, target)
@@ -601,6 +899,11 @@ class Wiring:
             if snapped is None:
                 leg.ok = False
                 return self._dress(leg, [(z0,) + a] + lead)
+            dy, dx = b[0] - snapped[0], b[1] - snapped[1]
+            if dy or dx:                  # the cursor is over a wall: every node nearer to it is too close to one
+                step = (dy > 0) - (dy < 0), (dx > 0) - (dx < 0)
+                leg.ahead = (z, snapped[0] + (step[0] if abs(dy) >= abs(dx) else 0),
+                             snapped[1] + (step[1] if abs(dx) > abs(dy) else 0))
             b = snapped
         if maze:
             blocked_cuts = (tuple(lead_cuts.items()) if lead_cuts else ()) + tail_cuts
@@ -608,14 +911,20 @@ class Wiring:
                 path = self._maze_leg(z, a, b, blocked_cuts=blocked_cuts)
             except NoRoute:
                 leg.ok = leg.finish = False
+                leg.ahead = None
                 return self._dress(leg, [(z0,) + a])
             leg.path = [(z0,) + a] + lead + path + tail
-            result = self.r._geometry(leg.path, self.own, self.others, self.net, self.window)
+            leg.corners = self._from_point(leg.path)
+            result = self.r._geometry(leg.path, self.own, self.others, self.net, self.window, leg.corners)
             leg.shapes = result.shapes
             leg.ok = not result.violations
             leg.boxes = [(name, poly.to_dtype(self.dbu)) for name, reg in leg.shapes.items()
                          for poly in reg.each()]
             return leg
+        if self.slanted and self.can_slant():
+            slanted = self._slanted_leg(a, b, [(z0,) + a] + lead, tail, leg, cursor if exact else None)
+            if slanted is not None:
+                return slanted
         order = self._order(b[0] - a[0], b[1] - a[1])
         best = None
         for o in (order, {"h": "v", "v": "h"}[order]):
@@ -624,16 +933,23 @@ class Wiring:
                 best = nodes
                 break
             if o == order:
-                partial = nodes[:n]
+                partial, ahead = nodes[:n], nodes[n]
         if best is None:
             best = self._detour(z, a, b)
         if best is None:
-            best, leg.ok, leg.finish, tail = partial, False, False, []
-        return self._dress(leg, [(z0,) + a] + lead + best + tail)
+            best, leg.ok, leg.finish, tail, leg.ahead = partial, False, False, [], ahead
+        path = [(z0,) + a] + lead + best + tail
+        corners = self._from_point(path, free_end=not leg.finish and not tail)
+        if exact and best and not leg.finish and not tail:
+            end = self._to_wall(corners[-1][1], path[-1][1:], cursor, leg.ahead,
+                                lambda to: (way := self._moved(corners[::-1], to, False)) and way[::-1])
+            if end is not None:
+                corners, leg.ahead = end
+        return self._dress(leg, path, corners)
 
-    def _dress(self, leg, path):
-        leg.path = path
-        shapes, _ = self.r._draw(path)
+    def _dress(self, leg, path, corners=None):
+        leg.path, leg.corners = path, corners or self._from_point(path)
+        shapes, _ = self.r._draw(leg.corners)
         for name, reg in shapes.items():
             for poly in reg.each():
                 leg.boxes.append((name, poly.bbox().to_dtype(self.dbu)))
@@ -649,16 +965,20 @@ class Wiring:
 
     def commit_leg(self, leg):
         """Insert the preview's first leg at the current grid origin."""
+        if len(leg.path) < 2:                    # nothing to draw: on with the layer it ends on
+            self.z = leg.path[-1][0]
+            return leg
         r = self.r
         self._use()
+        corners = leg.corners or r.corners(leg.path)
         shapes = leg.shapes
         if not shapes:
-            shapes, _ = r._draw(leg.path)
+            shapes, _ = r._draw(corners)
             r._clean(shapes, self.own, self.others)
-        self.violations = r._new_violations(shapes)
+        self.violations = self._violations(shapes, leg.finish, leg.going_on)
         if self.branch is None:
             self.branch = Branch(r.ly, r.top, r.T)
-        handles = self.branch.insert(shapes, r.width, r.centreline(leg.path))
+        handles = self.branch.insert(shapes, r.width, r.centreline(corners))
         names = {l_.name: z for z, l_ in enumerate(r.layers)}
         vias = {v.cut: k for k, v in enumerate(r.vias)}
         for name, shape in handles:
@@ -673,9 +993,8 @@ class Wiring:
                 rule = r.vias[k]
                 r._keep_away(self.via[k], shape.bbox(), rule.half, rule.space)
         self.legs.append((self.point, handles))
-        end = leg.path[-1]
-        self.point = (end[0], self._point(end[1], end[2]))
-        self.z = end[0]
+        self.point = corners[-1]
+        self.z = self.point[0]
         self.done = leg.finish
         return leg
 
@@ -706,8 +1025,11 @@ def landing(router, term):
     for layer in router.layers:
         metal = router._own([net], layer.name)
         inner = metal.sized(-(layer.w // 2))
-        for b in router._boxes(inner if not inner.is_empty() else metal):   # narrower than the wire: on it
+        for piece in slant.pieces(inner if not inner.is_empty() else metal):   # narrower than the wire: on it
+            b = piece.bbox()
             p = db.Point(min(max(at.x, b.left), b.right), min(max(at.y, b.bottom), b.top))
+            if not piece.inside(p):
+                p = slant.apart(db.Polygon(db.Box(p, p).enlarged(1, 1)), piece)[2]
             d = p.distance(at)
             if best is None or d < best[0]:
                 best = (d, p)

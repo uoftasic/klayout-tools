@@ -35,6 +35,7 @@ DECK = """* channel of {model}
 VD d 0 {vds}
 {gate}
 .control
+set num_threads=1
 {ctl}
 .endc
 .end

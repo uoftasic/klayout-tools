@@ -10,18 +10,26 @@ klayout-tools > More tools > Verify (Live DRC is also in the top-level menu):
 | Entry | Key | What it does |
 |---|---|---|
 | DRC visible area | Ctrl+Alt+D | Checks the view. Tier 0 (in-process width/space) at once, then the PDK's KLayout deck in the background. Opens the Marker Browser on "Live DRC" |
-| Live DRC | Ctrl+Alt+L | On/off. Polls the visible geometry every 150 ms. Tier 0 checks the changed area on the first poll that sees an edit. The deck waits for one quiet poll. The checked area is at least 5 um across, plus a 2 um halo. Markers elsewhere stay |
+| Live DRC | Ctrl+Alt+L | On/off. Tier 0 checks the changed area right after an edit made in KLayout or with a tool of this package, and at the latest on the next look at the visible geometry, every 150 ms. The deck waits for one quiet poll. The checked area is at least 5 um across, plus a 2 um halo. Markers elsewhere stay |
 | Clear live DRC markers | | Clears the overlays and Live DRC entries in the Marker Browser. Discards checks already in flight. |
 
 Live updates replace markers near the changed geometry. When a move spans several devices, the old and new
 positions each get a check halo, and markers between them stay as they were. **DRC visible area** checks the
 whole viewport, including pads away from the edit.
 
-Violations show as red markers on the canvas. Zoom in to see short rule names beside them. The Marker Browser
-shows the results
-with categories `T0 <layer> width/space < x` and `T1 <deck rule>`. The
-PDK is the layout's technology, then `$PDK`: sky130A (`sky130A_mr.drc`) and
-gf180mcuD (`gf180mcu.drc`, decks=all,-density, variant D).
+Violations are drawn in red on the canvas: the two edges that are too close, or the outline of the shape where a rule
+reports one. Those that an edit brought have bold edges, until the first edit after the deck has reported them; the
+others have thin ones. Zoom in for the details:
+
+- a label with the measured and the smallest allowed value for tier 0 (`met1 space 0.10 (min 0.14)`), or the short rule
+  name and the measured value for the deck (`m1.2 0.10`). Where labels would overlap, new violations get theirs first;
+- for tier 0, a dashed line, black or white against the background, where one of the two edges would have to be: the one
+  that was drawn or moved last. It is the nearest place that satisfies this rule between these two edges, and says
+  nothing about other shapes near it. A corner-to-corner gap has none, since there are many ways out.
+
+The Marker Browser shows the results with categories `T0 <layer> width/space < x` and `T1 <deck rule>`. A tier-0 entry
+also has the measured value; its category stays the same from check to check. The PDK is the layout's technology, then
+`$PDK`: sky130A (`sky130A_mr.drc`) and gf180mcuD (`gf180mcu.drc`, decks=all,-density, variant D).
 
 The Layout sidebar's **Verify** tab shows when the deck is queued, running, or running in a fresh
 process. If the deck is unavailable, its process fails, or its report is missing or unreadable,
@@ -29,14 +37,48 @@ Verify shows the reason alongside the available results.
 The last completed deck results remain available during a refresh. When refreshed results still
 contain the selected violation, the sidebar keeps it selected without changing the viewport.
 
-![live DRC catching a 0.08 um met1 gap](../img/live_drc.png)
+![Two met2 boxes too close to the wiring of the 5T OTA: the right one was just drawn](../img/live_drc.png)
+
+## Layout limits
+
+A shared tapeout often keeps the top metals for itself or rules out some devices. **klayout-tools > More tools >
+Verify > Layout limits...** sets both for the open layout: the highest metal it may use, and cell names that are not
+allowed (separated by commas, `*` and `?` as wildcards, any case: `*cap_mim*, HW_FET`). A MIM capacitor whose top plate
+is contacted above the highest metal is outside the limits too: with met3 as the highest metal, sky130A's
+`cap_mim_m3_1`, which needs met4.
+
+| Tool | With limits set |
+|---|---|
+| Route tool, Route all, Move with routing and the other routing tools | Stop at the highest metal |
+| Flight lines | End on metals up to the highest one; a terminal only above it is listed as having no routing access |
+| VIA_STACK, VIA_WALL | The form shows the error icon on a top metal above the limit. The cell is still drawn |
+| Via wall around selection, Metal mesh | The wall goes up to the highest metal or its usual top, whichever is lower; a mesh layer above the limit is refused |
+| Place cell | Leaves out generator cells that are not allowed |
+| Import, Update from schematic | Place a device that is not allowed, and list it in the report |
+| Live DRC, DRC visible area | Mark shapes above the highest metal, the cuts leading to them, and devices that are not allowed (`T0 limits: ...`) |
+
+The limits are one undo step and are saved with the layout, under `limits` in its sidecar (`<layout>.kt.json`), which is
+also written for a layout without a schematic. RTL hardening does not read them: the straps of a hardened block above
+the highest metal are marked like any other shape. From Python:
+
+```python
+from klayout_tools import pdk
+from klayout_tools.schematic.session import Session
+from klayout_tools.verify import limits
+
+table = pdk.get("sky130A")
+Session().set_limits(layout, table, "met3", ["*cap_mim*"], path="top.gds")     # writes top.gds.kt.json
+limits.check(layout, cell, table)                                              # [(rule, shape)], the whole cell
+```
 
 ## How a check works
 
 1. **Clip.** `clip.py` flattens the area plus the halo into a temporary
    cell.
 2. **Tier 0.** `tier0.py` runs Region width/space checks, in a few
-   milliseconds.
+   milliseconds. They measure as both decks do, corner to corner too
+   (Euclidian): two squares diagonally apart, or a neck between two inner
+   corners.
 3. **Tier 1.** The GUI writes the clip as GDS and sends it to one persistent
    `klayout -b` process per PDK. Each request runs the PDK deck from scratch
    inside that process. If the worker fails, the GUI retries with a fresh
@@ -46,7 +88,11 @@ contain the selected violation, the sidebar keeps it selected without changing t
    layout causes those.
 5. **Dirty area.** `core/dirty.py` XORs the view's geometry against the
    previous snapshot. KLayout has no "layout changed" event, so polling
-   the geometry catches every kind of edit.
+   the geometry catches every kind of edit. `core/edits.py` saves the wait
+   for most of them: KLayout's editor hooks tell of a box, path, polygon or
+   instance drawn, moved or partially edited, its Edit menu of undo, delete,
+   paste and the like, and the tools of this package of their own edits.
+   Scripts are left to the polling.
 
 ## Design rules
 
@@ -81,8 +127,9 @@ On the routed OTA, introduce and remove a metal spacing error. Measure from each
 or clearing. Repeat at five edits per second and report the 95th-percentile latency and the actual update rate.
 Time each engine separately to see which checks can sustain that rate.
 
-1. **Tier 0 at once (implemented).** A 150 ms poll leaves time for clipping, checking and painting within the
-   200 ms target. Tier 0 runs while the deck is busy and prepares its clip in memory.
+1. **Tier 0 at once (implemented).** Tier 0 runs when an edit is told of, and a 150 ms poll leaves time for clipping,
+   checking and painting within the 200 ms target for the others. It runs while the deck is busy and prepares its clip
+   in memory.
 2. **A persistent deck worker (implemented).** The GUI keeps a `klayout -b` process per PDK and submits one
    clip at a time. On both PDKs, the same process reproduced the fresh-process reports for a gap,
    its repair and the reopened gap.
@@ -101,6 +148,22 @@ appear/clear transitions at 5.04 Hz. Tier 0 p95 was 145 ms, with a 181 ms maximu
 marker publication in the offscreen GUI.
 With the worker enabled, all 40 updates arrived at 4.97 Hz, with 155 ms p95 and a 218 ms maximum.
 
+From the click that ends a box drawn with KLayout's Box tool, or from Edit > Undo, to the tier-0 markers and to the end
+of the connectivity check, in the GUI under Xvfb (40 edits each, median and 95th percentile, Dec 26, 2026, KLayout
+0.30.14):
+
+| | Polling only | Told of the edit |
+|---|---|---|
+| 5T OTA, tier 0 | 91 ms, 155 ms | 42 ms, 55 ms |
+| 5T OTA, tier 0 after Undo | 96 ms, 155 ms | 55 ms, 68 ms |
+| 5T OTA, connectivity | 250 ms, 300 ms | 33 ms, 41 ms |
+| Buck, tier 0 | 352 ms, 432 ms | 379 ms, 581 ms |
+| Buck, connectivity | 455 ms, 542 ms | 108 ms, 764 ms |
+
+On the buck, finding out where the edit was takes about 250 ms of this, because the whole visible layout is flattened
+for it (VER-2); the connectivity check now comes first. A connectivity check that takes longer than 100 ms still waits
+for a quiet poll, so that a burst of edits costs one check.
+
 | PDK | KLayout fresh, including startup | KLayout warm, deck and report | Magic warm, read/check/report |
 |---|---|---|---|
 | sky130A | 3.1–4.4 s | 0.86–0.90 s | 2–3 ms |
@@ -117,16 +180,10 @@ QT_QPA_PLATFORM=offscreen PDK=sky130A LV_BENCH_OUT=/tmp/live-drc-timing.json \
   klayout -e -rm pymacros/klayout_tools.lym -rm tools/verify/benchmark_gui.py
 ```
 
-**Markers that say more, without new colours.** The layers already use most colours, so:
+**Markers.** Red stays the only colour, because the layers already use most of them. What a marker says beyond its place
+is in the line width (new or old), the dashed line and the label; `verify/marks.py` has the geometry.
 
-- the tier as the line style: tier 0 (fast, provisional) dashed, the deck (confirmed) solid;
-- each marker in the colour of the layer it is about (as the layer list shows it), with a bold hatch and a red
-  halo, so the offending layer reads at a glance;
-- Implemented short rule labels (`m1.2`, `via.4a`) next to markers when zoomed in. The Marker Browser keeps
-  the full text.
-
-**While moving.** The native KLayout Move commits its geometry on release. Live DRC sees that edit on the next
-poll. [Move Routed](routing.md#move-routed) previews a linked device and route changes on a copy of the layout
+**While moving.** The native KLayout Move commits its geometry on release, and Live DRC checks it then. [Move Routed](routing.md#move-routed) previews a linked device and route changes on a copy of the layout
 using local routing checks. On commit, live DRC checks the edited areas as usual. Verification of Move Routed
 on working layouts is deferred.
 
@@ -167,17 +224,45 @@ against the linked schematic, or prompts for a SPICE/CDL reference in Manual mod
 for device extraction and comparison. The status bar reports the outcome, elapsed time, and run directory.
 That directory holds the JSON report, stderr log and, for DRC, the marker database.
 
-Run the SKY130 OTA examples from the repository root. The temporary LVS reference adapts this fixture's
-dimensions to RustLVS by using explicit micrometre suffixes and per-finger widths with `nf=2`.
+RustLVS reads a reference netlist differently from netgen and the KLayout decks: a W or L without a unit is in
+metres, and W is the width of one finger. The PDK netlists give microns without a unit and W as the total of all
+fingers. So RustLVS gets a converted copy in its run directory (`rustlvs_reference.spice`), for a linked schematic, a
+netlist picked in Manual mode and the command below alike:
+
+- W and L get their units, from `.option scale` when the netlist sets one, and W is divided by `nf`. Expressions are
+  worked out; one that names parameters is passed on in the same terms.
+- Transistors keep W, L, `nf` and `m` only. A block's own W is left alone.
+- Files the reference includes are copied in.
+- When the reference uses standard cells it does not define, the PDK's CDL for their library goes along, converted
+  the same way (`stdcells.cdl`, passed as `--cell-cdl`).
+
+The reference itself is not changed. A netlist that already gives W per finger is not recognised as such and would be
+divided again. A parameter in microns where others have a unit (`WN=4` beside `WN=4u`) stops the run with the device's
+name. IHP netlists are passed on as they are.
+
+The checks run with the layout's own technology. RustLVS refuses a layout whose technology differs from its linked
+schematic's.
+
+On the reference designs (RustEDA a8486dd), RustLVS agrees with netgen on `ota5t` and `buck` (sky130A) and on
+`twophase` (standard cells). It does not on the others, for reasons in RustLVS:
+
+| Design | RustLVS | Why |
+|---|---|---|
+| `bandgap`, `ldo` (sky130A) | unverified | no model for `sky130_fd_pr__res_xhigh_po_0p35` |
+| `ldo` (gf180mcuD) | unverified | no model for `ppolyf_u_1k` |
+| `ota5t`, `buck` (gf180mcuD) | mismatch | each nfet's body is extracted as a net of its own, not the substrate |
+| `ota_miller`, `cdac6` | mismatch | the MIM capacitors are not extracted, and their two plates become one net |
+| `buck_hw` | mismatch | SW and PGND are extracted as one net through the HW_FET waffle |
+| `buck_ctrl`, `mixed_top` | mismatch | no black boxes: it extracts the hardened RTL macro's transistors, which the reference leaves as an empty subcircuit |
+| `ota5t_cc` | mismatch | it keeps the dummy devices, which only the KLayout deck drops |
+
+Run the SKY130 OTA examples from the repository root:
 
 ```sh
 PYTHONPATH=python python3 -m klayout_tools.verify.rust drc designs/ota5t/sky130A/ota5t.gds \
   --top ota5t --pdk sky130A
-ref=$(mktemp --suffix=.spice)
-sed -E 's/L=([0-9.]+) /L=\1u /; s/W=4 nf=2/W=2u nf=2/; s/W=2 nf=2/W=1u nf=2/' \
-  designs/ota5t/sky130A/ota5t.spice > "$ref"
 PYTHONPATH=python python3 -m klayout_tools.verify.rust lvs designs/ota5t/sky130A/ota5t.gds \
-  --top ota5t --pdk sky130A --schematic "$ref"
+  --top ota5t --pdk sky130A --schematic designs/ota5t/sky130A/ota5t.spice
 ```
 
 Use `--work DIR` to place the run directory under a specific parent. The command returns 0 for clean or matched,
@@ -186,5 +271,4 @@ Use `--work DIR` to place the run directory under a specific parent. The command
 In seven sequential rounds on this SKY130 OTA, RustDRC took a median of 0.125 s (range 0.083–0.271 s)
 and RustLVS took 0.183 s (range 0.097–0.281 s). Magic DRC took 1.095 s and Magic extraction plus Netgen
 took 0.619 s. The runs used the same GDS and included process startup and report handling. RustDRC's rule
-coverage differs from the sign-off decks. The GF180 OTA still mismatched in RustLVS, with 11 extracted nets
-and 8 schematic nets.
+coverage differs from the sign-off decks.

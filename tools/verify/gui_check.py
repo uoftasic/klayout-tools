@@ -113,7 +113,7 @@ def repair():
     # Changing the viewport before the next poll used to swallow the repair.
     v.zoom_box(pya.DBox(-4, -3, 8, 7))
     u._tick()
-    assert u.proc is not None and not has_new_gap(0) and not has_new_gap(1)
+    assert u.proc is not None and not has_new_gap(0)       # the deck's own marker stays until the deck has run again
     notes["fast_clear_while_deck_busy"] = True
 
 

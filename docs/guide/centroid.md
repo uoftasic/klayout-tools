@@ -25,6 +25,8 @@ the library browser and set:
 | Common centroid | "nearest when exact is impossible, with a warning" (default) or "exact only: refuse otherwise". See [Near common centroid](#near-common-centroid) |
 | Dummies | full ring, left/right columns, or none |
 | Gap x, Gap y | space between unit bounding boxes. Use 0 for automatic spacing. Routed arrays also reserve room for their wires |
+| Overlap individual guard rings on axes with zero gap | aligns and electrically joins the facing rails of the units' own guard rings |
+| Metal1 over individual guard rings | adds a metal1 strap and contacts to the sky130A unit guards, including overlapping rails. GF180MCU-D guards already use metal1 |
 | Seed | for the optimized style |
 | Labels | on by default: each unit gets a text with its device name (`A`, `B`, ..., `dummy`) at its centre |
 | Mismatch inputs | optional effective unit area and pair coefficients, for example `area=1 avt=3 abeta=1` |
@@ -71,6 +73,11 @@ What gets drawn (`matching.arrays.propose`):
   least two per device whose fingers are wide enough for the array's routing tracks. For example, two W 4 devices
   become `A:2,B:2` units of W 2.
 - **Pattern and dummies.** The pattern is optimized, with a ring of dummy units.
+- **Connections.** Make reads them from the devices' nets. Shared sources are one pin `S`, shared gates one pin
+  `G`, and a device whose gate is on its own drain (a diode-connected mirror reference) has no gate pin: its
+  drain pin `A_D` is the gate net. A mirror of `XM3` (diode) and `XM4` has the pins `A_D`, `B_D`, `S` and `B`.
+  Two diode-connected devices, or gates that differ, keep a gate pin per device. A schematic update that
+  changes these connections reports the array as broken, so split and make it again.
 - **Sources and dummies.** If the devices share a source, it is one pin `S` and the dummies are tied to it.
   Otherwise each device gets its own `<letter>_S` pin, and the dummies get pin `DUM` on the body net.
 - **Trunks.** The met3 trunks run over the units, so the array takes no area beyond them; left of the array
@@ -89,16 +96,17 @@ The link keeps the schematic's devices and adds the array as an instance of its 
 are the array's labels on the members' nets: `A_D`, `A_G`, `S`, `B`. The connectivity check, Route all, Move
 with routing and the [constraint checker](constraints.md#the-checker-mat-2) take it as one device. The checker
 measures each member from its own letter's units, so a common-centroid group made as an array passes.
-KLayout LVS leaves out the dummies, because their source, gate and drain are on one net
+LVS leaves out the dummies in both engines, because their source, gate and drain are on one net
 ([lvs.md](lvs.md)), so the layout matches a schematic without them.
 
 - **Split matched array** puts the devices back as their own PCells where the array was, every copy of a
   multiplied one.
 - **Q** on the array edits how it looks: pattern, unit fingers, gaps. Changing what sets its pins (`devices`,
-  `source`, `dummy_tie`, `array_ring`, `route`) is reported as a parameter difference against the link. Split
-  and make it again instead.
+  `source`, `gate`, `diode`, `dummy_tie`, `array_ring`, `route`) is reported as a parameter difference against the
+  link. Split and make it again instead.
 - **Update from schematic** keeps the arrays, with their pins on the new net names. It reports an array whose
-  device changed size or left the schematic, so you can split it and make it again.
+  device changed size, changed a shared source or gate connection, changed its diode connection, or left the
+  schematic, so you can split it and make it again.
 
 The reference design `designs/ota5t_cc` is the 5T OTA built this way: import, arrays from its constraint file,
 placement, Route all. It is clean in KLayout DRC, Magic DRC and KLayout LVS (`tests/matching/test_arrays.py`;
@@ -226,6 +234,10 @@ sensitivity. Global process corners are evaluated in circuit simulation.
   grid that keeps diffusion, tap, poly, the cuts and the metals of
   neighbouring units at their spacing. It is computed from how far inside
   the unit's bounding box each layer sits; the table is in `rules.py`, built from the shared table `klayout_tools.pdk`.
+- **Individual guard-ring overlap.** Enable **Overlap individual guard rings on axes with zero gap**
+  for compatible contacted rectangular rings on sky130A or gf180mcuD units. A zero gap aligns the
+  facing rails so adjacent units share a guard connection. Give an axis a positive gap to space
+  the rings apart on that axis. Routed resistor arrays retain the space between rows for their buses.
 - **Wells and implants.** Nwell, nsdm, psdm, npc, lvtn, hvtp, hvi and
   hvntm gaps narrower than their spacing are bridged with fill shapes in
   the array cell. Fill never overlaps the opposite implant.
@@ -296,6 +308,21 @@ wires an array of MOS units:
   alone, and the trunks go left of it; the row tracks cross the ring on met2. The units then sit in a ring of
   their own, and the trunks can be reached from the left without crossing it on met3. Checked like the others:
   KLayout and Magic DRC clean, netgen LVS matches with `B` as the body pin (n and p units).
+- **Connections.** Pick a **Connections preset** in the form, or set the fields it fills:
+
+  | Preset | Sources | Gates | Pins |
+  |---|---|---|---|
+  | diff pair / common source | shared (`S`) | a pin per device | `S`, `A_D`, `A_G`, `B_D`, `B_G` |
+  | current mirror | shared (`S`) | one net, the first device diode-connected | `S`, `A_D` (also every gate), `B_D` |
+  | common gate / cascode | one per device | shared (`G`) | `G`, `A_S`, `A_D`, `B_S`, `B_D` |
+  | diode-connected devices | one per device | each on its own drain | `A_S`, `A_D`, `B_S`, `B_D` |
+
+  **Gates** "one common gate" joins every device's gate on `G`, and the router then needs one gate track a row
+  instead of two, so a row can hold more than two devices. **Diode-connected devices** (letters, e.g. `A`) put
+  that device's gate on its own drain net `<dev>_D` and drop its gate pin; with a common gate the one diode
+  device sets the net of all gates. Two diode-connected devices on a common gate are refused, since they would
+  short their drains. Checked (`tests/matching/test_router.py`): a 1:3 mirror and a common-gate pair with
+  separate sources, clean in KLayout's deck and netgen LVS matches.
 - **Dummies.** Each dummy gets a met1 plate over all its pins
   (D = G = S, so it is off), tied to the common source or to `DUM`.
 - **Limits.** At most two devices per row share the two gate tracks. The

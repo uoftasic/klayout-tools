@@ -134,7 +134,7 @@ def _save_on_design_save(view, index):
     was_dirty = _state["dirty"].get(key, False)
     _state["dirty"][key] = was_dirty or cv.is_dirty()
     sdl = _state["sdl"]
-    ln = sdl.session.link(cv.layout(), path) if sdl is not None else None
+    ln = sdl.session.file_link(cv.layout(), path) if sdl is not None else None
     if ln is None or last == stamp:
         return
     # First sight of this file: write the link only when it is not this file's yet (a layout imported into
@@ -195,10 +195,35 @@ def _before_commit(view):
         pass
 
 
-def _hook_commit():
-    """Run ``_before_commit`` in every ``LayoutView.commit()`` made from Python (every klayout-tools edit)."""
+def _before_transaction(view):
+    """Give each design of ``view`` its overlay layout before an edit begins. Adding a layout to a view makes KLayout
+    drop the undo history, so an edit made before the first tick could not be undone after it."""
+    if _state["busy"]:
+        return
+    _state["busy"] = True
+    try:
+        for i in range(view.cellviews()):
+            layout = view.cellview(i).layout()
+            if not is_overlay(layout) and overlay_store.cellview_index(view, layout) is None:
+                ensure(view, i)
+    except RuntimeError:
+        pass
+    finally:
+        _state["busy"] = False
+
+
+def _hook_edits():
+    """Run ``_before_transaction`` and ``_before_commit`` in every ``LayoutView.transaction()`` and ``commit()`` made
+    from Python (every klayout-tools edit)."""
     if getattr(pya.LayoutView.commit, "_kt_hooked", False):
         return
+    begin = pya.LayoutView.transaction
+
+    def transaction(view, *args):
+        if not view.is_transacting():
+            _before_transaction(view)
+        return begin(view, *args)
+    pya.LayoutView.transaction = transaction
     original = pya.LayoutView.commit
 
     def commit(view):
@@ -214,7 +239,7 @@ def install(sdl):
     _state["sdl"] = sdl
     if mw is None or _state["timer"] is not None:
         return
-    _hook_commit()
+    _hook_edits()
     timer = pya.QTimer(mw)
     timer.interval = TICK_MS
     timer.timeout = tick

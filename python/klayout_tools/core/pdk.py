@@ -21,6 +21,11 @@ def name(technology):
     return pdk if pdk in NAMES else None
 
 
+def technology(pdk, names):
+    """The one of KLayout's technology ``names`` that stands for ``pdk`` ("gf180mcu" for gf180mcuD), else ``pdk``."""
+    return next((n for n in names if name(n) == pdk), pdk)
+
+
 def technology_of(obj):
     """The technology name of a string, a CellView, a Layout or a LayoutView (its active cell view); None if it
     has none."""

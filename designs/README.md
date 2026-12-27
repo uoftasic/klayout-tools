@@ -31,7 +31,7 @@ it on every pull request that touches `designs/`.
 |---|---|---|---|---|---|---|---|
 | `ota5t` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `ota5t` | gf180mcuD | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
-| `ota5t_cc` | sky130A | clean | clean | match | skipped | unchanged | 2026-12-02 `09b35c3e` |
+| `ota5t_cc` | sky130A | clean | clean | match | match | unchanged | 2026-12-25 `2fbb80c0` |
 | `ldo` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
 | `ldo` | gf180mcuD | clean | clean | match | match | unchanged | 2026-12-03 `704c0f82` |
 | `buck` | sky130A | clean | clean | match | match | unchanged | 2026-12-02 `09b35c3e` |
@@ -133,8 +133,8 @@ enough for one trunk per net:
 
 ![The input-pair array with its trunks left of the units, and over them](../docs/img/designs/cc_trunks.png)
 
-**Checked.** No opens or shorts. KLayout DRC and Magic DRC are clean, and KLayout LVS matches the schematic, which
-has no dummies: before comparing, the deck drops every transistor whose source, gate and drain are on one net
+**Checked.** No opens or shorts. KLayout DRC and Magic DRC are clean, and both LVS engines match the schematic, which
+has no dummies: before comparing, every transistor whose source, gate and drain are on one net is dropped
 ([lvs.md](../docs/guide/lvs.md)). The constraint checker finds nothing: each device is measured by its own letter's
 units, so the pair and the mirror are common-centroid, and their symmetry about the column's axis holds. Move with
 routing moves an array with its wiring (`tests/matching/test_arrays.py`; the GUI steps in
@@ -446,8 +446,9 @@ Monte Carlo parameters run 20 iterations on the schematic and 5 on the layout; t
 
 What does not run on the layout:
 
-- `bandgap --source rcx`: Magic segfaults in `extract do resistance` on the bandgap (upstream finding 38). The layout
-  column is `--source pex`, Magic's extraction with capacitance only.
+- `bandgap --source rcx`: Magic segfaults in `extract do resistance` on the bandgap (upstream finding 38; fixed in
+  Magic 8.3.719, which the pinned image does not have yet). The layout column is `--source pex`, Magic's extraction
+  with capacitance only.
 - The Magic-extracted `mixed_top` lists its ports with `AIN` last where the schematic has it first, and CACE's
   testbench connects them by position, so it ran with the clock and the input swapped (15 errors). After CACE's first
   extraction, `tools/sim/subckt_order.py designs/rtl_box/sky130A/cace_netlist/rcx/mixed_top.spice

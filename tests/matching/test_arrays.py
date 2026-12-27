@@ -76,6 +76,51 @@ class TestArrays(unittest.TestCase):
         with self.assertRaisesRegex(arrays.ArrayError, "two or more"):
             arrays.propose(sc, ["XM1"], ly, top)
 
+    def test_mirror_connections(self):
+        """XM3 is diode-connected and shares its gate with XM4: one common gate, no gate pins, A_D on the gate."""
+        from klayout_tools.matching import arrays
+        from klayout_tools.schematic import check, terminals
+        s, ly, top, gds = self._import(os.path.join(CC, "ota5t_cc.spice"), "ota5t_cc")
+        sc = s.link(ly, gds, top)["sidecar"]
+        self.assertEqual(arrays.connections(sc, {"A": "XM3", "B": "XM4"}), ("common", "common", "A"))
+        self.assertEqual(arrays.connections(sc, {"A": "XM1", "B": "XM2"}), ("common", "separate", ""))
+        p = arrays.propose(sc, ["XM3", "XM4"], ly, top)
+        self.assertEqual((p["params"]["gate"], p["params"]["diode"]), ("common", "A"))
+        self.assertEqual(p["terminals"], {"A_D": "N1", "B_D": "VOUT", "S": "VDD", "B": "VDD"})
+        name, inst = s.make_array(ly, top, ["XM3", "XM4"], gds)
+        sc = s.link(ly, gds, top)["sidecar"]
+        found = {t.name for t in terminals.terminals(ly, top, sc, self.T) if t.instance == name}
+        self.assertEqual(found, {"A_D", "B_D", "S", "B"})
+        self.assertFalse(check.check(ly, top, sc, self.T).shorts)
+
+    def test_refuses_incompatible_connection_overrides(self):
+        from klayout_tools.matching import arrays
+        from klayout_tools.schematic.importer import instances_by_name
+
+        s, ly, top, gds = self._import(os.path.join(CC, "ota5t_cc.spice"), "ota5t_cc")
+        before = set(instances_by_name(top))
+        for params in ({"gate": "common"}, {"connection": "mirror"}, {"diode": "A,B"}):
+            with self.subTest(params=params), self.assertRaisesRegex(arrays.ArrayError, "linked schematic"):
+                s.make_array(ly, top, ["XM1", "XM2"], gds, params=params)
+            self.assertEqual(set(instances_by_name(top)), before)
+
+    def test_comma_separated_diodes_have_no_gate_pins(self):
+        from klayout_tools.matching import arrays
+
+        sidecar = {"instances": {n: {"terminals": {"D": n, "G": n, "S": "VSS"}} for n in ("M1", "M2")}}
+        pins = arrays.terminals(sidecar, {"A": "M1", "B": "M2"}, "common", diode="A,B")
+        self.assertEqual(pins, {"A_D": "M1", "B_D": "M2", "S": "VSS"})
+
+    def test_update_keeps_arrays_made_before_connections(self):
+        """An array saved without gate/diode parameters (a design made earlier) is not called broken."""
+        s, ly, top, gds = self._import(os.path.join(CC, "ota5t_cc.spice"), "ota5t_cc")
+        s.make_array(ly, top, ["XM3", "XM4"], gds)
+        params = s.link(ly, gds, top)["sidecar"]["instances"]["XM3+XM4"]["params"]
+        for k in ("gate", "diode"):
+            params.pop(k)
+        rep = s.update(ly, top, os.path.join(CC, "ota5t_cc.spice"), gds)
+        self.assertEqual(rep["arrays_broken"], {})
+
     def test_too_narrow_for_the_tracks(self):
         """The plain 5T OTA's mirror (W 2) can't be cut into units wide enough for the array's three tracks."""
         from klayout_tools.matching import arrays

@@ -13,7 +13,9 @@ New here? Run `python3 -m klayout_tools doctor` (or **klayout-tools > Check inst
 [5T OTA tutorial](docs/guide/tutorial-ota5t.md). [Limits and workarounds](docs/guide/limits.md) lists what works on which
 PDK, the known problems with a way round them, and the steps still done by hand.
 
-For headless use, the [scripting guide](docs/guide/scripting.md) covers plain Python, gdsfactory and gLayout.
+For headless use, the [scripting guide](docs/guide/scripting.md) covers plain Python, gdsfactory and gLayout, and
+[one command](docs/guide/target.md) runs all the checks of a cell from a file. [Another](docs/guide/tinytapeout.md) puts a cell on a Tiny Tapeout
+analog tile.
 
 The **Route** tool is the one toolbar button. The top-level **klayout-tools** menu lists the schematic-driven steps (Import
 schematic, Update from schematic, Check connectivity, Route all flight lines, Label ports, Live connectivity, Live
@@ -34,7 +36,7 @@ settings, pins, harden, run status).
 | Check connectivity (Ctrl+Alt+K) | Opens, shorts and floating terminals against the schematic; yellow flight lines, each named with its net, join the pieces of each open net; says when the schematic changed since the last import |
 | Show selection in xschem | The selected device, or the net of the selected wire, selected or highlighted in a running xschem (its rc file sets `xschem_listen_port`) |
 | Make matched array from selection, Make matched arrays from constraints, Split matched array | Two or more imported transistors (a pair, a mirror) replaced by one routed common-centroid CC_ARRAY that the check, router, Move and LVS take as one device ([centroid.md](docs/guide/centroid.md#in-a-schematic-driven-layout-matched-arrays)) |
-| Live connectivity | Refreshes flight lines and connectivity results on the first 150 ms poll that sees an edit |
+| Live connectivity | Refreshes flight lines and connectivity results right after an edit |
 | Update from schematic (ECO)... | The changed schematic re-imported onto the placed and routed layout: placement and routing stay, the report lists added, removed, changed and renamed devices and nets |
 | **Route** tool (toolbar) | Wire by hand, Altium-style: click on metal, the wire follows the cursor with one bend (around obstacles where it must), click for corners, `1` `2` `3` to change metal (vias added), click on the net's other metal to finish. Ctrl+click a flight line to have the router draw it, Shift+click for its whole net. Every wire is legal by construction against the rule table |
 | Select room, Copy room..., Make block from room | Rooms (one per block instance of a hierarchical schematic, after PCB tools' rooms): select a room with its devices and wires to move it as one; repeat one room's placement and wiring onto the other instances of its block, as is or mirrored; turn a laid-out room into a block cell placed for every instance. A block that has its own cell (imported from its own schematic) is placed as that cell at import, and LVS compares block by block |
@@ -46,7 +48,8 @@ settings, pins, harden, run status).
 [extraction.md](docs/guide/extraction.md)): live DRC (width and space in-process as you draw, then the PDK's DRC
 deck on the visible or just-edited area, sky130A and gf180mcuD), on-demand LVS with a list of mismatches in the
 sidebar, **Sign off** with Magic DRC and netgen LVS in the background, parasitic extraction with kpex (RC or C netlist and a per-net summary), the power ERC
-([erc.md](docs/guide/erc.md): latch-up, floating wells and gates, SOA), and **Save tapeout GDS…**, a copy
+([erc.md](docs/guide/erc.md): latch-up, floating wells and gates, device voltages over their ratings, also
+over a simulation), and **Save tapeout GDS…**, a copy
 without the overlay layers.
 
 **Libraries** (Instance browser):
@@ -64,9 +67,9 @@ The dropdown and Layout sidebar bring generator placement, selection tools, DRC,
 to the front. Place a generator with **Place cell…**, edit its parameters with **Q**, and draw wires and
 labels using KLayout's editing tools.
 
-**Flatten selected instances…** opens KLayout's flatten dialog for the selected instances. To flatten
-all instances inside a cell, use **Edit > Cell > Flatten Cell**. Keep a PCell instance if you want to
-continue editing its generator parameters.
+**Flatten selected instances** flattens the selected instances into their parent cell, all levels, as one
+undo step. To flatten all instances inside a cell, use **Edit > Cell > Flatten Cell**. Keep a PCell instance if
+you want to continue editing its generator parameters.
 
 **Run LVS against netlist…** compares the active cell with a SPICE or CDL reference containing a
 `.subckt` definition. Choose the reference file when you run the check. Manual mode is off by default,
@@ -134,7 +137,7 @@ for development, check out both repositories and link them into the Salt folder:
 
 ```sh
 git clone https://github.com/uoftasic/klayout-magic-pcells.git /foss/designs/klayout-magic-pcells
-git -C /foss/designs/klayout-magic-pcells checkout v0.6.4        # the version grain.xml names
+git -C /foss/designs/klayout-magic-pcells checkout v0.6.5        # the version grain.xml names
 git clone https://github.com/uoftasic/klayout-tools.git /foss/designs/klayout-tools
 mkdir -p ~/.klayout/salt
 ln -sfn /foss/designs/klayout-magic-pcells ~/.klayout/salt/klayout-magic-pcells
@@ -148,7 +151,8 @@ RustDRC and RustLVS from the pinned RustEDA revision. This needs Rust 1.100 or n
 or newer. If you already built both checkers, run `scripts/install.sh --rust-from /path/to/RustEDA` to register
 them with your existing KLayout installation. Both options register the binaries in `KLAYOUT_HOME` so KLayout
 can find them when launched from the desktop. The usual Live DRC, Run LVS, and Sign off commands retain
-their existing engines. Find the optional checks under **More tools → Verify → Experimental Rust**.
+their existing engines. Find the optional checks under **More tools → Verify → Experimental Rust**. RustLVS
+agrees with netgen on 3 of the 14 reference designs; the guide lists why it differs on the others.
 [Rust verification guide](docs/guide/live-drc.md#experimental-rust-checks)
 
 Optional: `scripts/third_party.sh` adds two adopted plugins (instance browser, instance freeze). Importing a
@@ -157,30 +161,18 @@ Optional: `scripts/third_party.sh` adds two adopted plugins (instance browser, i
 
 ## Tests
 
-Inside an IIC-OSIC-TOOLS container, with klayout-magic-pcells checked out next to this repository (or `KMP_REPO`
-pointing at it):
+[TESTING.md](TESTING.md) covers how to run the tests, what they cover and how to add one. From a clean clone, on
+any Linux machine with Docker:
 
 ```sh
-scripts/check.sh              # fast tier: about 90 s, no Magic, netgen, ngspice, xschem or GUI runs
-scripts/check.sh schematic route    # named suites
-scripts/check.sh full         # every suite and tests/verify
-scripts/check.sh -j 2 full    # two test modules at a time instead of four (-j 1: one at a time)
+scripts/test_in_docker.sh              # the fast tier, in the pinned iic-osic-tools 2026.11 image
+scripts/test_in_docker.sh full         # every suite and tests/verify, with a JUnit summary in out/logs
 ```
 
-`scripts/check.sh` sets `PDK=sky130A KMP_PDKS=sky130A KMP_PDK=sky130A` (the container's default PDK is
-IHP SG13G2, which the tests don't use) and runs the test modules four at a time (`-j`, or `KT_JOBS`). The
-modules that start an X server take turns, and each PDK deck, kpex, ngspice or CACE run gets two threads or
-jobs (`KT_DECK_THREADS`), so a run uses about eight cores. It prints each suite's time and skip count, then the skipped tests by name,
-kills any process a module left running, and removes the temporary files of the modules that passed;
-`scripts/check.sh times` times every module on its own, to revise the fast tier. By hand, one suite is
-`python3 -m unittest discover -s tests/<suite> -t .` with those variables set.
-
-`tests/gui` runs KLayout under Xvfb and skips without klayout-tools in `~/.klayout/salt` (`scripts/check.sh` links both
-checkouts there when nothing of that name is installed, as in the pinned image); tests needing xschem,
-Magic, netgen or a PDK skip without them. `scripts/test_power.sh` and `scripts/test_plugins.sh` run the suites in
-the pinned image. GitHub Actions runs the suites on pull requests that touch code, designs, tests, or CI
-configuration, and on manual dispatch (`.github/workflows/plugins.yml`). `tests/kmp.py` finds
-klayout-magic-pcells and loads the few test helpers borrowed from it.
+Inside an IIC-OSIC-TOOLS container, `scripts/check.sh` takes the same arguments. GitHub Actions runs the fast tier
+on every push and pull request, and the full suite nightly and on pull requests labelled `full-tests`
+(`.github/workflows/plugins.yml`). `tests/kmp.py` finds klayout-magic-pcells and loads the few test helpers
+borrowed from it.
 
 ## Docs and plan
 

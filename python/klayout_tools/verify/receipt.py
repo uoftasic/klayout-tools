@@ -8,14 +8,17 @@
 * ``drc``: per engine, ``{"violations": n, "rules": {rule: count}}``, or ``{"error": text}`` when the run failed;
 * ``lvs``: per engine, ``{"matched": bool}`` (KLayout adds ``circuits``), ``{"error": text}``, or
   ``{"skipped": reason}`` for an engine left out on purpose;
+* ``template``: with a cell template (``verify.template``), ``{"violations": n, "rules": {rule: count}}`` or an error,
+  and the template among the ``inputs``;
 * ``versions``: klayout-tools, its git revision, KLayout, Magic, netgen and the image (``KMP_IMAGE``, which
   ``scripts/in_image.sh`` sets to the pinned digest);
-* ``passed``: every DRC run clean and every LVS run matched (a skipped engine does not count against it).
+* ``passed``: every DRC run clean, every LVS run matched and the template, if any, met (a skipped engine does not count against it).
 
 Paths inside the repository are written relative to it, so receipts committed next to a design read the same
 on every machine. ``tools/verify/audit.py`` reads them into the health table in ``designs/README.md``.
 
-    python3 -m klayout_tools.verify.receipt GDS TOP SCHEMATIC [--pdk sky130A] [--blackbox NAME] [--out FILE]
+    python3 -m klayout_tools.verify.receipt GDS TOP SCHEMATIC [--pdk sky130A] [--blackbox NAME] [--template FILE]
+        [--out FILE]
 """
 
 import argparse
@@ -98,12 +101,16 @@ def passed(receipt):
     lvs = receipt.get("lvs", {})
     if any(drc.get(e) is None for e in DRC_ENGINES) or any(lvs.get(e) is None for e in LVS_ENGINES):
         return False
+    if "template" in receipt and receipt["template"].get("violations") != 0:
+        return False
     return (all(drc[e].get("violations") == 0 for e in DRC_ENGINES)
             and all("skipped" in lvs[e] or lvs[e].get("matched") is True for e in LVS_ENGINES))
 
 
-def build(design, pdk, top, gds, schematic, drc, lvs, blackboxes=(), root=REPO, now=None):
-    """A receipt from results already in hand (``drc``/``lvs``: {engine: result} as described above)."""
+def build(design, pdk, top, gds, schematic, drc, lvs, blackboxes=(), root=REPO, now=None,
+          template=None, template_result=None):
+    """A receipt from results already in hand (``drc``/``lvs``: {engine: result} as described above; ``template``: the
+    template file, with its ``template_result``)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     receipt = {
         "schema": SCHEMA,
@@ -117,6 +124,9 @@ def build(design, pdk, top, gds, schematic, drc, lvs, blackboxes=(), root=REPO, 
         "lvs": lvs,
         "versions": versions(),
     }
+    if template:
+        receipt["inputs"]["template"] = file_record(template, root)
+        receipt["template"] = template_result
     receipt["passed"] = passed(receipt)
     return receipt
 
@@ -146,46 +156,60 @@ def read(path):
     return receipt
 
 
-def signoff(gds, top, schematic, work, pdk="sky130A", *, design=None, blackboxes=(), skip=None, out=None,
-            root=REPO):
-    """Run both DRCs and both LVS engines on ``gds`` and return the receipt (written to ``out`` if given).
-
-    A run that raises is recorded as an error rather than stopping the others. ``skip`` maps an LVS engine to the
-    reason it is left out (``{"netgen": "..."}``)."""
+def run_drc(gds, top, work, pdk="sky130A"):
+    """{engine: result} of both DRC engines; a run that raises is recorded as an error."""
     from klayout_tools.verify import signoff as so
-
-    skip = dict(skip or {})
-    unknown = set(skip) - set(LVS_ENGINES)
-    if unknown:
-        raise ValueError("unknown LVS engine to skip: %s" % ", ".join(sorted(unknown)))
-    work = os.path.abspath(work)
-    drc, lvs = {}, {}
+    out = {}
     for engine, run in (("klayout", so.klayout_drc), ("magic", so.magic_drc)):
         folder = os.path.join(work, engine + "_drc")
         os.makedirs(folder, exist_ok=True)
         try:
-            drc[engine] = drc_result(run(gds, top, folder, pdk))
+            out[engine] = drc_result(run(gds, top, folder, pdk))
         except Exception as exc:  # noqa: BLE001 - recorded in the receipt
-            drc[engine] = _error(exc)
-    if "klayout" in skip:
-        lvs["klayout"] = {"skipped": skip["klayout"]}
-    else:
+            out[engine] = _error(exc)
+    return out
+
+
+def run_lvs(gds, top, schematic, work, pdk="sky130A", blackboxes=(), skip=None):
+    """{engine: result} of both LVS engines, but those ``skip`` ({engine: reason}) leaves out."""
+    from klayout_tools.verify import signoff as so
+    skip = dict(skip or {})
+    unknown = set(skip) - set(LVS_ENGINES)
+    if unknown:
+        raise ValueError("unknown LVS engine to skip: %s" % ", ".join(sorted(unknown)))
+    out = {}
+    for engine, run in (("klayout", so.klayout_lvs), ("netgen", so.netgen_compare)):
+        if engine in skip:
+            out[engine] = {"skipped": skip[engine]}
+            continue
         try:
-            matched, info = so.klayout_lvs(gds, top, schematic, os.path.join(work, "klayout_lvs"), pdk,
-                                           blackboxes=blackboxes)
-            lvs["klayout"] = {"matched": bool(matched), "circuits": info["circuits"]}
+            matched, info = run(gds, top, schematic, os.path.join(work, engine + "_lvs"), pdk, blackboxes=blackboxes)
+            out[engine] = {"matched": bool(matched)}
+            if engine == "klayout":
+                out[engine]["circuits"] = info["circuits"]
         except Exception as exc:  # noqa: BLE001
-            lvs["klayout"] = _error(exc)
-    if "netgen" in skip:
-        lvs["netgen"] = {"skipped": skip["netgen"]}
-    else:
+            out[engine] = _error(exc)
+    return out
+
+
+def signoff(gds, top, schematic, work, pdk="sky130A", *, design=None, blackboxes=(), skip=None, out=None,
+            root=REPO, template=None):
+    """Run both DRCs and both LVS engines on ``gds`` and return the receipt (written to ``out`` if given).
+
+    A run that raises is recorded as an error rather than stopping the others. ``skip`` maps an LVS engine to the
+    reason it is left out (``{"netgen": "..."}``). ``template``: a cell template file the layout has to fit."""
+    work = os.path.abspath(work)
+    lvs = run_lvs(gds, top, schematic, work, pdk, blackboxes, skip)
+    drc = run_drc(gds, top, work, pdk)
+    fits = None
+    if template:
+        from klayout_tools.verify import template as template_check
         try:
-            matched, _ = so.netgen_compare(gds, top, schematic, os.path.join(work, "netgen_lvs"), pdk,
-                                           blackboxes=blackboxes)
-            lvs["netgen"] = {"matched": bool(matched)}
+            fits = drc_result(template_check.counts(template_check.check_file(template, gds, top)[2]))
         except Exception as exc:  # noqa: BLE001
-            lvs["netgen"] = _error(exc)
-    receipt = build(design or top, pdk, top, gds, schematic, drc, lvs, blackboxes, root)
+            fits = _error(exc)
+    receipt = build(design or top, pdk, top, gds, schematic, drc, lvs, blackboxes, root, template=template,
+                    template_result=fits)
     if out:
         write(out, receipt)
     return receipt
@@ -200,6 +224,7 @@ def main(argv=None):
     ap.add_argument("--design", help="design name in the receipt (default: TOP)")
     ap.add_argument("--blackbox", action="append", default=[], help="macro compared by its pins (repeatable)")
     ap.add_argument("--skip-netgen", metavar="REASON", help="leave netgen out, with this reason")
+    ap.add_argument("--template", help="a cell template (YAML) the layout has to fit")
     ap.add_argument("--work", help="folder for the runs (default: a temporary folder)")
     ap.add_argument("--out", help="receipt file (default: <gds folder>/<top>.signoff.json)")
     a = ap.parse_args(argv)
@@ -207,7 +232,7 @@ def main(argv=None):
     skip = {"netgen": a.skip_netgen} if a.skip_netgen else None
     with tempfile.TemporaryDirectory(prefix="signoff_") as tmp:
         r = signoff(a.gds, a.top, a.schematic, a.work or tmp, a.pdk, design=a.design, blackboxes=a.blackbox,
-                    skip=skip, out=out)
+                    skip=skip, out=out, template=a.template)
     print("%s %s/%s: %s -> %s" % ("PASS" if r["passed"] else "FAIL", r["design"], r["pdk"], summary(r), out))
     return 0 if r["passed"] else 1
 
@@ -233,6 +258,8 @@ def cell(result, kind):
 def summary(receipt):
     parts = ["%s DRC %s" % (e, cell(receipt["drc"].get(e), "drc")) for e in DRC_ENGINES]
     parts += ["%s LVS %s" % (e, cell(receipt["lvs"].get(e), "lvs")) for e in LVS_ENGINES]
+    if "template" in receipt:
+        parts.append("template %s" % cell(receipt["template"], "drc"))
     return ", ".join(parts)
 
 

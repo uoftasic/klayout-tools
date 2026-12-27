@@ -49,6 +49,9 @@ class TestGf180Arrays(unittest.TestCase):
         cases = {
             "gfcc_ring": ({"unit": "gf180mcu_magic/nfet_03v3", "unit_params": "w=5 l=1 nf=2 guard=1",
                            "devices": "A:4,B:4"}, set()),
+            "gfcc_overlap": ({"unit": "gf180mcu_magic/nfet_03v3", "unit_params": "w=5 l=1 nf=2 guard=1",
+                              "devices": "A:2,B:2", "override": "AB/BA", "dummies": "none",
+                              "overlap_guards": True}, set()),
             # tapless pfets: only the tap-distance rule DF.13_LV
             "gfcc_none": ({"unit": "gf180mcu_magic/pfet_03v3", "unit_params": "w=5 l=1 nf=2 guard=0",
                            "devices": "A:2,B:2", "dummies": "none"}, {"DF.13_LV"}),

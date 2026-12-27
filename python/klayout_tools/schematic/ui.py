@@ -29,11 +29,12 @@ the view and the marker browser.
 import contextlib
 import errno
 import os
+import time
 
 import pya
 
 from klayout_tools import pdk as pdk_rules
-from klayout_tools.core import actions, overlay_store, overlays
+from klayout_tools.core import actions, edits, overlay_store, overlays, props
 from klayout_tools.core.busy import working
 
 from klayout_tools.core import dirty
@@ -48,7 +49,8 @@ ACTION_IDS = {
     "sdl_eco": "schematic.eco", "sdl_clear": "schematic.clear",
     "sdl_room_outlines": "rooms.outlines", "sdl_room_select": "rooms.select", "sdl_room_copy": "rooms.copy",
     "sdl_room_block": "rooms.make_block", "sdl_room_reconnect": "rooms.reconnect",
-    "sdl_abut": "rooms.abut", "sdl_chain": "rooms.chain", "sdl_place_in_row": "rooms.place_in_row",
+    "sdl_abut": "rooms.abut", "sdl_chain": "rooms.chain", "sdl_fold": "rooms.fold",
+    "sdl_place_in_row": "rooms.place_in_row",
     "sdl_well_group": "rooms.well_group", "sdl_place_again": "rooms.place_again", "sdl_room_fit": "rooms.fit",
     "sdl_device_setup": "schematic.device_setup",
     "sdl_array_make": "matching.make_array", "sdl_array_constraints": "matching.from_constraints",
@@ -57,6 +59,7 @@ ACTION_IDS = {
 }
 RDB_NAME = "SDL connectivity"
 TICK_MS = 150
+QUICK_MS = 100          # a check up to this long follows an edit at once; a longer one waits for a quiet tick
 FOLLOW_MS = 300          # SCH-1: polling xschem while it answers
 FOLLOW_IDLE_MS = 3000    # ... and while it does not (no xschem, or no listen port)
 LISTEN_IDLE_MS = 500     # SCH-9: while xschem-tools has a connection open, check it for idle and unsent replies
@@ -64,6 +67,15 @@ MAX_LIVE_UM = 2000.0          # larger cells also get a hierarchy size check
 MAX_LARGE_CELL_OBJECTS = 2000
 FILTER = "xschem schematics and netlists (*.sch *.spice *.spc *.sp *.cir *.net *.cdl);;xschem schematics (*.sch);;" \
          "SPICE netlists (*.spice *.spc *.sp *.cir *.net);;CDL netlists (*.cdl);;All files (*)"
+
+
+RECONNECT = "Wires that no longer fit: More tools > Route > Reconnect changed devices"
+
+
+def _has_wires(cv):
+    """Whether the cell of a view holds wires the router drew (they stay where they are when a device is drawn again)."""
+    return any(props.route_ownership(shape) is not None for li in cv.layout().layer_indexes()
+               for shape in cv.cell.shapes(li).each())
 
 
 def _small_hierarchy(layout, cell):
@@ -105,12 +117,13 @@ class SdlUI:
         self.app = pya.Application.instance()
         self.mw = self.app.main_window()
         self.session = sess.Session(write_on_change=False)      # the sidecar is written on design save (PLT-5)
-        self.markers, self.net_labels = [], []
+        self._clear_lines()
         self.room_markers = []
         self._room_joined = {}        # (layout, cell, room) -> nets joined across its edge at Select room (SCH-5)
         self.short_markers = []       # Locate short's path, until the next check
         self.room_overlay = None
         self.show_rooms = False
+        self.carried = (frozenset(), pya.DVector(), None)   # devices drawn elsewhere for now, how far off (``carry``)
         self.show_conn = True         # "Show connectivity": flight lines and markers drawn (the check still runs)
         self.show_names = False       # "Show device names": each linked instance's schematic name on it
         self.name_markers = []
@@ -119,6 +132,7 @@ class SdlUI:
         self.prev = None
         self.prev_key = None
         self.settling = False         # an edit was seen; check on the next quiet tick
+        self.check_ms = 0             # how long the last check took
         self.paused_context = None
         self.timer = pya.QTimer(self.mw)
         self.timer.interval = TICK_MS
@@ -167,6 +181,7 @@ class SdlUI:
                  ("sdl_room_fit", "Fit room to devices", None, lambda: self.fit_rooms()),
                  ("sdl_abut", "Abut selected transistors", None, lambda: self.abut()),
                  ("sdl_chain", "Chain selected transistors in a row", None, lambda: self.chain()),
+                 ("sdl_fold", "Fold transistors to a height…", None, lambda: self.fold()),
                  ("sdl_place_in_row", "Place standard cells in rows…", None, lambda: self.place_in_row()),
                  ("sdl_device_setup", "Device setup…", None, lambda: self.device_setup()),
                  ("sdl_array_make", "Make matched array from selection", None, lambda: self.make_array()),
@@ -198,6 +213,7 @@ class SdlUI:
             a.on_triggered = cb
             actions.register(ACTION_IDS[name], a)
             self._actions.append(a)
+        edits.watch(self._edited)
         if self.follow:
             self.follow_timer.start()
         self.start_listener()
@@ -250,7 +266,11 @@ class SdlUI:
         pya.MessageBox.info("Schematic-driven layout", sess.report_text(rep) + note, pya.MessageBox.Ok)
         self.check(show_browser=False)
 
-    def check(self, show_browser=True):
+    def check(self, show_browser=True, seen=None):
+        """Check connectivity and draw the result. ``seen``: the ``_live_state`` the live check has just taken; other
+        callers' edits are then not checked a second time by the live check."""
+        started = time.monotonic()
+        self.settling = False
         v, cv = self._view()
         if v is None:
             return None
@@ -270,6 +290,10 @@ class SdlUI:
         self.last = res
         self.last_context = (id(v), cv.index(), cv.cell.cell_index())
         self._publish(v, cv, res, show_browser)
+        self.check_ms = 1000 * (time.monotonic() - started)
+        if self.live:
+            self.prev_key, self.prev = seen or self._live_state(v, cv, ln)
+        edits.happened()                     # most tools check right after their edit: Live DRC looks now, too
         return res
 
     def update(self):
@@ -297,7 +321,8 @@ class SdlUI:
             return
         finally:
             v.commit()
-        pya.MessageBox.info("Schematic-driven layout", sess.report_text(rep), pya.MessageBox.Ok)
+        note = "\n\n" + RECONNECT if (rep.get("updated") or rep.get("rewired")) and _has_wires(cv) else ""
+        pya.MessageBox.info("Schematic-driven layout", sess.report_text(rep) + note, pya.MessageBox.Ok)
         self.check()
 
     # -- messages from xschem-tools (SCH-9, SCH-10; docs/contracts/xschem/messages.md) ----------------------
@@ -668,7 +693,7 @@ class SdlUI:
         if ln is None:
             return None
         layout, top = cv.layout(), cv.cell
-        names = [] if path else self._selected_names(v, cv)
+        names = [] if path else self.selected_names(v, cv)
         if not names and path is None:
             path = self._room_of_selection(v, cv) or self._ask_room(rooms.read(layout, top), "Place again")
             if path is None:
@@ -784,7 +809,7 @@ class SdlUI:
             return [g for g in groups if g["devices"].strip()]
 
         def from_selection(*_):
-            names = list(dict.fromkeys(base_name(n) for n in self._selected_names(v, cv)))
+            names = list(dict.fromkeys(base_name(n) for n in self.selected_names(v, cv)))
             setup.groups = read()
             try:
                 setup.add(names)
@@ -982,7 +1007,7 @@ class SdlUI:
         if ln is None:
             return None
         data, layout, top = ln["sidecar"], cv.layout(), cv.cell
-        names = rooms.members(data, path) if path else self._selected_names(v, cv)
+        names = rooms.members(data, path) if path else self.selected_names(v, cv)
         if not names:
             path = self._room_of_selection(v, cv) or self._ask_room(rooms.read(layout, top), "Shared well and taps")
             if path is None:
@@ -1017,7 +1042,7 @@ class SdlUI:
         v, cv, ln = self._array_link()
         if v is None:
             return None
-        names = names or self._selected_names(v, cv)
+        names = names or self.selected_names(v, cv)
         title = "Chain transistors" if chain else "Abut transistors"
         if len(names) < 2 or (not chain and len(names) != 2):
             self.mw.message("SDL: select %s linked transistors" % ("two or more" if chain else "two"), 5000)
@@ -1047,6 +1072,53 @@ class SdlUI:
         self.mw.message("SDL: %s: %s" % (title.lower(), text), 10000)
         return rep
 
+    def fold(self, names=None, limit=None):
+        """The selected transistors (or ``names``; with none selected, every linked one of the cell) drawn with the
+        fingers that make each at most ``limit`` um high (asked when None): one undo step, then the check."""
+        from . import fold
+        v, cv, ln = self._array_link()
+        if v is None:
+            return None
+        title = "Fold transistors to a height"
+        names = names or self.selected_names(v, cv) or None
+        devices, skipped = fold.foldable(cv.cell, ln["sidecar"], names)
+        if not devices:
+            self.mw.message("SDL: select linked transistors (none in %s)" % ("the selection" if names else "this cell"),
+                            5000)
+            return None
+        if limit is None:
+            now = sorted(fold.height(inst) for inst in devices.values())
+            limit = pya.InputDialog.ask_double(
+                title, "%d transistor%s, now %s um high with their guard rings.\nMaximum height, um:" % (
+                    len(now), "s" if len(now) > 1 else "",
+                    "%.2f" % now[0] if now[-1] - now[0] < 0.005 else "%.2f to %.2f" % (now[0], now[-1])),
+                round(now[len(now) // 2] + 0.005, 2), 2)
+            if limit is None:
+                return None
+        rep = None
+        v.transaction(title)
+        try:
+            rep = fold.fold(cv.layout(), cv.cell, ln["sidecar"], pdk_rules.get(ln["pdk"]), names, limit)
+        except (ValueError, RuntimeError) as e:
+            self._error(title, e)
+        finally:
+            v.commit()
+        if rep is None:
+            return None
+        self.check(show_browser=False)
+        parts = ["%d folded" % len(rep["folded"]), "%d fit as they are" % len(rep["kept"])]
+        if rep["too_tall"]:
+            parts.append("too high at any number of fingers: " + ", ".join(
+                "%s (%.2f um)" % kv for kv in sorted(rep["too_tall"].items())[:3]))
+        if rep["skipped"]:
+            parts.append("left out: " + ", ".join("%s (%s)" % kv for kv in sorted(rep["skipped"].items())[:3]))
+        if rep["overlaps"]:
+            parts.append("now overlapping, use Place again: " + ", ".join("%s-%s" % o for o in rep["overlaps"][:3]))
+        elif rep["folded"] and _has_wires(cv):
+            parts.append(RECONNECT)
+        self.mw.message("SDL: " + "; ".join(parts), 10000)
+        return rep
+
     # -- standard cells in rows (schematic.stdcells, SCH-4) -------------------------------------------------------
     def place_in_row(self, names=None, rows=None):
         """The selected standard cells (or ``names``; with none selected, every linked standard cell of the cell)
@@ -1058,7 +1130,7 @@ class SdlUI:
             return None
         title = "Place standard cells in rows"
         specs = ln["sidecar"]["instances"]
-        names = names or self._selected_names(v, cv) or sorted(
+        names = names or self.selected_names(v, cv) or sorted(
             n for n, spec in specs.items() if spec.get("kind") == stdcells.KIND)
         names = [n for n in names if specs.get(n, {}).get("kind") == stdcells.KIND]
         if not names:
@@ -1087,7 +1159,7 @@ class SdlUI:
         return rep
 
     # -- matched arrays (matching.arrays) --------------------------------------------------------------------
-    def _selected_names(self, view, cv):
+    def selected_names(self, view, cv):
         """Linked instance names of the selected top-level instances."""
         from . import importer
         out = []
@@ -1147,7 +1219,7 @@ class SdlUI:
         v, cv, ln = self._array_link()
         if v is None:
             return None
-        names = names or self._selected_names(v, cv)
+        names = names or self.selected_names(v, cv)
         if len(names) < 2:
             self.mw.message("Matched array: select two or more transistors (Shift+click), or use Make matched "
                             "arrays from constraints", 8000)
@@ -1219,7 +1291,7 @@ class SdlUI:
             return None
         have = sorted(arrays.placed(cv.cell, ln["sidecar"]))
         if name is None:
-            name = next((n for n in self._selected_names(v, cv) if n in have), None)
+            name = next((n for n in self.selected_names(v, cv) if n in have), None)
         if name is None:
             if not have:
                 self.mw.message("Matched array: this cell has none", 5000)
@@ -1291,7 +1363,7 @@ class SdlUI:
         return what, found
 
     def clear(self):
-        self.markers, self.net_labels = [], []
+        self._clear_lines()
         self.short_markers = []
         self.mw.message("SDL: flight lines cleared", 2000)
 
@@ -1396,7 +1468,8 @@ class SdlUI:
         self.show_conn = bool(self.a_show.is_checked())
         v = self.mw.current_view()
         if not self.show_conn:
-            self.markers, self.net_labels, self.short_markers = [], [], []
+            self._clear_lines()
+            self.short_markers = []
             self.mw.message("SDL: connectivity hidden (Show connectivity to draw it again)", 4000)
         elif v is not None and self.last is not None and v.active_cellview().cell is not None:
             cv = v.active_cellview()
@@ -1405,13 +1478,18 @@ class SdlUI:
             else:
                 self.check(show_browser=False)
 
-    def _draw(self, view, res):
+    def _clear_lines(self):
+        """Take away what the last check drew."""
         self.markers, self.net_labels = [], []
+        self.flights = []             # the flight lines: (marker, index in net_labels, ends, the ends' instances)
+
+    def _draw(self, view, res):
+        self._clear_lines()
         self.short_markers = []
         if not self.show_conn:
             return
         for net, lines in sorted(res.opens.items()):
-            for p, q in lines:
+            for (p, q), ends in zip(lines, res.pairs[net]):
                 m = pya.Marker(view)
                 m.set(pya.DEdge(p, q))
                 m.color = 0xffd000
@@ -1422,9 +1500,12 @@ class SdlUI:
                 label = pya.Marker(view)
                 label.color = label.frame_color = 0xb08800
                 self.markers.append(label)
+                self.flights.append((m, len(self.net_labels), (p, q), tuple(t.instance for t in ends)))
                 self.net_labels.append((label, net, pya.DPoint((p.x + q.x) / 2, (p.y + q.y) / 2)))
         self._watch_zoom(view)
         self._size_labels(view)
+        if self.carried[0]:
+            self.carry(*self.carried)
         for box in res.short_regions:
             m = pya.Marker(view)
             m.set(box)
@@ -1464,6 +1545,29 @@ class SdlUI:
             m.vertex_size = 6
             self.markers.append(m)
 
+    def lines_end_on(self, boxes):
+        """Whether the flight lines drawn still end on the devices ``boxes`` ({name: DBox}): not after an edit that the
+        check hasn't seen (an undo with live connectivity off)."""
+        return all(boxes[owner].enlarged(0.001, 0.001).contains(at)
+                   for _, _, ends, owners in self.flights for at, owner in zip(ends, owners) if owner in boxes)
+
+    def carry(self, names=(), by=None, boxes=None):
+        """Draw the flight lines with their ends on the devices ``names`` moved by ``by`` (a DVector, um), as the last
+        check found them; without arguments, back where they were. For a move that isn't made yet (RTE-19). ``boxes``
+        ({name: DBox}): the devices go without their wires, so a line that ends on a wire outside its box stays."""
+        before = self.carried[0]
+        self.carried = (frozenset(names), by or pya.DVector(), boxes)
+        now, by, _ = self.carried
+        for marker, k, ends, owners in self.flights:
+            if not any(o in now or o in before for o in owners):
+                continue
+            p, q = (at + by if owner in now and (boxes is None or boxes[owner].enlarged(0.001, 0.001).contains(at))
+                    else at for at, owner in zip(ends, owners))
+            marker.set(pya.DEdge(p, q))
+            label, net, _ = self.net_labels[k]
+            self.net_labels[k] = (label, net, pya.DPoint((p.x + q.x) / 2, (p.y + q.y) / 2))
+            self._size_label(*self.net_labels[k])
+
     LABEL_PX = 12          # flight-line net names: their height on screen
 
     def _size_labels(self, view=None):
@@ -1472,12 +1576,15 @@ class SdlUI:
         if view is None or not self.net_labels:
             return
         mag = view.viewport_trans().mag or 1.0
-        size = self.label_size = self.LABEL_PX / mag
-        for marker, net, at in self.net_labels:
-            t = pya.DText(net, pya.DTrans(pya.DVector(at.x, at.y)))
-            t.size = size
-            t.halign, t.valign = pya.HAlign.HAlignCenter, pya.VAlign.VAlignBottom
-            marker.set(t)
+        self.label_size = self.LABEL_PX / mag
+        for label in self.net_labels:
+            self._size_label(*label)
+
+    def _size_label(self, marker, net, at):
+        t = pya.DText(net, pya.DTrans(pya.DVector(at.x, at.y)))
+        t.size = self.label_size
+        t.halign, t.valign = pya.HAlign.HAlignCenter, pya.VAlign.VAlignBottom
+        marker.set(t)
 
     def _watch_zoom(self, view):
         if not hasattr(self, "_zoom_views"):
@@ -1494,8 +1601,8 @@ class SdlUI:
         if self.follow:
             self.follow_timer.interval = FOLLOW_MS
             self.follow_timer.start()
-            self.mw.message("Following xschem's selection (xschem needs set xschem_listen_port in its xschemrc)",
-                            5000)
+            self.mw.message("Following xschem's selection (xschem needs the xschem-tools add-on, or "
+                            "set xschem_listen_port, in its xschemrc)", 5000)
         else:
             self.follow_timer.stop()
 
@@ -1655,7 +1762,12 @@ class SdlUI:
             label.text_frame_enabled = False
             self.room_markers.append(label)
 
-    def _tick(self):
+    def _edited(self):
+        if self.live:
+            self.timer.start()
+            self._tick(edited=True)
+
+    def _tick(self, edited=False):
         from klayout_tools.core import busy
         if busy.active():                    # a step is running (its popup is painting): next turn
             return
@@ -1688,30 +1800,31 @@ class SdlUI:
         self.paused_context = context
         if link is None or paused:
             if self.prev_key is not None:
-                self.markers, self.net_labels = [], []
+                self._clear_lines()
                 self.last = None
             self.prev = self.prev_key = None
             return
-        sidecar = link["sidecar"]
-        key = (id(v), cv.index(), cell.cell_index(), id(sidecar))
+        key, state = self._live_state(v, cv, link)
+        fresh = key != self.prev_key or self.prev is None        # a new cell, view or link: check at once
+        changed = state != self.prev
+        self.prev_key, self.prev = key, state
+        if changed and not fresh and not (edited and self.check_ms <= QUICK_MS):
+            # Edited: wait for a quiet tick, so a burst of edits costs one check, not one per tick. Right after an
+            # edit that KLayout or a tool told of (``core.edits``) a quick check doesn't wait.
+            self.settling = True
+        elif changed or fresh or self.settling:
+            self.check(show_browser=False, seen=(key, state))
+
+    @staticmethod
+    def _live_state(view, cv, link):
+        """(what is being watched, what the live check last saw of it)."""
+        ly, cell, sidecar = cv.layout(), cv.cell, link["sidecar"]
         # A cheap fingerprint, not a flattened snapshot: this runs every tick, also when nothing changed.
         geometry = dirty.fingerprint(ly, cell)
         # Port label edits can change the checked nets (a huge top cell is fingerprinted without its texts).
         ports = chk.port_terminals(ly, cell, set(sidecar.get("ports", [])), pdk_rules.get(link["pdk"]))
         labels = sorted((p.name, p.layer, p.at.x, p.at.y) for p in ports)
-        previous = self.prev
-        self.prev = geometry, labels
-        if key != self.prev_key or previous is None:
-            # A new cell, view or link: check at once.
-            self.prev_key = key
-            self.settling = False
-            self.check(show_browser=False)
-        elif previous != self.prev:
-            # Edited: wait for a quiet tick, so a burst of edits costs one check, not one per tick.
-            self.settling = True
-        elif self.settling:
-            self.settling = False
-            self.check(show_browser=False)
+        return (id(view), cv.index(), cell.cell_index(), id(sidecar)), (geometry, labels)
 
 
 _instance = None

@@ -1,7 +1,7 @@
 """Dirty areas: what changed in a view since the last look.
 
 ``fingerprint`` is the cheap first question (did anything change at all?), asked
-on every poll; ``snapshot`` and ``changed``/``affected`` flatten and merge the
+on every poll; ``snapshot`` and ``changed``/``difference`` flatten and merge the
 geometry to say where, and are worth their cost only once the fingerprint moved.
 """
 
@@ -61,9 +61,14 @@ def changed(before, after, dbu):
     return None if bb.empty() else bb.to_dtype(dbu)
 
 
-def affected(before, after, halo, dbu):
-    """Changed geometry plus its DRC halo, preserving gaps between edit locations."""
+def difference(before, after):
+    """The changed geometry of all layers, a Region."""
     area = db.Region()
     for shapes in _differences(before, after):
         area += shapes
-    return area.sized(int(round(halo / dbu)))
+    return area
+
+
+def affected(edit, halo, dbu):
+    """Changed geometry (``difference``) plus its DRC halo, preserving gaps between edit locations."""
+    return edit.sized(int(round(halo / dbu)))

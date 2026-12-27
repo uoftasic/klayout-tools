@@ -38,8 +38,9 @@ def send(command, port_=None, host="localhost", timeout=TIMEOUT):
     try:
         s = socket.create_connection((host, port_ or port()), timeout=timeout)
     except OSError as e:
-        raise XschemUnavailable("xschem is not listening on port %d. Open the schematic in xschem with "
-                                "'set xschem_listen_port %d' in its xschemrc" % (port_ or port(), port_ or port())) from e
+        raise XschemUnavailable("xschem is not listening on port %d. Open the schematic in xschem with the "
+                                "xschem-tools add-on hooked into its xschemrc (it listens on 127.0.0.1), or with "
+                                "'set xschem_listen_port %d' in the xschemrc" % (port_ or port(), port_ or port())) from e
     try:
         s.sendall((command + "\n").encode())
         s.shutdown(socket.SHUT_WR)

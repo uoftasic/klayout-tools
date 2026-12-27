@@ -3,9 +3,10 @@
 * "DRC visible area" (Ctrl+Alt+D): tier 0 at once, then the PDK deck in a
   background QProcess; the results go to the marker database "Live DRC"
   (shown in the Marker Browser) and as red markers on the canvas.
-* "Live DRC" (Ctrl+Alt+L, checkable): poll for edits, check tier 0 on the
-  first changed tick and start the deck after one quiet tick. Views
-  larger than MAX_VIEW_UM on a side are skipped.
+* "Live DRC" (Ctrl+Alt+L, checkable): poll for edits (``core.edits`` tells
+  of most of them at once), check tier 0 on the first changed tick and
+  start the deck after one quiet tick. Views larger than MAX_VIEW_UM on a
+  side are skipped.
 * "Live RustDRC": run RustDRC on a snapshot of the
   active cell after edits settle.
 * "Clear live DRC markers".
@@ -14,9 +15,9 @@
 import shutil
 
 import pya
-from klayout_tools.core import actions, threads
+from klayout_tools.core import actions, colours, edits, threads
 
-from . import deck, dirty, engine, pdk, results, rust, tapeout
+from . import deck, dirty, engine, marks, pdk, results, rust, tapeout
 from .worker import DeckWorker
 
 RDB_NAME = "Live DRC"
@@ -24,6 +25,13 @@ TICK_MS = 150
 MAX_VIEW_UM = 300.0
 MIN_AREA_UM = 5.0
 LABEL_MIN_PX_PER_UM = 12
+LABEL_CHAR_PX = 8               # about the width of a character of a label
+LABEL_PX = 16                   # the height a label takes
+MANY = 1000                     # an edit that brings more violations at once: which edge it drew is not kept
+TARGET_MIN_PX = 4               # a line where an edge has to be is drawn this far or farther from the edge
+RED = 0xff0000
+WIDTH, NEW_WIDTH = 2, 4         # of a violation's edges, and of those the last edit brought, px
+DASHED = 2                      # KLayout's line style
 
 
 class LiveDRC:
@@ -36,6 +44,11 @@ class LiveDRC:
         self.pending = {}             # per-cell deck requests waiting for the running deck
         self.markers = []
         self.labels = []
+        self.targets = []             # where the edges of the violations in view have to be, with the labels
+        self.edit = None              # what changed since the deck last reported, a Region; None: not known
+        self.edit_over = False        # the deck has reported it: the next edit starts a new one
+        self.new = set()              # the markers (``marks.key``) that these edits brought
+        self.legal = {}               # tier-0 markers that an edit brought: where the edge it drew has to be
         self.label_view = None
         self.label_results = {}
         self.live = False
@@ -88,6 +101,7 @@ class LiveDRC:
         actions.register("verify.drc_live_rust", self.a_rust)
         actions.register("verify.drc_clear", c)
         actions.register("verify.save_tapeout", t)
+        edits.watch(self._edited)
 
     # -- running -----------------------------------------------------------------
     def _view(self):
@@ -158,9 +172,9 @@ class LiveDRC:
         self.proc.start(self.job["cmd"][0], self.job["cmd"][1:])
 
     def _run_rust(self, view, cv, key, fingerprint):
-        technology = pdk.current(cv.technology)
         work = None
         try:
+            technology = rust.layout_pdk(cv)
             work = rust.work_dir()
             gds = work / "layout.gds"
             cmd = rust.command("drc", gds, cv.cell.name, technology, work)
@@ -194,7 +208,7 @@ class LiveDRC:
         if job.get("stale") or not self.rust_live or view != self.mw.current_view() or not self._current_cell(view, key):
             return
         cv = view.active_cellview()
-        if view.is_transacting() or job["fingerprint"] != dirty.fingerprint(cv.layout(), cv.cell):
+        if view.is_transacting() or job["fingerprint"] != self._rust_fingerprint(cv):
             self.rust_waiting = True
             return
         try:
@@ -296,13 +310,34 @@ class LiveDRC:
         out = self.known.setdefault(key, {})
         dbu = cv.layout().dbu
         for tier, markers in res.items():
+            before = out.get(tier)
             if tier == results.RUST_TIER:
                 out[tier] = markers        # RustDRC checked the entire cell
-                continue
-            keep = [(r, s) for r, s in out.get(tier, [])
-                    if not (s.bbox().touches(win) and results.in_scope(s, scope, dbu))]
-            out[tier] = keep + [(r, s) for r, s in markers if results.in_scope(s, scope, dbu)]
+                new = markers if before is not None else ()
+                self.new = {k for k in self.new if k[0] != tier}
+            else:
+                keep = [(r, s) for r, s in before or ()
+                        if not (s.bbox().touches(win) and results.in_scope(s, scope, dbu))]
+                found = [(r, s) for r, s in markers if results.in_scope(s, scope, dbu)]
+                out[tier] = keep + found
+                new = marks.brought_of(found, self.edit, dbu)
+            if new:
+                known = {marks.key(tier, *m) for m in before or ()}
+                new = {k: m for m in new if (k := marks.key(tier, *m)) not in known}
+                self.new |= set(new)
+            if tier == 0 and self.legal:
+                still = {marks.key(tier, *m) for m in out[tier]}
+                self.legal = {k: edge for k, edge in self.legal.items() if k in still}
+            if tier == 0 and 0 < len(new) <= MANY:
+                self.legal.update((k, marks.target(*m, self.edit, dbu)) for k, m in new.items())
         return out
+
+    def _note_edit(self, edit):
+        """An edit (what it changed, a Region; None: not known) joins those the deck has not reported yet."""
+        if self.edit_over or self.edit is None or edit is None:
+            self.edit, self.new, self.edit_over = edit, set(), False
+        else:
+            self.edit += edit
 
     def _publish(self, view, cv, window, res, final=False, show_browser=False, scope=None):
         name = cv.cell.name
@@ -323,22 +358,17 @@ class LiveDRC:
                             for tier, markers in sorted(res.items())) or "clean"
         if final:
             self.runs += 1
+            self.edit_over = True
             summary = self.deck_notice.get(self._key(view, cv), summary)
         self.mw.message("Live DRC%s: %s" % ("" if final else " (quick check)", summary), 5000)
 
     def _draw(self, view, res):
         self.markers = []
         for tier, markers in res.items():
-            for _, shape in markers:
-                m = pya.Marker(view)
-                try:
-                    m.set(shape)
-                except Exception:
-                    m.set(shape.bbox())
-                m.color = 0xff0000
-                m.line_width = 2
-                m.vertex_size = 0
-                self.markers.append(m)
+            for rule, shape in markers:
+                new = bool(self.new) and marks.key(tier, rule, shape) in self.new
+                for part in marks.edges(shape):
+                    self.markers.append(self._marker(view, part, RED, NEW_WIDTH if new else WIDTH, halo=new))
         if view != self.label_view:
             if self.label_view is not None and not self.label_view.destroyed():
                 self.label_view.on_viewport_changed -= self._draw_labels
@@ -347,8 +377,24 @@ class LiveDRC:
         self.label_results = res
         self._draw_labels()
 
+    @staticmethod
+    def _marker(view, shape, color, width, halo=False, style=0):
+        m = pya.Marker(view)
+        try:
+            m.set(shape)
+        except TypeError:                    # not a shape KLayout can mark
+            m.set(shape.bbox())
+        m.color, m.line_width, m.vertex_size = color, width, 0
+        if style:
+            m.line_style = style
+        if halo:
+            m.halo = 1
+        return m
+
     def _draw_labels(self):
+        """The labels of the violations in view, and for the quick check where an edge has to be."""
         self.labels = []
+        self.targets = []
         view = self.label_view
         if view is None or view.destroyed():
             self.label_view = None
@@ -359,24 +405,37 @@ class LiveDRC:
         scale = view.viewport_width() / box.width()
         if scale < LABEL_MIN_PX_PER_UM:
             return
-        occupied = set()
-        for tier in sorted(self.label_results, reverse=True):
-            for rule, shape in self.label_results[tier]:
-                bounds = shape.bbox()
-                if not bounds.touches(box):
-                    continue
-                x, y = bounds.left, bounds.top
-                slot = (int((x - box.left) * scale / 90), int((y - box.bottom) * scale / 22))
-                if slot in occupied:
-                    continue
-                occupied.add(slot)
-                name = rule.split(" < ", 1)[0] if tier == 0 else rule.split()[0].rstrip(":")
-                text = pya.DText(name, pya.DTrans(x, y + 4 / scale), 12 / scale, -1)
-                marker = pya.Marker(view)
-                marker.set_text(text)
-                marker.color = 0xff0000
-                marker.text_frame_enabled = False
-                self.labels.append(marker)
+        rows = {}                            # the labels so far, their left and right ends by row
+        neutral = colours.contrast(view)
+        found = [(tier, rule, shape) for tier in sorted(self.label_results, reverse=True)
+                 for rule, shape in self.label_results[tier] if shape.bbox().touches(box)]
+        if self.new:                                                             # these get their label first
+            found.sort(key=lambda marker: marks.key(*marker) not in self.new)
+        for tier, rule, shape in found:
+            if scale * marks.least(rule) >= TARGET_MIN_PX:
+                key = marks.key(tier, rule, shape)
+                legal = self.legal[key] if key in self.legal else marks.target(rule, shape)
+                if legal is not None and scale * min(
+                        legal.distance_abs(e.p1) for e in marks.edges(shape)) >= TARGET_MIN_PX:
+                    self.targets.append(self._marker(view, legal, neutral, WIDTH, style=DASHED))
+            x, y = shape.bbox().left, shape.bbox().top
+            left, bottom = (x - box.left) * scale, (y - box.bottom) * scale
+            row = int(bottom // LABEL_PX)
+            near = [(a, b) for k in (row - 1, row, row + 1) for a, b, y0 in rows.get(k, ())
+                    if b > left and abs(bottom - y0) < LABEL_PX]
+            if any(a <= left for a, _ in near):
+                continue
+            name = results.describe(rule, shape) if tier == 0 else results.short(rule, shape)
+            right = left + (len(name) + 1) * LABEL_CHAR_PX
+            if any(a < right for a, _ in near):
+                continue
+            rows.setdefault(row, []).append((left, right, bottom))
+            text = pya.DText(name, pya.DTrans(x, y + 4 / scale), 12 / scale, -1)
+            marker = pya.Marker(view)
+            marker.set_text(text)
+            marker.color = RED
+            marker.text_frame_enabled = False
+            self.labels.append(marker)
 
     def save_tapeout(self):
         """Write a copy of the active cell without overlay layers (``live_verify.tapeout``); refuse while a PCell
@@ -401,8 +460,10 @@ class LiveDRC:
     def clear(self):
         self.markers = []
         self.labels = []
+        self.targets = []
         self.label_results = {}
         self.known = {}
+        self.edit, self.new = None, set()
         self.deck_notice.clear()
         self.last_result = {}
         self.dirty = None
@@ -460,9 +521,18 @@ class LiveDRC:
             scope = self._combine_scopes(self.dirty_scope, scope)
         self.dirty, self.dirty_scope = window, scope
 
+    @staticmethod
+    def _rust_fingerprint(cv):
+        layout = cv.layout()
+        try:
+            technology = rust.layout_pdk(cv)
+        except ValueError:
+            technology = cv.technology
+        return technology, layout.dbu, dirty.fingerprint(layout, cv.cell)
+
     def _tick_rust(self, view, cv):
         key = self._key(view, cv)
-        fingerprint = dirty.fingerprint(cv.layout(), cv.cell)
+        fingerprint = self._rust_fingerprint(cv)
         if (key, fingerprint) != (self.prev_key, self.prev_fp):
             if key != self.prev_key:
                 if self.job and self.job["key"] != key:
@@ -474,6 +544,12 @@ class LiveDRC:
         if self.rust_waiting and self.proc is None:
             self.rust_waiting = False
             self._run_rust(view, cv, key, fingerprint)
+
+    def _edited(self):
+        """Look at an edit now, not on the next poll; the deck keeps its quiet poll after it."""
+        if self.live:
+            self.timer.start()
+            self._tick()
 
     def _tick(self):
         from klayout_tools.core import busy
@@ -501,6 +577,7 @@ class LiveDRC:
         fp = dirty.fingerprint(ly, cell)
         ch = None
         scope = None
+        edit = None
         if cell_key == self.prev_key:
             if fp != self.prev_fp:
                 if self.prev is None:
@@ -508,10 +585,12 @@ class LiveDRC:
                 else:
                     # Compare the same area on both sides so a pan or zoom cannot swallow an edit.
                     current = dirty.snapshot(ly, cell, self.prev_box)
-                    scope = dirty.affected(self.prev, current, halo, ly.dbu)
+                    edit = dirty.difference(self.prev, current)
+                    scope = dirty.affected(edit, halo, ly.dbu)
                 self.prev = current if scope is not None and watch == self.prev_box else \
                     dirty.snapshot(ly, cell, watch)
                 self.prev_box = watch
+                self._note_edit(edit)
             else:
                 scope = pya.Region()
                 if watch != self.prev_box or self.prev is None:
@@ -529,6 +608,7 @@ class LiveDRC:
                 ch = scope.bbox().to_dtype(ly.dbu)
         else:
             self.dirty = self.dirty_scope = None
+            self.edit, self.new = None, set()
             # Geometry might have changed while this cell was outside live polling.
             cached = self.known.get(cell_key, {})
             if any(shape.bbox().touches(box) for markers in cached.values() for _, shape in markers):

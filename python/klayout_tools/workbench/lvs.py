@@ -37,7 +37,7 @@ def result(view, cv, *, manual=False):
     return _state["runs"].get(_run_key(view, cv, manual)) if cv is not None and cv.cell is not None else None
 
 
-def _schematic_netlist(sdl, layout, path, cell, pdk, work):
+def _schematic_netlist(sdl, layout, path, cell, pdk, work, *, expand_includes=False):
     """A SPICE copy of the linked schematic whose top subcircuit has the layout cell's name."""
     from klayout_tools.schematic import xschem
     ln = sdl.session.link(layout, path, cell)
@@ -45,8 +45,12 @@ def _schematic_netlist(sdl, layout, path, cell, pdk, work):
     if ln is None or not source:
         raise ValueError("this cell has no schematic link (Import schematic first)")
     spice = xschem.netlist(source, pdk, work) if xschem.is_schematic(source) else source
-    with open(spice) as f:
-        text = f.read()
+    if expand_includes:
+        from klayout_tools.schematic.netlist import _with_includes
+        text = _with_includes(spice)
+    else:
+        with open(spice) as f:
+            text = f.read()
     want = ln["sidecar"].get("top") or cell.name
     if want != cell.name:
         text = re.sub(r"(?im)^(\s*\.subckt\s+)%s(\s)" % re.escape(want), r"\g<1>%s\2" % cell.name, text, count=1)
@@ -70,7 +74,7 @@ def _reference_for_cell(text, top, cell_name):
     return _ENDS.sub(rename, _SUBCKT.sub(rename, text))
 
 
-def ask_reference(run_check=None):
+def ask_reference(run_check=None, *, resolve_pdk=core_pdk.current):
     """Pick a SPICE/CDL reference for the active cell without creating a schematic link."""
     from klayout_tools.schematic.netlist import _with_includes
     from klayout_tools.workbench.menu import manual_mode
@@ -86,8 +90,11 @@ def ask_reference(run_check=None):
     if _state["proc"] is not None:
         mw.message("LVS: a run is in progress", 5000)
         return
-    if core_pdk.current(cv) is None:
-        mw.message("LVS: choose sky130 or gf180mcu as the layout technology", 10000)
+    try:
+        if resolve_pdk(cv) is None:
+            raise ValueError("choose sky130 or gf180mcu as the layout technology")
+    except ValueError as exc:
+        mw.message(f"LVS: {exc}", 10000)
         return
     path = pya.FileDialog.ask_open_file_name("LVS reference netlist", cv.filename() or "",
                                             "SPICE and CDL (*.spice *.spc *.sp *.cir *.net *.cdl);;All files (*)")
@@ -182,7 +189,7 @@ def _finished():
         mw.message("LVS failed: no report", 10000)
         return
     matched, circuits, lvs = verify.klayout_lvs_read(job["report"], job["top"], job["blackboxes"])
-    found = lv.mismatches(lvs)
+    found = lv.mismatches(lvs, job["top"])
     _state["runs"][job["key"]] = {"status": "done", "matched": matched, "mismatches": found,
                                   "report": job["report"],
                                   "message": "LVS: match" if matched else "LVS: %d mismatches" % len(

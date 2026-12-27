@@ -365,13 +365,16 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
     "schematic", "connectivity"; default: "schematic" when ``symbol_positions`` are given, else "park") places
     the new instances."""
     import klayout.db as db
+    from klayout_tools import pdk as pdk_rules
+    from . import fold
     devmap = devmap or DeviceMap.load(pdk)
     want, unmapped = planned if planned is not None else plan(circuit, pdk, devmap, overrides, blocks, source)
     have = instances_by_name(top)
     in_arrays = check_before_editing(layout, have, want, devmap)
     replaced = _replace_changed(have, want, in_arrays, devmap)
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
-              "unmapped": unmapped, "replaced": sorted(replaced)}
+              "unmapped": unmapped, "replaced": sorted(replaced), "unfolded": [], "cautions": {}}
+    grid = pdk_rules.get(pdk).grid
     new = []
     for name, spec in want.items():
         inst = have.get(name)
@@ -393,7 +396,11 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
             continue
         if inst is not None:
             cur = inst.pcell_parameters_by_name() if inst.is_pcell() else {}
-            diff = {k: v for k, v in spec["params"].items() if k not in cur or _differs(cur[k], v)}
+            goal = fold.drawn_params(inst, spec, grid)
+            if goal is spec["params"] and fold.fingers(inst) is not None:     # the new width can't be folded so
+                inst.delete_property(props.FOLD)
+                report["unfolded"].append(name)
+            diff = {k: v for k, v in goal.items() if k not in cur or _differs(cur[k], v)}
             if inst.property(props.WELL_MEMBER):
                 diff.pop("guard", None)
             if diff:
@@ -423,10 +430,11 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
         if homes.get(name):
             inst.set_property(props.DEVICE_HOME, homes[name])
         report["added"].append(name)
+        entry = devmap.entry(spec["model"]) or {}
+        if entry.get("caution") and entry.get("cell") == spec["cell"]:
+            report["cautions"][name] = entry["caution"]
     rtl_names = [name for name, spec in want.items() if "rtl" in spec]
     if rtl_names:
-        from klayout_tools import pdk as pdk_rules
-
         rtl = extensions.get("rtl")
 
         table = pdk_rules.get(pdk)
@@ -488,9 +496,10 @@ def _sidecar_for_disk(data, folder):
     return data
 
 
-def write_sidecar(data, path):
+def write_sidecar(data, path, limits=None):
     """Write the sidecar with schematic and Verilog paths relative to its folder."""
-    sidecar_file.write(path, _sidecar_for_disk(data, os.path.dirname(os.path.abspath(path))))
+    out = _sidecar_for_disk(data, os.path.dirname(os.path.abspath(path)))
+    sidecar_file.write(path, dict(out, limits=limits) if limits else out)
 
 
 FORMAT2 = "sdl2"
@@ -501,6 +510,7 @@ def read_link(path):
     a top and the block cells it uses, each imported from its own schematic). Schematic and Verilog paths come
     back absolute (they are stored relative to the link file's folder)."""
     data = sidecar_file.read(path)
+    data.pop("limits", None)              # the layout's, not a cell's: ``read_limits``
     if data.get("format") == FORMAT:
         cells = {data["top"]: data}
     elif data.get("format") == FORMAT2:
@@ -516,6 +526,11 @@ def read_link(path):
             if spec.get("rtl"):
                 spec["rtl"]["source"] = os.path.abspath(os.path.join(folder, spec["rtl"]["source"]))
     return cells
+
+
+def read_limits(path):
+    """The layout's layer and device limits in a link file (``core.limits``), {} without any."""
+    return sidecar_file.read(path).get("limits") or {}
 
 
 def default_cell(cells):
@@ -534,16 +549,18 @@ def read_sidecar(path, cell=None):
     return cells[name]
 
 
-def write_link(cells, path):
-    """Write {cell name: sidecar}, using sdl1 when its top name is sufficient."""
+def write_link(cells, path, limits=None):
+    """Write {cell name: sidecar}, using sdl1 when its top name is sufficient, and the layout's ``limits``
+    (``core.limits``). A layout with limits and no schematic has a file without cells."""
     if len(cells) == 1:
         name, data = next(iter(cells.items()))
         if name == data.get("top"):
-            write_sidecar(data, path)
+            write_sidecar(data, path, limits)
             return
     folder = os.path.dirname(os.path.abspath(path))
     out = {name: _sidecar_for_disk(data, folder) for name, data in cells.items()}
-    sidecar_file.write(path, {"format": FORMAT2, "cells": out})
+    whole = {"format": FORMAT2, "cells": out}
+    sidecar_file.write(path, dict(whole, limits=limits) if limits else whole)
 
 
 def _read(path, pdk, subckt, work, keep=None, *, symbol_positions=None):

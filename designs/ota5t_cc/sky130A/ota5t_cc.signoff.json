@@ -4,7 +4,7 @@
   "pdk": "sky130A",
   "top": "ota5t_cc",
   "blackboxes": [],
-  "date": "2026-12-02T02:59:55Z",
+  "date": "2026-12-25T02:31:29Z",
   "inputs": {
     "gds": {
       "path": "designs/ota5t_cc/sky130A/ota5t_cc.gds",
@@ -35,16 +35,16 @@
       }
     },
     "netgen": {
-      "skipped": "the layout's dummy devices are dropped only by the KLayout deck"
+      "matched": true
     }
   },
   "versions": {
-    "klayout_tools": "0.12.0",
-    "git": "09b35c3e4b7072bb90008aa9e6c2033fa1d12878",
+    "klayout_tools": "0.16.1",
+    "git": "2fbb80c0a74e3676737b8a1d0aa7ffd1f5d069c0",
     "klayout": "0.30.14",
     "magic": "8.3.706",
     "netgen": "1.5.332",
-    "image": "hpretl/iic-osic-tools@sha256:bc8a36ad88a3c9a8edf24cb4fa97141aaa570e1243be50b28eb90f980498e380"
+    "image": "2026.11"
   },
   "passed": true
 }

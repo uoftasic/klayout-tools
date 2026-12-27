@@ -4,14 +4,14 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 
 | # | Decision | Roadmap |
 |---|---|---|
-| 1 stage A | Abut and Chain done; Fold, drag-to-snap and moving a chain left | PLC-3 |
+| 1 stage A | Done: Abut, Chain, Fold, snap when dragged, moving a row | PLC-3 |
 | 1 stage B | Backlog | — |
 | 2 | Done for core MOS groups on sky130A and gf180mcuD | PLC-2 |
 | 3 | Backlog (the latch-up view joins PWR-5) | — |
 | 4 | Not planned | — |
 | 5 | Not planned | — |
 | 6 | Planned, with the constraint file | RTE-7 |
-| 7 | Dragging route segments: phase A built (RTE-10), phases B and C planned; routed moves done (RTE-3) | — |
+| 7 | Done: dragging route segments ([routing.md](../guide/routing.md#drag-segment)) and routed moves | RTE-10, RTE-3 |
 | 8 | Update schematic from layout planned (SCH-8); stretch handles not planned | — |
 | 9 | Done ([schematic.md](../guide/schematic.md#standard-cells)) | SCH-4 |
 | VIA_WALL | Planned | GEN-2 |
@@ -35,7 +35,7 @@ units (relative part-time weeks for one person).
 | 4 | Moving a layout to another PDK | **Placement and re-routing: yes, for small blocks. Shape-by-shape migration: no** | 4 | Placement legaliser ([placement.md](placement.md)) |
 | 5 | Parasitics and operating points shown on the schematic | **Partly**: op points exist in xschem; per-net C is feasible; editing the `.sch` is the risky part | 3 | kpex, LVS cross-reference |
 | 6 | Router rules per net: width, spacing, shields, via count; pin-to-trunk | **Width, spacing, vias, trunks: yes. Shields: partly** | 4 | Constraint file (Phase 6) |
-| 7 | Move a device and its wires stretch with it | **Routed moves implemented.** Validation deferred. Dragging route segments (RTE-10): phase A built, B and C planned. | 1.75–2.5 left for dragging | Branch ownership and endpoint geometry ([routing.md](../guide/routing.md#move-routed)) |
+| 7 | Move a device and its wires stretch with it | **Routed moves implemented.** Validation deferred. **Dragging route segments implemented** (RTE-10). | — | Branch ownership and endpoint geometry ([routing.md](../guide/routing.md#move-routed)) |
 | 8 | Stretch handles on PCells; parameter sync from layout to schematic | **Handles: yes on klayout-tools' PCells, slow on Magic's (not planned). Sync: planned as SCH-8** | 2 + 2 | klayout-magic-pcells for handles on its cells |
 | 9 | Standard cells in schematic-driven layout | **Yes** | 2 | — |
 
@@ -54,16 +54,10 @@ Generators that could join the current ones are listed after item 9 ([Generators
 
 Abut and Chain are built (stage A, [guide](../guide/schematic.md#abutment-plc-3)): overlapping Magic's cells so
 their end contact columns coincide extracts as one shared strip in Magic and KLayout, and both LVS engines match
-(the question this section left open). Left for PLC-3:
-
-- **Fold.** At import, or for a selection: give a maximum device height (a row height) and each wide device is
-  split into fingers to fit (even `nf` preferred, so the source is on both ends and can be shared). Only
-  parameter changes the device maps can already express (`w = W / nf`); the work is the dialog and choosing `nf`.
-- **Snap when dragged.** Within a snap distance of a matching end strip, a moved device snaps so the strips
-  coincide.
-- **Move a chain.** Moving one abutted device offers to move the rest of its chain (the records are in the
-  sidecar).
-- Matched pairs kept symmetric about a chain's centre (Chain takes the first Euler trail found).
+(the question this section left open). [Fold](../guide/schematic.md#fold-to-a-height-plc-3) gives wide devices the
+fingers that fit a height. [Move Routed](../guide/routing.md#move-routed) snaps a dragged device onto a strip it can
+share and moves a row as one. That is all of stage A (PLC-3). Chain takes the first Euler trail it finds; matched
+pairs kept symmetric about a row's centre are part of PLC-4.
 
 ### How it would be built
 
@@ -86,9 +80,9 @@ mirrored freely, odd `nf` cannot.
   centre) is affordable.
 - Folding is only parameter changes the device maps can already express (`w = W / nf`); the work is the
   dialog and choosing `nf`.
-- Bookkeeping: an abutment is recorded in the sidecar (`abut: [[XM1, "S", XM2, "S"], ...]`) so that moving one
-  device of a chain offers to move the chain, and an ECO that changes one device's `w` reports the broken
-  abutment instead of leaving an overlap that is now a DRC error.
+- Bookkeeping: an abutment is recorded (on both instances, as `[[XM1, "S", XM2, "S"], ...]`) so that moving one
+  device of a chain moves the chain, and an ECO that changes one device's `w` reports the broken abutment instead
+  of leaving an overlap that is now a DRC error.
 
 **Stage B: a native multi-gate MOS row (about 5 weeks).** What stage A cannot do: a shared strip **without** a
 contact (series stacks, the usual way to make a long-L or stacked device small), different widths in one
@@ -108,7 +102,7 @@ the sidecar gets a `group` entry and `schematic.check` probes the labels.
 - **Device parameters for simulation.** Shared diffusion lowers AS/AD/PS/PD; the post-layout netlist gets them
   from extraction, so the schematic's estimates and the layout differ (expected; item 5 would show it).
 
-**Realistic:** stage A is built (Fold and the drag snap left); stage B yes, but it is a generator per PDK.
+**Realistic:** stage A is built; stage B yes, but it is a generator per PDK.
 
 ## 2. Wells, implants and taps for a group
 
@@ -283,69 +277,30 @@ removable leaf branches while preserving shared trunks. A blocked drop leaves th
 route changes share one undo step. Verification on working layouts is deferred. See the
 [current workflow](../guide/routing.md#move-routed).
 
-### Proposed: dragging route segments (RTE-10)
+### Dragging route segments (RTE-10)
 
-Status: phase A is built as described below, with the record in `ROUTE_PATH` on the leg's first shape; see
-[routing.md](../guide/routing.md#drag-segment). The tier-0 check against the other nets is the router's own
-(`_new_violations`, cut spacing, shorts, the connections kept); the sweep over the routed 5T OTA, phases B and
-C are still to do.
+In use: [routing.md](../guide/routing.md#drag-segment). What it is built on:
 
-The aim is to tidy a route by dragging its straight runs instead of unrouting and redrawing it. The design
-below edits a centreline and lets the router redraw the copper, so the result is dressed and checked exactly
-like a freshly routed leg.
+- **Centrelines, not polygons.** Each routed leg keeps the centreline it was drawn from (`ROUTE_PATH` on its first
+  shape). A wire without one has it read from its shapes (`route/centreline.py`): the merged metal of each layer, the
+  vias between, and in each piece the shortest way along which a square as wide as the wire fits. A wire that branches
+  or changes its width is refused.
+- **An edit draws the wire again** through the router's `_draw` and `_clean`; a piece between two vias that does not
+  change keeps its shapes. The wires with an end on metal that is then gone get that end moved, and so on for those on
+  them.
+- **All of them are checked at once**, on a copy, against the layout without them: `_new_violations`, the spacing
+  beside wide metal, small holes, cut size and spacing, shorts, the connections they had, and the enclosure of every
+  other via on them. What is already wrong with the metal in place is not counted against the edit.
 
-**What is recorded.** Each routed leg is stored today as merged polygons tagged with its branch
-(`ROUTE_BRANCH`). The centreline it was drawn from is lost: the nodes `(z, y, x)` that `maze.Router._draw` turns
-into wires and vias. Keep it next to the tag: per leg, the metal and width of each run and its corner
-points in dbu, in a second property (`ROUTE_PATH`) on the leg's first shape, or in the sidecar if properties
-grow too large. Routes drawn before this, and hand-drawn or imported wires, have no record. Phase C recovers
-one from the polygon when it is a plain constant-width Manhattan wire. Other shapes stay with KLayout's own
-editing.
+There is no separate command to straighten a U or a Z: dragging a run into line merges it, and flipping a corner of a U
+that comes back to a place drops the way round.
 
-**Phase A: drag a run sideways (about 1–1.5 days).**
-
-- A Drag segment mode in the Route tool, or Alt+drag over an owned wire, highlights the run under the cursor:
-  the straight piece between two corners, vias or ends.
-- The run moves only perpendicular to itself, snapped to the routing grid. Its two neighbours, which are
-  perpendicular to it, get longer or shorter. Vias at its corners move with it.
-- Each step redraws the edited centreline through `_draw` and `_clean` (dressing, notch and minimum-area
-  patches) and checks it through `_new_violations` and the tier-0 rules against the other nets. The preview is
-  green when clean, or red with the violation marked. Dropping on red keeps the edit pending, like Move
-  Routed's blocked drop.
-- The commit replaces the leg's shapes and its record in one undo step. The branch tag is kept, so Unroute
-  branch and Move Routed still see the same branch.
-- Phase A refuses a run that ends at a pin, a pad or a junction with another branch, and says why. Phases B
-  and C handle those.
-
-**Phase B: bends (about 0.5–1 day).**
-
-- **Jog at an end.** Dragging a run that ends at a pin or via inserts a short perpendicular jog there, two new
-  corners, so the end stays where it is. The jog length is one grid step plus what the via enclosure needs.
-- **Snap and merge.** While dragging, the run snaps to line up with a parallel run of the same net. When it
-  lines up with the run two segments away, the run between them shrinks to zero. On the drop, the three runs
-  merge into one and two corners go away. Snapping also targets a pin's centre and the run on the far side of
-  a via.
-- **Flip a corner.** Click a corner with a modifier key, or press the Route tool's flip key over it, to turn an
-  L into the other L: horizontal first instead of vertical first. It is refused when the other L is not free.
-  This is the drawing-time flip, applied after the fact.
-- **Split a run.** Double-click inside a run to add a jog, a Z, at that point, then drag its middle piece.
-  This is how bends are added where none exist.
-- **Straighten.** When a U or Z can be removed because the straight run between its ends is free, offer it:
-  a hover hint, applied on a key press.
-
-**Phase C: shared routes and old wires (about 1 day).**
-
-- **Junctions.** Another branch that lands on the dragged run is carried along. Its last run, if
-  perpendicular, gets longer or shorter. If it is parallel, it gets a jog. That branch's record is edited in
-  the same undo step.
-- **Several metals.** Dragging the run on one metal of a multi-metal leg leaves the other metals in place. The
-  vias at its ends move, and the drop is refused if a via would leave its landing.
-- **Wires without a record.** For a constant-width Manhattan polygon, split it into rectangles, join them
-  into a centreline, and record it on the first drag. Anything else is refused with "not a simple wire".
-
-**Checks.** The tests follow the Move Routed sweep: drag every interior run of the routed 5T OTA one and three
-grid steps on both PDKs. Each drag must be clean in KLayout and Magic DRC and LVS, or refused with a reason.
-Then the merge case (a Z becomes a straight run), the corner flip, Undo and a blocked drop in the GUI.
+**Checks.** The tests drag every run of a 5T OTA on both PDKs, routed by the router and as the reference design has it,
+split and drag the runs and flip every corner: each edit keeps its connections and leaves no jog that leads nowhere, or
+is refused with a reason (`tests/route/test_drag_ota.py`). The decks were run on all 1,224 accepted edits of seven
+reference layouts (sky130A ota5t, ota5t_cc, ota_miller, twophase and ldo; gf180mcuD ota5t and ldo; one, three and ten
+grid steps either way) and on 550 of the routed OTA: KLayout and Magic DRC found nothing that undragged copies do not
+have, and LVS matched on 80 samples in KLayout and netgen (KLayout 0.30.14, Magic 8.3.706).
 
 **Prior art: OpenLayout** (GPL-3, ASAP7; reviewed again Dec 1, 2026 at 7b25375, unchanged since Nov 3; ideas,
 not code):
@@ -353,22 +308,20 @@ not code):
 - **No route-aware dragging.** `drag_move.py`'s stretch key (`s`) hands the polygon edge under the mouse to
   KLayout's Partial mode. It sends a synthetic press and an 8 px drag, so KLayout's snapping, dx/dy display,
   angle constraint and single undo step come for free. The edge "moves across itself", the same perpendicular
-  rule as here, but its neighbours don't follow. RTE-10 needs its own plugin for the neighbours. `s` is a natural
-  key for it, as in other layout editors.
+  rule as here, but its neighbours don't follow. Drag Segment is its own plugin for that reason.
 - **Hover shows what a click takes.** The object a click or drag will pick is outlined. A second click on the
-  same spot steps down the stack. For RTE-10, the run that a drag will move is outlined before the press.
+  same spot steps down the stack. Drag Segment outlines the run a press takes.
 - **Live hints within a time budget.** Spacing hints follow every drag. When finding them takes over 50 ms,
-  they wait until the mouse has rested for 150 ms, so a large drag stays smooth. Use the same budget for the
-  tier-0 check in the drag preview.
+  they wait until the mouse has rested for 150 ms, so a large drag stays smooth.
 - **Alignment guides** (`path_tool.py`). The end snaps to a corner or edge centre of a nearby shape on the same
-  layer, within a few hundred pixels, with a dashed guide line drawn to it. Phase B's snap takes these targets
-  as well as same-net parallel runs.
+  layer, within a few hundred pixels, with a dashed guide line drawn to it. Drag Segment lines a run up
+  with the corners and ends of its own wire; corners of other shapes could join them.
 - **Align** (`align_tool.py`, key A). Click an edge of the selection, then a parallel edge of anything else, and
   the selection moves so they line up, in one undo step. It is cheap, and useful for placement next to PLC-1.
 
 **Related.** Move Routed (RTE-3) stretches the route attached to a moved device. With centrelines recorded, its
-extend-the-run step can become a perpendicular drag of the end run. RTE-4 (reconnecting after a PCell's
-contacts change) can use the end jog.
+extend-the-run step can become a perpendicular drag of the end run. Reconnect changed
+devices (RTE-4) cuts and routes again; it could keep more of a wire with the end jog.
 
 ## 8. Smaller items
 

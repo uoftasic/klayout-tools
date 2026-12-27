@@ -84,7 +84,8 @@ Code here that implements a part marked *Proposed* in the contract removes that 
 
 The tests need the iic-osic-tools container (KLayout, Magic, netgen, xschem, the PDKs) and a
 klayout-magic-pcells checkout (`$KMP_REPO`, else `../klayout-magic-pcells`). Inside the container, run
-`scripts/check.sh` directly; from a host with Docker, run them through the pinned image:
+`scripts/check.sh` directly; from a host with Docker, `scripts/test_in_docker.sh [fast|full|<suite>...]` runs them
+in the pinned image from a clean clone (TESTING.md), or run them through `in_image.sh`:
 
 ```sh
 KMP_REPO=/path/to/klayout-magic-pcells scripts/in_image.sh 'scripts/check.sh'                  # fast tier, ~40 s

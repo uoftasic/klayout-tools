@@ -67,6 +67,16 @@ class TestChecker(unittest.TestCase):
         self.move("XM4", 0.0, 0.3)
         self.assertIn("XM3/XM4: not level", self.messages(self.run_check(self.constraints(match=[], net_classes={}))))
 
+    def test_gate_direction(self):
+        """By how the gates follow each other: a finger narrower than it is long is not a turned one."""
+        import klayout.db as db
+        from klayout_tools.schematic import importer
+        inst = importer.instances_by_name(self.top)["XM2"]
+        inst.change_pcell_parameters({"w": 0.45, "l": 1.0})
+        self.assertNotIn("run both ways", self.messages(self.run_check(self.constraints(net_classes={}))))
+        inst.transform(db.DTrans(1, False, 0, 0))
+        self.assertIn("XM1 vertical, XM2 horizontal", self.messages(self.run_check(self.constraints(net_classes={}))))
+
     def test_common_centroid_kept(self):
         import klayout.db as db
         from klayout_tools.schematic import importer

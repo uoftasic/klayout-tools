@@ -28,6 +28,7 @@ LAYERS = {
     "met4_res": (71, 13), "met5_res": (72, 13),
 }
 PIN = {"li": (67, 16), "met1": (68, 16), "met2": (69, 16), "met3": (70, 16), "met4": (71, 16), "met5": (72, 16)}
+OUTLINE = (235, 4)          # a cell's outline: prBoundary.boundary
 LABEL = {"li": (67, 5), "met1": (68, 5), "met2": (69, 5), "met3": (70, 5), "met4": (71, 5), "met5": (72, 5)}
 
 # Metal stack bottom to top: (metal, cut to the next metal or None, rule key of
@@ -53,10 +54,22 @@ CUT_OUT = [("poly", "poly_res"), ("diff", "diff_res"), ("li", "li_res"), ("met1"
            ("met2", "met2_res"), ("met3", "met3_res"), ("met4", "met4_res"), ("met5", "met5_res"),
            ("via3", "capm"), ("via4", "cap2m")]
 
+# MOS cells whose drain is drawn differently from their source (drain-extended): source and drain can't be swapped
+ONE_WAY = ("*g5v0d16v0",)
+
 # The metal a MIM capacitor's top-plate terminal is on (``schematic.terminals.cap_terminals``: above the cut that lands
 # on the plate), by Magic cell: the router and the flight lines reach up to it when the link has one
 # (``schematic.check.routing_layers``).
 MIM_TOP = {"sky130_fd_pr__cap_mim_m3_1": "met4", "sky130_fd_pr__cap_mim_m3_2": "met5"}
+
+# What wiring keeps away from a MIM capacitor (``route.maze``), by capacitor layer: (bottom-plate metal, rule of that
+# metal on another net, {cut: rule}, growth, joined). The cuts keep away on every net: they would land on the capacitor.
+# growth: the bottom plate the decks measure from, past the capacitor with square corners; the rest of the metal's rule
+# is counted from there. joined: the rule for metal in one piece with the plate, or None.
+MIM_KEEPOUT = {"capm": ("met3", "capm_met3_s", {"via2": "capm_via2_s", "via3": "capm_via3_s"},
+                        "capm_plate_grow", None),
+               "cap2m": ("met4", "cap2m_met4_s", {"via3": "cap2m_via3_s", "via4": "cap2m_via4_s"},
+                         "cap2m_plate_grow", None)}
 
 RULES = {
     # ---- diffusion and tap
@@ -68,6 +81,7 @@ RULES = {
     "diff_tap_s_mv": R(0.37, "diff/tap.15b", "mg", note="thick-oxide n-diffusion to p-tap"),
     "diff_s_mv": R(0.30, "diff/tap.15a", "mg", note="MV diffusion spacing"),
     "ndiff_nwell_s": R(0.34, "difftap.9", "drm", note="LV n-diffusion to unrelated n-well"),
+    "ptap_nwell_s": R(0.13, "difftap.11", "drm", note="p-tap to n-well"),
     "ndiff_nwell_s_mv": R(0.43, "diff/tap.24", "mg", note="MV n-diffusion to n-well"),
     # ---- poly
     "poly_w": R(0.15, "poly.1a", kind="width", on="poly"),
@@ -102,7 +116,7 @@ RULES = {
     "met1_mcon_enc1": R(0.06, "m1.5", note="two adjacent edges"),
     "met1_w": R(0.14, "m1.1", kind="width", on="met1"),
     "met1_s": R(0.14, "m1.2", kind="space", on="met1"),
-    "met1_s_wide": R(0.28, "m1.3ab", kind="space", on="met1", wide=3.5, note="metal wider than 3 um"),
+    "met1_s_wide": R(0.28, "m1.3ab", kind="space", on="met1", wide=3.005, note="metal wider than 3 um"),
     "met1_area": R(0.083, "m1.6", kind="area", on="met1"),
     "met1_hole_area": R(0.14, "m1.7", note="minimum metal hole area in um2"),
     "met1_w_max_unslotted": R(4.0, "m1.11", note="maximum width after slotting"),
@@ -113,7 +127,7 @@ RULES = {
     "via_enc1": R(0.085, "via.5a", note="two adjacent edges; also m2.5"),
     "met2_w": R(0.14, "m2.1", kind="width", on="met2"),
     "met2_s": R(0.14, "m2.2", kind="space", on="met2"),
-    "met2_s_wide": R(0.28, "m2.3ab", kind="space", on="met2", wide=3.5),
+    "met2_s_wide": R(0.28, "m2.3ab", kind="space", on="met2", wide=3.005),
     "met2_area": R(0.0676, "m2.6", kind="area", on="met2"),
     "met2_hole_area": R(0.14, "m2.7", note="minimum metal hole area in um2"),
     "met2_w_max_unslotted": R(4.0, "m2.11", note="maximum width after slotting"),
@@ -125,7 +139,7 @@ RULES = {
     "via2_enc_side": R(0.04, "via2.4", note="met2 round via2 on the two sides where via2.5's 0.085 is not used"),
     "met3_w": R(0.30, "m3.1", kind="width", on="met3"),
     "met3_s": R(0.30, "m3.2", kind="space", on="met3"),
-    "met3_s_wide": R(0.40, "m3.3cd", kind="space", on="met3", wide=3.5),
+    "met3_s_wide": R(0.40, "m3.3cd", kind="space", on="met3", wide=3.005),
     "met3_area": R(0.24, "m3.6", kind="area", on="met3"),
     "met3_hole_area": R(0.2, "m3.7", note="minimum metal hole area in um2"),
     "met3_w_max_unslotted": R(4.0, "m3.11", note="maximum width after slotting"),
@@ -136,7 +150,7 @@ RULES = {
     "via3_enc_hi": R(0.065, "m4.3", kind="enc", on=("met4", "via3")),
     "met4_w": R(0.30, "m4.1", kind="width", on="met4"),
     "met4_s": R(0.30, "m4.2", kind="space", on="met4"),
-    "met4_s_wide": R(0.40, "m4.5ab", kind="space", on="met4", wide=3.5),
+    "met4_s_wide": R(0.40, "m4.5ab", kind="space", on="met4", wide=3.005),
     "met4_area": R(0.24, "m4.4a", kind="area", on="met4"),
     "met4_hole_area": R(0.2, "m4.7", note="minimum metal hole area in um2"),
     "met4_w_max_unslotted": R(10.0, "m4.11", note="maximum width after slotting"),
@@ -181,10 +195,14 @@ RULES = {
     "capm_bottom_s": R(1.2, "capm.2b", note="met3 bottom plates of MIM caps"),
     "capm_via2_s": R(0.14, "capm.8", "mg", note="via2 cut to capm, and no via2 under it: Magic checks 0.1 from its "
                      "via2 contact, the 0.2 cut grown by 0.04 (sky130A.tech m3cbase)"),
+    "capm_plate_grow": R(0.14, "capm.3", note="the bottom plate past capm, as capm.2b takes it"),
+    "capm_via3_s": R(0.14, "capm.5", note="a via3 on the bottom plate to capm"),
     "capm_met3_s": R(1.34, "capm.11", "mg", note="capm to unrelated met3"),
     "cap2m_bottom_s": R(1.2, "cap2m.2b", note="met4 bottom plates"),
     "cap2m_via3_s": R(0.14, "cap2m.8", "mg", note="via3 cut to cap2m, and no via3 under it: Magic checks 0.08 from "
                       "its via3 contact; taken as for via2 (capm.8), the cut grown by 0.06 at most"),
+    "cap2m_plate_grow": R(0.14, "cap2m.3", note="the bottom plate past cap2m"),
+    "cap2m_via4_s": R(0.20, "cap2m.5", note="a via4 on the bottom plate to cap2m"),
     "cap2m_met4_s": R(1.34, "cap2m.11", "mg", note="cap2m to unrelated met4"),
     "lu_max": R(15.0, "LU.2", "mg", note="diffusion within 15 um of a tap (LU.2/LU.3)"),
     # ---- extended-drain (LDMOS) devices, as Magic draws (sky130A.tcl draw_ldnmos_drain /
@@ -240,12 +258,28 @@ EXTRACT = {
 # 0/90 degrees; x.3a allows 45 on li, the metals, wells and implants.
 ALLOWS_45_FET = False
 ALLOWS_45_METAL = True
+ONLY_90 = ("li",)               # Magic's deck has x.2 for li too: right angles only
 
 # The PDK's DRC deck: (path under the PDK, top-cell variable, {variable: value}).
 DRC_DECK = ("libs.tech/klayout/drc/sky130A_mr.drc", "top_cell",
             {"feol": "true", "beol": "true", "offgrid": "true", "floating_met": "false", "seal": "false"})
 # EM limits (mA per cut): the open PDK publishes none (x.4 names the guideline only).
 EM_MA_PER_CUT = {}
+
+# Antenna rules, from the ``antenna`` and ``height`` lines of libs.tech/magic/sky130A.tech
+# (``tests/pdk/test_antenna.py`` compares them): layer -> (how the metal is counted, thickness um, limit, then what a
+# net joined to a diffusion adds to the limit: a constant, or None for no limit, and an amount per um2 of diffusion).
+# ``sidewall``: perimeter x thickness of the layer joined to the gate, over the gate area; ``surface``: the area of the
+# cuts over it.
+ANTENNA = {
+    "poly": ("sidewall", 0.18, 50, None, 0), "licon": ("surface", 0, 3, None, 0),
+    "li": ("sidewall", 0.10, 75, 0, 450), "mcon": ("surface", 0, 3, 0, 18),
+    "met1": ("sidewall", 0.36, 400, 2200, 400), "via": ("surface", 0, 3, 0, 18),
+    "met2": ("sidewall", 0.36, 400, 2200, 400), "via2": ("surface", 0, 6, 0, 36),
+    "met3": ("sidewall", 0.845, 400, 2200, 400), "via3": ("surface", 0, 6, 0, 36),
+    "met4": ("sidewall", 0.845, 400, 2200, 400), "via4": ("surface", 0, 6, 0, 36),
+    "met5": ("sidewall", 1.26, 400, 2200, 400),
+}
 
 # Pattern density (roadmap PLT-6), as libs.tech/magic/check_density.py checks it: cover per 70 um tile,
 # averaged over every 700 x 700 um window stepped by 70 um, and over the whole layout. Each layer counts its

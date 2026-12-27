@@ -586,6 +586,24 @@ end
 """
 
 
+def _gf180_lvs_deck(deck, work):
+    """A copy of the gf180mcuD deck that leaves the dummy transistors out (``DROP_DUMMIES``), its rule files still the
+    PDK's."""
+    folder = os.path.dirname(os.path.abspath(deck))
+    with open(deck) as f:
+        script = f.read()
+    anchor = "\nalign\n"
+    if script.count(anchor) != 1:
+        raise RuntimeError("Couldn't locate the gf180mcuD deck's LVS alignment step")
+    script = script.replace(anchor, "\n" + anchor + DROP_DUMMIES)
+    script = re.sub(r"(?m)^(# %include )(rule_decks/)", lambda m: "%s%s/%s" % (m[1], folder, m[2]), script)
+    script = script.replace("File.dirname(__FILE__)", "'%s'" % folder)
+    out = os.path.abspath(os.path.join(work, "gf180mcu_compare.lvs"))
+    with open(out, "w") as f:
+        f.write(script)
+    return out
+
+
 def klayout_lvs(gds, top, schematic, work, pdk="sky130A", substrate=None, timeout=3600, *, blackboxes=()):
     """(matched, info) of the PDK's KLayout LVS deck: ``gds``/``top`` against
     the SPICE file ``schematic`` (a .subckt named like ``top``).
@@ -646,6 +664,8 @@ def klayout_lvs_job(gds, top, schematic, work, pdk="sky130A", substrate=None, *,
         raise ValueError("Black-box KLayout LVS is supported on sky130A")
     if pdk == "sky130A":
         deck = _sky130_lvs_deck(deck, work, top, blackboxes, mim_classes)
+    elif pdk == "gf180mcuD":
+        deck = _gf180_lvs_deck(deck, work)
     cmd = ["klayout", "-b", "-r", deck]
     for k, v in rd.items():
         cmd += ["-rd", "%s=%s" % (k, v)]
@@ -653,8 +673,10 @@ def klayout_lvs_job(gds, top, schematic, work, pdk="sky130A", substrate=None, *,
 
 
 def klayout_lvs_read(report, top, blackboxes=()):
-    """(matched, {layout circuit: status}, LayoutVsSchematic) of a KLayout LVS report (.lvsdb)."""
+    """(matched, {layout circuit: status}, LayoutVsSchematic) of a KLayout LVS report (.lvsdb). Not matched when a
+    port of the schematic has no pin of its name in the layout (``verify.lvs.open_ports``), as in netgen."""
     import klayout.db as db
+    from klayout_tools.verify import lvs as lvs_report
     lvs = db.LayoutVsSchematic()
     lvs.read(report)
     circuits = {}
@@ -663,6 +685,7 @@ def klayout_lvs_read(report, top, blackboxes=()):
         circuits[(a or b).name] = str(cp.status())
     good = {"Match", "MatchWithWarning", "Skipped"}
     matched = bool(circuits) and all(s.split(".")[-1] in good for s in circuits.values())
+    matched = matched and not lvs_report.open_ports(lvs, top)
     if blackboxes:
         matched = matched and circuits.get(top) in {"Match", "MatchWithWarning"}
     for name in blackboxes:
@@ -708,8 +731,51 @@ def netgen_matched(text):
             and "had property errors" not in text)
 
 
+def _without_dummies(path, work, name):
+    """``path``, or a copy in ``work`` without its off transistors when it has some."""
+    from klayout_tools.verify import dummies
+    with open(path) as f:
+        text, dropped = dummies.drop(f.read())
+    if not dropped:
+        return path
+    out = os.path.join(work, name + "_no_dummies.spice")
+    with open(out, "w") as f:
+        f.write(text)
+    return out
+
+
+# Magic extracts the photodiode's ID layer (nothing else) as this model; xschem names the device
+_PHOTODIODE = re.compile(r"^D(\S*[ \t]+\S+[ \t]+\S+)[ \t]+sky130_fd_pr__model__parasitic__diode_ps2dn\b.*$", re.I | re.M)
+_PHOTODIODE_CALL = re.compile(r"^(X\S*)([ \t]+\S+[ \t]+\S+[ \t]+sky130_fd_pr__photodiode)\b(.*)$", re.I | re.M)
+
+
+def _photodiodes(text):
+    """``text`` with sky130A's photodiodes as xschem writes them, without area and perimeter: the device has one size,
+    3 x 3 um, whatever the symbol's defaults say. The KLayout deck leaves them out of its comparison too. ``m`` copies
+    are written out, since netgen's setup does not join parallel photodiodes."""
+    def call(match):
+        m = re.search(r"\bm\s*=\s*(\d+)", match[3], re.I)
+        names = [match[1]] if m is None else ["%s_%d" % (match[1], k + 1) for k in range(int(m[1]))]
+        return "\n".join(n + match[2] for n in names)
+    return _PHOTODIODE_CALL.sub(call, _PHOTODIODE.sub(r"XD\1 sky130_fd_pr__photodiode", text))
+
+
+def _netgen_input(path, work, name, pdk):
+    """``path``, or a copy in ``work`` where it holds photodiodes to rename or off transistors to leave out."""
+    if pdk == "sky130A":
+        with open(path) as f:
+            text = f.read()
+        fixed = _photodiodes(text)
+        if fixed != text:
+            path = os.path.join(work, name + "_photodiodes.spice")
+            with open(path, "w") as f:
+                f.write(fixed)
+    return _without_dummies(path, work, name)
+
+
 def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, blackboxes=()):
-    """Extract the GDS with Magic and compare its top circuit to the schematic."""
+    """Extract the GDS with Magic and compare its top circuit to the schematic. Off transistors (a matched array's
+    dummies) are left out of both netlists first, as the KLayout decks do (``verify.dummies``)."""
     if any(name.lower() == top.lower() for name in blackboxes):
         raise ValueError("Expected macro circuit names other than the top circuit")
     work = os.path.abspath(work)
@@ -734,6 +800,8 @@ def netgen_compare(gds, top, schematic, work, pdk="sky130A", timeout=3600, *, bl
         extracted = os.path.join(work, "layout_blackbox.spice")
         schematic = os.path.join(work, "schematic_blackbox.spice")
         options.append("-blackbox")
+    extracted, schematic = (_netgen_input(path, work, name, pdk)
+                            for path, name in ((extracted, "layout"), (schematic, "schematic")))
     setup = os.path.join(PDK_ROOT, pdk, "libs.tech", "netgen", f"{pdk}_setup.tcl")
     report = os.path.join(work, "netgen.log")
     if os.path.exists(report):

@@ -55,12 +55,14 @@ def open_pieces(layout, top, sidecar, table, net):
     return sorted(out, key=lambda p: (-len(p[1]), p[0]))
 
 
-ARRAY_PINS = ("devices", "source", "dummy_tie", "array_ring", "route")
+ARRAY_PINS = ("devices", "source", "gate", "diode", "dummy_tie", "array_ring", "route")
 
 
 def parameter_differences(layout, top, sidecar):
     """[(instance name, {parameter: (drawn, schematic)}, DBox)] of the linked PCell instances whose parameters
     differ from the sidecar's. Blocks, RTL boxes and devices not placed are left out."""
+    from klayout_tools import pdk
+    from . import fold
     from .importer import _differs, instances_by_name
     out = []
     have = instances_by_name(top)
@@ -70,6 +72,8 @@ def parameter_differences(layout, top, sidecar):
             continue
         cur = inst.pcell_parameters_by_name()
         keys = spec.get("params", {})
+        if fold.fingers(inst) is not None:
+            keys = fold.drawn_params(inst, spec, pdk.get(sidecar["pdk"]).grid)
         if spec.get("kind") == "array":
             # a matched array's look (pattern, gaps, unit fingers) is free to edit; what sets its pins is not
             keys = {k: v for k, v in keys.items() if k in ARRAY_PINS}
@@ -90,9 +94,10 @@ def shorts(layout, top, sidecar, table):
     """[(sorted net names, extracted Net)] of every extracted net that holds terminals of several schematic nets;
     also (l2n, regions, [(Terminal, net name, Net)]) for ``short_path``."""
     from . import abstract, check
+    from .terminals import terminals
     l2n, regions = abstract.extract(layout, top, table)
     placed = []
-    for t in check.find_terminals(layout, top, sidecar, table):
+    for t in terminals(layout, top, sidecar, table, (l2n, regions)):
         net = sidecar["instances"][t.instance]["terminals"].get(t.name)
         reg = regions.get(t.layer)
         got = l2n.probe_net(reg, t.at) if net is not None and reg is not None else None

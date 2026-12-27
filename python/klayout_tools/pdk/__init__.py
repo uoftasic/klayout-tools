@@ -42,6 +42,7 @@ class Table:
         self.layers = dict(mod.LAYERS)
         self.pin = dict(mod.PIN)
         self.label = dict(mod.LABEL)
+        self.outline = tuple(mod.OUTLINE)                      # (layer, datatype) of a cell's outline
         self.stack = list(mod.STACK)
         self.rules = dict(mod.RULES)
         self.devices = dict(mod.DEVICES)
@@ -50,6 +51,7 @@ class Table:
         self.model_prefix = mod.MODEL_PREFIX
         self.allows_45_fet = mod.ALLOWS_45_FET
         self.allows_45_metal = mod.ALLOWS_45_METAL
+        self.only_90 = tuple(getattr(mod, "ONLY_90", ()))       # conductors that may not have 45 degree edges
         self.drc_deck = mod.DRC_DECK
         self.em_ma_per_cut = dict(mod.EM_MA_PER_CUT)
         self.conductors = tuple(mod.CONDUCTORS)
@@ -57,8 +59,13 @@ class Table:
         self.connect = list(mod.CONNECT)
         self.touch = list(mod.TOUCH)
         self.cut_out = list(getattr(mod, "CUT_OUT", []))
+        self.one_way = tuple(getattr(mod, "ONE_WAY", ()))  # MOS cells (patterns) with a drain unlike their source
         self.mim_top = dict(getattr(mod, "MIM_TOP", {}))   # MIM cell -> metal of its top-plate terminal
+        # capacitor layer -> (bottom-plate metal, rule to that metal on another net,
+        # {cut: rule to the capacitor}, growth of the bottom plate, rule for metal joined to it or None)
+        self.mim_keepout = dict(getattr(mod, "MIM_KEEPOUT", {}))
         self.density = getattr(mod, "DENSITY", None)     # pattern density rules (PLT-6); None where not ported
+        self.antenna = dict(getattr(mod, "ANTENNA", {}))  # antenna limits by layer (schematic.antennas)
         self.pvt = getattr(mod, "PVT", None)             # simulation corners, supply, temperatures (SIM-7)
         self.stdcells = dict(getattr(mod, "STDCELLS", {}))   # standard-cell libraries by cell prefix (SCH-4)
 
@@ -77,6 +84,10 @@ class Table:
     def layer_name(self, ld):
         """The table's name of a (layer, datatype), or None."""
         return next((n for n, v in self.layers.items() if v == tuple(ld)), None)
+
+    def allows_45(self, metal):
+        """Whether wires on a routing metal may have 45 degree edges."""
+        return self.allows_45_metal and metal not in self.only_90
 
     def width_space(self, layer):
         """(min width, min space) in um of a layer, from its ``<layer>_w`` /

@@ -11,6 +11,8 @@ poly so source and drain stay apart), probed at each terminal.
 * **short**: one cluster holds terminals of two or more nets;
 * **floating**: a terminal on no conductor at all.
 
+A transistor wired with source and drain the other way round is neither (``source_drain``).
+
 Top-level texts on a metal's label layer whose string is a port name count as
 terminals of that net. Bulk terminals are left out unless the device has a tap.
 """
@@ -19,9 +21,10 @@ from dataclasses import dataclass, field
 
 import klayout.db as db
 
+from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS
 
-from .terminals import Terminal, inside_point, terminals as find_terminals
+from .terminals import Terminal, inside_point, placed
 
 
 @dataclass
@@ -44,6 +47,8 @@ class Result:
     #                                                    hold (schematic.abut, PLC-3), a warning
     untapped: list = field(default_factory=list)        # [(instance, DBox)]: standard cells in a row with no well tap
     #                                                    (schematic.stdcells.untapped): their wells float
+    swapped: list = field(default_factory=list)         # [(instance, DBox)]: transistors wired with source and drain
+    #                                                    the other way round (schematic.source_drain), no error
     blocks: list = field(default_factory=list)          # [(block cell, its Result)]: placed blocks whose own check
     #                                                    is not clean (Session.check), which the top's check can't
     #                                                    see: it takes a block by its port labels
@@ -74,6 +79,10 @@ class Result:
             text += "; %d abutments broken" % len(self.abutments)
         if self.parameters:
             text += "; %d devices drawn with other parameters than the schematic's" % len(self.parameters)
+        if self.swapped:
+            names = [n for n, _ in self.swapped]
+            text += "; %s wired with source and drain swapped, which LVS accepts" % (
+                ", ".join(names) if len(names) < 4 else "%d devices" % len(names))
         if self.constraints:
             text += "; %d constraint findings" % len(self.constraints)
         if self.missing_rooms:
@@ -81,6 +90,20 @@ class Result:
                      " saved by Magic, or an edited sidecar. Update from the schematic to redraw them)"
                      % ", ".join(self.missing_rooms))
         return text
+
+
+def conductors(layout, top, table):
+    """{layer name: Region} of the PDK's conductors and cuts, flat, without the device bodies that are not wires."""
+    def region(name):
+        li = layout.find_layer(*table.layer(name))
+        return db.Region(top.begin_shapes_rec(li)) if li is not None else db.Region()
+
+    names = set(table.conductors) | {c for _, c, _ in table.connect}
+    regions = {n: region(n) for n in names if n in table.layers}
+    for layer, marker in table.cut_out:          # resistor bodies, cuts on a MIM top plate
+        if layer in regions and marker in table.layers:
+            regions[layer] = regions[layer] - region(marker)
+    return regions
 
 
 def extract(layout, top, table):
@@ -92,15 +115,7 @@ def extract(layout, top, table):
 
     Flat on purpose: hierarchical (deep) extraction would be faster, but ``probe_net`` then returns the net of
     the device cell, the same one for every copy of that cell, so unconnected copies would look connected."""
-    def region(name):
-        li = layout.find_layer(*table.layer(name))
-        return db.Region(top.begin_shapes_rec(li)) if li is not None else db.Region()
-
-    names = set(table.conductors) | {c for _, c, _ in table.connect}
-    regions = {n: region(n) for n in names if n in table.layers}
-    for layer, marker in table.cut_out:          # resistor bodies, cuts on a MIM top plate
-        if layer in regions and marker in table.layers:
-            regions[layer] = regions[layer] - region(marker)
+    regions = conductors(layout, top, table)
     diff, poly = table.gate
     regions["sd"] = regions[diff] - regions[poly]
     del regions[diff]
@@ -154,24 +169,27 @@ def _wire_fit_boxes(metal, width, dbu):
     """Candidate wire centres on pads and tracks. Compact dimensions use their midpoint."""
     boxes = []
     half = width / 2
+
+    def add(x0, x1, y0, y1):
+        if x1 - x0 <= 4 * width:
+            x0 = x1 = (x0 + x1) / 2
+        if y1 - y0 <= 4 * width:
+            y0 = y1 = (y0 + y1) / 2
+        boxes.append(db.DBox(x0 * dbu, y0 * dbu, x1 * dbu, y1 * dbu))
+
     for poly in metal.each_merged():
-        for part in poly.decompose_trapezoids():
-            if part.is_box():
+        if not poly.is_rectilinear():               # a wire with 45 degree stretches: wherever its end square fits
+            inner = width // 2 - 1
+            outside = db.Region(poly.bbox().enlarged(width, width)) - db.Region(poly)
+            fits = db.Region(poly) - outside.minkowski_sum(db.Box(-inner, -inner, inner, inner))
+            for part in (part for p in fits.each() for part in p.decompose_trapezoids()):
                 b = part.bbox()
-                if min(b.width(), b.height()) < width:
-                    continue
-                x0, x1 = b.left + half, b.right - half
-                y0, y1 = b.bottom + half, b.top - half
-                if x1 - x0 <= 4 * width:
-                    x0 = x1 = (x0 + x1) / 2
-                if y1 - y0 <= 4 * width:
-                    y0 = y1 = (y0 + y1) / 2
-                boxes.append(db.DBox(x0 * dbu, y0 * dbu, x1 * dbu, y1 * dbu))
-            else:
-                p = inside_point(part, 1)
-                if _wire_fits(db.Region(part), width, p):
-                    p = db.DPoint(p.x * dbu, p.y * dbu)
-                    boxes.append(db.DBox(p, p))
+                add(b.left, b.right, b.bottom, b.top)
+            continue
+        for part in poly.decompose_trapezoids():
+            b = part.bbox()
+            if min(b.width(), b.height()) >= width:
+                add(b.left + half, b.right - half, b.bottom + half, b.top - half)
     return boxes
 
 
@@ -278,11 +296,12 @@ def ring_net(layout, top, sidecar, inst):
 
 
 
-def routing_layers(sidecar, table):
+def routing_layers(sidecar, table, layout=None):
     """The metals the router and the flight lines use: the PDK's ``ROUTING_LAYERS``, then up the stack to the
     highest metal a linked device's terminal needs: the next metal up when the link holds an RTL block, whose
     supply pins and power straps are on it (met4 on sky130A, RTL-6), and a MIM capacitor's top-plate metal
-    (the table's ``mim_top``: met4 for sky130A's cap_mim_m3_1)."""
+    (the table's ``mim_top``: met4 for sky130A's cap_mim_m3_1). With ``layout``, only up to its highest allowed
+    metal (``core.limits``); the router applies that limit itself."""
     layers = list(ROUTING_LAYERS.get(table.name, ()))
     if not layers:
         return layers
@@ -297,14 +316,21 @@ def routing_layers(sidecar, table):
         metal = table.mim_top.get(spec.get("cell"))
         if metal in metals:
             top = max(top, metals.index(metal))
-    return layers + metals[metals.index(layers[-1]) + 1:top + 1]
+    layers += metals[metals.index(layers[-1]) + 1:top + 1]
+    return layers if layout is None else limits.allowed(layout, table, layers)
 
 
-def check(layout, top, sidecar, table, constraints=None):
+def check(layout, top, sidecar, table, constraints=None, swapped=None):
     """Opens, shorts, floating terminals and the rest of ``Result`` of ``top`` against its schematic link; with
     ``constraints`` (``schematic.constraints.Constraints``) also the constraint checker's findings (MAT-2,
-    ``matching.checker`` through ``extensions``)."""
-    terms = find_terminals(layout, top, sidecar, table)
+    ``matching.checker`` through ``extensions``). ``swapped``: the transistors to take as wired with source and drain
+    swapped, instead of reading them from the wiring (``source_drain``)."""
+    from . import abstract, source_drain
+    l2n, regions = abstract.extract(layout, top, table)       # placed cells as cached abstracts (sdl.abstract)
+    terms = placed(layout, top, sidecar, table)
+    if swapped is None:
+        swapped = source_drain.swapped(layout, top, sidecar, table, terms, (l2n, regions))
+    terms = source_drain.turn(terms, swapped)
     ports = set(sidecar.get("ports", []))
     nets_of = {}
     for t in terms:
@@ -316,9 +342,10 @@ def check(layout, top, sidecar, table, constraints=None):
     for t in port_terminals(layout, top, ports, table):
         nets_of[id(t)] = t.name
         terms.append(t)
-    from . import abstract
-    l2n, regions = abstract.extract(layout, top, table)       # placed cells as cached abstracts (sdl.abstract)
     res = Result(terminals=len(terms))
+    if swapped:
+        from .importer import instances_by_name
+        res.swapped = sorted((n, i.dbbox()) for n, i in instances_by_name(top).items() if n in swapped)
     extracted = {}
     cluster_of = {}
     for t in terms:
@@ -338,7 +365,7 @@ def check(layout, top, sidecar, table, constraints=None):
     res.nets = len(by_net)
     dbu = layout.dbu
     routing_widths = {layer: round(table.width_space(layer)[0] / dbu)
-                      for layer in routing_layers(sidecar, table) if layer in regions}
+                      for layer in routing_layers(sidecar, table, layout) if layer in regions}
     top_regions = {}
     cluster_metals = {}
 

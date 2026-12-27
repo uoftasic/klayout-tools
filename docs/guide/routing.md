@@ -20,12 +20,55 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Ctrl+click while wiring | Commits the maze leg as one undo step. A red preview means the leg cannot be committed. |
 | Click | Fixes the corner: that leg is inserted (one undo step) |
 | Click another point on the same net | Ends the wire at the nearest legal landing on the clicked track or pad, through a via stack if needed. This includes metal already electrically connected to the starting point. |
+| `V`, Shift+`V` | Fixes the corner at the cursor, places a via there and goes on one metal up (Shift: down). The leg and its via are one undo step. Where there is no such layer, or the via would be too close to something, nothing is placed and the status bar says why (`met2 space 0.05 (min 0.14)`) |
 | `1` `2` `3` (`0`: li) | The next leg on that metal, through the via stack at the last corner (refused where a via would break a rule) |
 | `/` or `B` | The bend the other way round |
+| `A` | 45° bends instead of right angles, and back; the status bar shows which. Kept for the next wires, like the width (see [45° bends](#45-bends)) |
 | `[` `]` | The wire one step narrower or wider (see [Wire width](#wire-width)) |
 | Backspace | Takes the last leg back |
 | Right click | Ends the wire (the legs stay), staying in Route for the next one |
 | Esc | Ends the wire and returns to Select, as KLayout's own drawing tools do (it is Edit > Cancel) |
+
+While a wire is being drawn, the places where its metal may not go on the active layer are shaded red: the metal of
+other nets grown by the spacing it asks for, with round corners as the DRC decks measure. That is 0.14 µm for sky130A
+met1 and 0.28 µm next to wide metal, more around MIM capacitors on their bottom plate's metal. The wire's own net is not
+shaded. A wire may touch the edge of the shading, so its outline shows the room there is. The shading and the router use
+the same obstacles and distances (`maze.Router.walls`); it changes with the layer and the wire's width, and goes when
+the wire ends. Where a wall stops the wire, a red line shows the gap that is left and a label its value and the
+minimum: `met1 space 0.14 (min 0.14)`.
+
+The shading is a see-through tint, so the layers under it stay readable; it is brighter over a dark background. With
+**See-through shading** in **klayout-tools > More tools > Route** off it is a red pattern, as KLayout fills its layers,
+which stands out more over dense metal. The choice also holds for the shading in
+[KLayout's own tools](#spacing-in-klayouts-own-tools), is kept between sessions, and can be changed in the middle of a
+wire. The pattern also takes over where the tint can't be drawn (`route.shade`). Pictures saved with KLayout's
+**Screenshot** show the pattern but not the tint, which lies over the drawing.
+
+In the open a wire moves in steps of 0.05 µm. Beside a wall it goes on to where the spacing is just kept, on the
+manufacturing grid (0.005 µm): move the cursor onto the wall, or to within half the last step of that place. The run
+beside the wall lies there over its whole length, and the next leg goes on from there, so a wire can be drawn along
+other metal at the exact minimum, wide metal and MIM capacitors included. The same holds for legs with 45° bends. What
+stays on the 0.05 µm steps: vias, the maze route on Ctrl, and a run that starts away from the wall, straight along it.
+Where a gap is so narrow that no step lies in it, the wire does not go in.
+
+### 45° bends
+
+With `A` switched on, a leg is a straight run and a 45° stretch to the cursor; `/` or `B` puts the stretch first. Where
+neither order is legal the leg has right angles as before, and goes round an obstacle with them.
+
+- sky130A's li takes right angles only (Magic's deck), and the status bar says so. Every other routing metal of the two
+  PDKs can be at 45°.
+- The stretch is at least the wire's width across, with its corners on the manufacturing grid.
+- Two 45° wires side by side keep 1.21 times the spacing, because Magic asks for that much
+  ([finding 45](../reference/upstream-findings.md)). Everywhere else the distance is the rule's.
+- Where a stretch leaves the side of a pad or a wire, the sharp notch beside it is filled with a small triangle so that
+  the spacing holds. In a crowded place Magic's `drc(full)` can still report a spacing error there that the KLayout deck
+  does not find: 13 reports in 4,338 legs with a 45° stretch drawn at random (Magic 8.3.706).
+
+The maze route on Ctrl, Route all and the other tools draw right angles only. They keep the 45° stretches that are
+there, measure from the stretch itself and connect to it. Move with routing extends such a wire or cuts it square.
+Drag Segment moves the runs that don't meet a 45° stretch, and Unroute branch removes the wire.
+Unroute connection refuses it.
 
 **Routing by the router:**
 
@@ -34,7 +77,7 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Hold Ctrl over a flight line | Shows the wire and via shapes with both chosen landing points marked |
 | Ctrl+click a flight line | Checks and commits the preview as one undo step. If the path changed, shows the new path for another click. |
 | Shift+click a flight line | Routes every flight line of its net, shortest first |
-| Route all flight lines (Ctrl+Alt+R) | Every flight line of every net, shortest first |
+| Route all flight lines (Ctrl+Alt+R) | Every flight line of every net, shortest first. For one that fails, the wires around its ends are taken out and routed again in other orders, and kept when fewer flight lines stay open. A net whose search reached its limit is searched further once the others are routed |
 | Maze to destination | Lock a destination for the active wire and maze-route through cursor waypoints |
 | Unroute branch | Enter Unroute mode, then click a wire or via in the active cell to remove its branch in one undo step; Shift+click removes its whole net |
 | Unroute connection | The same Unroute mode, but a click removes only the stretch between the wire's two nearest junctions, whatever order its branches were drawn in (see [Unroute a connection](#unroute-a-connection)) |
@@ -42,12 +85,42 @@ are in **klayout-tools > More tools > Route** and in the Layout sidebar's **Rout
 | Remove stubs | Remove router-drawn metal and vias that connect nothing (dead ends); Ctrl+click in Unroute for the ones near the click |
 | Make wiring editable | Give wiring the Route tool didn't draw (a design script's, or drawn by hand) branch tags, so moves and unrouting work on it |
 | Reconnect floating rings | Route every guard ring the connectivity check finds floating back to the body net of the devices inside it ([generators.md](generators.md#guard_ring)) |
+| Reconnect changed devices | After devices were drawn again with other contacts (another size, a fold, an update from the schematic) or moved without their wires: cut the wires that no longer fit and route those connections again ([Reconnect changed devices](#reconnect-changed-devices)) |
 | Move with routing | Enter Move Routed mode to nudge or drag a linked device and reconnect its routing |
-| Label ports | A label (and pin) for each schematic port on its net's metal, so LVS sees the ports |
+| Fix antennas with jumps | Next to each gate whose antenna ratio is too high, a jump to the metal above ([Fix antennas](#fix-antennas)) |
+| Label ports | A label (and pin) for each schematic port on its net's metal, so LVS sees the ports. A port that already has its label on metal (a cell template's pin) gets no second one; if that metal is not connected to the net, the message names the port |
 
 `tests/gui` checks the Route keys against KLayout's default shortcuts. Completed wires and automatic routes
 refresh SDL connectivity. The router reports residual rule-table violations, and the full PDK decks cover
 additional rules.
+
+## Spacing in KLayout's own tools
+
+KLayout's Box, Polygon, Path, Instance, Move and Partial tools get the same feedback as the Route tool, in any layout
+whose technology is sky130A or gf180mcuD, with or without a schematic link (`route.clearance`, `route.native_ui`):
+
+- **Shading.** While a shape on one layer is drawn, moved or stretched, the places where it may not go are shaded: what
+  is on that layer grown by its spacing rule, the wide-metal one included. MIM capacitors count on their plate's metal.
+- **Gaps.** Where the shape is too close to something, a red line shows the gap and a label its value and the minimum:
+  `met2 space 0.10 (min 0.14)`. A device or another cell is checked on its wells, diffusion, poly and metals together,
+  and gets these lines without the shading. Up to four gaps are shown, those that miss the most first.
+- **Flight lines.** With flight lines on the screen, those that end on a moved device follow it. A line that ends on a
+  wire stays there, as KLayout's Move leaves the wires behind; [Move with routing](#move-routed) takes them along. After
+  the move the connectivity is checked again, whether Live connectivity is on or not.
+
+What the shape touches is taken as one piece with it, so its shading goes: a box drawn onto a wire of another net is a
+short, which the flight lines and LVS tell, not a spacing error. Each layer is taken by itself, so rules between layers
+(poly to diffusion, enclosures) are left to [Live DRC](live-drc.md). Nothing snaps and nothing is refused.
+
+Zoomed out past 0.2 µm a pixel, only the flight lines follow. Nothing is shown for more than 5,000 moving shapes or
+20,000 shapes of the layer on the screen. **Show spacing while editing** in **klayout-tools > More tools > Route**
+switches all of it off and on; the choice is kept between sessions.
+
+`tests.route.test_clearance` puts 150 random boxes and wires on each of 9 layers of the 5T OTAs of both PDKs: a gap is
+reported exactly where KLayout's own spacing check finds one. `tests.gui.test_native_gui` uses each tool with the mouse
+in both PDKs. Boxes drawn on the 5T OTA with their side on the edge of the shading (li, met1, met2; metal1 to metal3) are
+clean in KLayout and Magic DRC, and 5 nm closer both report every one. A mouse step takes 2 ms with a transistor of the 5T OTA and 21 ms with the buck's low-side PWR_FINGER
+(under Xvfb, KLayout 0.30.14).
 
 ## Routing order
 
@@ -141,24 +214,35 @@ two pieces is where the route may start and end, and every other shape on a rout
   capacitor adds the metals up to its top-plate terminal (met4 for sky130A's `cap_mim_m3_1`, met5 for
   `cap_mim_m3_2`, metal4 and metal5 for gf180mcuD's `cap_mim_2p0fF`; the rule table's `MIM_TOP`), and a link with an
   RTL block the next metal up for its supply pins. Check connectivity, the Route tool and Route all use the same
-  metals.
+  metals, up to the layout's highest one when it has [limits](live-drc.md#layout-limits).
 * **Legal nodes.** A wire is a square of its layer's minimum width moved from node to node. A node is free when it
-  is outside every obstacle grown by half the wire and then by the spacing (the wide-metal spacing next to shapes
-  wider than the rule's threshold) with round corners: the distance is Euclidean, as the decks measure it, so a
-  wire on free nodes keeps spacing and may pass a corner diagonally as close as the rule allows. (Square growth,
+  is outside every obstacle grown by half the wire and then by the spacing with round corners: the distance is
+  Euclidean, as the decks measure it, so a wire on free nodes keeps spacing and may pass a corner diagonally as close
+  as the rule allows. Next to the parts of a shape that are wide (over 3 µm on sky130A, over 10 µm on gf180mcuD, in
+  both directions) it is the wide-metal spacing, also where the shape reaches out of the search window. (Square growth,
   the first version, forbade up to 41 % more at corners: on gf180mcuD, with metal1 spacing 0.23, that left no
   landing at all on a gate contact pad next to its source and drain.) A via node also needs its pads (the larger
   enclosure on all sides) to keep spacing on both layers, and its cut the cut spacing. Two free neighbours are
   joined safely: the pitch is smaller than every grown obstacle, and the wire's squares overlap from node to
   node.
+* **MIM capacitors.** Near a MIM capacitor the metal of its bottom plate and the cuts have larger spacings than
+  elsewhere (`MIM_KEEPOUT` in the rule table: capm.2b, capm.5, capm.8 and capm.11 and the same for cap2m on sky130A,
+  MIMTM.1 to MIMTM.3 and MIMTM.5 on gf180mcuD). Another net's wire on that metal passes 1.34 um from the capacitor on
+  sky130A and 2.26 um on gf180mcuD, and no cut lands on or beside a capacitor. The capacitor's own net is routed to
+  the contact strip on the metal above the plate, and lands on the plate's own metal only when there is no other way.
+  By hand, a wire of that net may pass close to its plate on the way; the leg that finishes the wire has to join the
+  plate or keep away, and the Route tool names the rule otherwise. Leave the plate straight, not along its edge. Grow
+  small metal, Drag Segment and Move Routed check the same distances.
 * **Search.** A* from the start piece to the goal piece. Cost per um: 1 in a layer's preferred direction (met2
   vertical, met3 horizontal), 3 across it, 1.5 on met1 either way; 1 per via.
 * **Landing.** A route starts and ends where its wire fits inside the metal it lands on, so the two meet without
   a neck. On metal narrower than the wire it may overhang, and the neck that leaves is filled.
 * **Clean-up.** Gaps narrower than the spacing between the new metal and the net's own are filled (including
-  corner-to-corner gaps, where the fill keeps spacing to every other net). The window is then checked for width and
-  space (Euclidean, as the decks measure) before and after. If anything is new, the search runs again with the
-  wire kept away from it, up to three times; whatever remains is in `Route.violations`.
+  corner-to-corner gaps, where the fill keeps spacing to every other net), and so are gaps under the wide-metal
+  spacing beside the net's own wide metal, a capacitor's plate for example, and holes under the minimum area
+  (sky130A). The window is then checked for width, space (Euclidean, as the decks measure), wide-metal spacing and
+  small holes before and after. If anything is new, the search runs again with the wire kept away from it, up to
+  three times; whatever remains is in `Route.violations`.
 
 ```python
 import route
@@ -168,6 +252,27 @@ r = router.route_to(ring_term, terms["VSS"], "VSS", insert=True)  # to the neare
 done, failed = route.route_opens(layout, cell, sidecar, table)    # every flight line, shortest first
 route.label_ports(router, route.net_terminals(layout, cell, sidecar, table), ports)
 ```
+
+### A connection that fails
+
+Route all draws one connection at a time, so a wire drawn early can close in a contact that is still to be routed: next
+to a sky130A transistor with two or more fingers at L up to 0.25 um there is room for one wire beside each gate contact.
+When a connection fails, Route all takes out the wires it drew itself, in the same run, on that net and on the nets
+around the connection's two ends, and routes them again (RTE-17, `maze.route_opens`):
+
+- in up to eight orders, that net first and then shuffled (the same orders every time);
+- with steps that leave no track free beside another net's contact costing more, so wires keep off contacts where there
+  is room;
+- the first order that leaves fewer flight lines open is kept. Without one, every wire goes back as it was, and after
+  three such connections Route all stops trying.
+
+Wires that were there before the run stay, and so do nets of an earlier group of the [routing order](#routing-order).
+Route all without failures draws the same wires as before. Of 144 single sky130A transistors (n- and p-channel, L 0.15
+to 1 um, 2 to 6 fingers) 32 used to end with an open gate or source, and 24 of 72 inverters, with searches of 60,000
+steps; now none does. gf180mcuD has more room and needed none of this.
+
+Where a wire lands on the corner of a narrow gate pad, the joint is widened to the layer's minimum, about its middle or
+to the side away from the source and drain metal. gf180mcuD's gate pads at L 0.28 um need the second (M1.1).
 
 ## Tested on
 
@@ -191,6 +296,11 @@ engines. On gf180mcuD the same greedy clicking wires 16 of 17 legally and leaves
 metal1 spacing; a person would take a different path or Ctrl+click first). `tests/gui` runs the tool under Xvfb:
 a Ctrl+click routes one flight line and undo takes it back, a wire drawn by hand closes a cut track, Route all
 closes every open.
+
+Wires at the exact spacing (`tests/route/test_exact.py`): walls at every offset to the steps, thin and wide wires, wide
+metal, two walls in a corner and 45° bends, on both PDKs. In 5,098 legs drawn at random on the 5T OTAs none that left
+the steps was too close to another net. Wires drawn with the mouse up to a met2 (metal2) wire of the 5T OTA, along it
+and away lie at 0.140 µm (0.280 µm) and are clean in KLayout and Magic DRC.
 
 ## Why not klink's router
 
@@ -225,13 +335,14 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
 * Speed (RTE-13, partly done): searches are bounded (`maze.MAX_CELLS` grid cells, `maze.MAX_EXPAND` steps shared
   across a connection's windows and retries), Ctrl-hover previews are capped and a failed one isn't retried on
   every move (the status bar says why while the cursor stays on the line; a preview stopped by the cap says that
-  Ctrl+click searches further), and a plain hover over a spot no wire can reach fails at once. A profile of what else grows with
-  the design (S-17) comes next.
+  Ctrl+click searches further). Route all tries the flight lines that reached the limit once more at the end, 8 times
+  further (`maze.RETRY_FACTOR`), and stops after three such searches in vain (`maze.RETRY_FAILURES`; up to about
+  25 s each on a small sky130A cell). A plain hover over a spot no wire can reach fails at once. A profile of what
+  else grows with the design (S-17) comes next.
 * One width for every net a route or Route all touches. Next: width per net class from the constraint file
   (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
+* 45° bends in the router (Ctrl, Route all), in Drag Segment and in Unroute connection.
 * Differential and paired routing, symmetric routes.
-* Dragging a run that ends at a pin or via (a jog there), flipping a corner, splitting a run, and dragging
-  wires without a centreline record ([Drag Segment](#drag-segment), RTE-10 phases B and C).
 * Long connections across big designs are slow (the buck's 66 connections take 32 s); the grid could be
   non-uniform (shape edges and track lines only).
 
@@ -303,6 +414,53 @@ a terminal that moved to another net leaves the old routing joining two nets, wh
 a short. It removes the routing of every shorted net, so **Route all flight lines** can route them again
 (`tests/route/test_nets.py`).
 
+### Reconnect changed devices
+
+A device drawn again with another width, length or number of fingers has its contacts in other places, and its wires
+stay where they were: some now short two of its terminals, some miss, some stand too close. **klayout-tools > More
+tools > Route > Reconnect changed devices** (also in the sidebar's Route folder) repairs them in one undo step. It
+works on the selected devices; with none selected it finds them itself, by the wires that no longer fit. Use it
+after a change in a device's dialog, **Update from schematic**, **Fold transistors to a height**, or a move with
+KLayout's own Move.
+
+- **What it changes:** wires that lie on another net's contact, miss the contact they led to or are too close to one
+  are cut away over the device, and what that opened is routed again, each net at the width it had. Where a
+  connection finds no way, the wires within 5 um of the device are taken out and routed again too, provided that
+  leaves less open. Dead ends go, and port labels left on no metal are placed again.
+- **What stays:** every wire that still fits, and nets that had no wires at the device: they stay open for **Route
+  all**. So does a new connection the schematic added where the old wires still fit.
+- **What it leaves to you, named in the status bar:** a device that grew into its neighbour (move it, then run the
+  command again), a connection the router finds no way for (it stays open as a flight line), and wiring that a cell
+  above lands on. Wires drawn by hand are repaired like the router's own.
+
+The highest metal set for the layout is respected. Where it is not clear which of two devices changed, both are
+reconnected. Tested on a routed 5T OTA in sky130A and gf180mcuD (`tests/route/test_refit.py`,
+`tests/gui/test_refit_gui.py`): with sizes and finger counts of up to three devices changed at once, the result is
+connected, clean in both DRC decks and matches in KLayout LVS and netgen.
+
+### Fix antennas
+
+While a metal is etched, a long wire on it charges every gate it is already joined to. **klayout-tools > More tools >
+Route > Fix antennas with jumps** measures each gate of the cell against the PDK's antenna limits, layer by layer, and
+where a metal's ratio is too high breaks the wire next to the gate and bridges the gap on the metal above. The long part
+is then joined to the gate only once its own metal is finished. The netlist stays the same.
+
+* With wires selected, only their nets are changed; otherwise the whole cell. All jumps are one undo step.
+* A net with gates at both ends of the wire gets a jump at each.
+* A jump goes into routed wires, those made editable included, at their width, and is checked for width, spacing, area and shorts like a
+  dragged run. The status bar lists the jumps and, for a gate it could not help, the reason: metal in a device or
+  block, a wire that branches or changes its width, no room, or no metal above (the layout's highest metal,
+  [layout limits](schematic.md)).
+* Where no jump fits, connect an antenna diode: add it in the schematic between the gate's net and the body (on
+  sky130A `sky130_fd_pr/diode.sym`, model `diode_pw2nd_05v5`), run **Update from schematic (ECO)** and route it on
+  the long wire's metal or below. It has to be in the schematic, or LVS reports it as an extra device.
+
+Then run **Verify > Tapeout checks (density, antenna)**. It uses the same measurement besides Magic's own
+([schematic.md](schematic.md#overlays-and-the-tapeout-gds)). In Python: `route.jumps.repair(layout, cell, table)`, and
+`schematic.antennas.violations(layout, cell, table)` for the measurement. On sky130A (met1, met3) and gf180mcuD
+(metal1, metal3), 219 µm wires from a pad to one or two gates had ratios of 1480 to 3480 (limit 400). The jumps bring
+every gate within the limit, LVS still matches in both engines and neither DRC reports more errors than before.
+
 ### Move Routed
 
 Choose **Move with routing** in **klayout-tools > More tools > Route** or the sidebar's Route folder.
@@ -313,8 +471,44 @@ Drag a linked device, or click it once and move the cursor to preview its new pl
 | A device alone in its guard ring | The device and its ring |
 | A guard ring (or other cell) around several devices, outside them | The ring, every device and cell inside it |
 | A device that shares its ring with others | The device alone, inside the ring |
+| A transistor [abutted](schematic.md#abutment-plc-3) to others | The whole row, with its implant fills, and the ring when the row is alone in it |
+| The same with Shift held | That transistor alone |
 
-The status bar names what was picked.
+The status bar names what was picked. While it moves, its outline and the shapes inside it (wells, diffusion, poly and
+metals) follow the cursor, and so do the ends of its flight lines: the lines are those of the last check, drawn to where
+the device is now. The new wires appear when the cursor rests.
+
+**What it snaps to** (`route.guides`). The device stops at a useful place near the cursor, on x and y separately. The
+place is drawn in green with its text, and the status bar says the same:
+
+| Snap | Drawn as | Text |
+|---|---|---|
+| A strip to share with a neighbour (below) | The strip | `XM2 shares X1 with XM1` |
+| The smallest spacing to what is there | The gap | `nwell space 1.27 to XM3` |
+| An edge or the centre in line with one of the eight nearest linked devices | A dashed line | `left edges in line with XM1` |
+
+A strip goes before a spacing, and a spacing before a line. The spacings are those of the rule table: each layer to
+itself, n- and p-active to n-well, metal to a MIM capacitor, and no device onto another. Wells are kept as far apart as
+wells on different nets. Wires on the device's own nets are left out, because they are drawn again. Snapping starts 8
+pixels from the place (at most half the spacing) and ends at 12, and another place takes over when it is 4 pixels nearer.
+Only what is on the screen counts, and past 0.2 µm per pixel (a view about 250 µm wide) only lines, strips and the
+devices' boxes, so zoom in for fine steps. **Hold Ctrl to turn all snapping off**; the arrow keys never snap.
+
+**Sharing a strip with a neighbour** (`route.snap`). A linked transistor dragged near a place where one of its end
+source/drain strips can share a neighbour's jumps onto it, from 14 pixels away and at most 1 µm. Both must be the same
+cell with the same width, on the same net there, and drawn without a guard ring of their own (`guard=0`; one ring for
+the group: Generate shared well and taps). The strip shows green, the status bar names the net and both devices, and
+dropping it there [abuts](schematic.md#abutment-plc-3) them: the abutment is recorded, the implant notch filled and the
+wires reconnected, in the move's one undo step. A row's end devices do the same, and a device that fits exactly between
+two others shares a strip with both. The arrow keys never jump, but a device nudged exactly there is abutted too. The
+drag never mirrors a device: flip it first, or use Abut selected transistors, which does. When the devices can't share
+the strip, the status bar says why and the drag goes on freely:
+
+- the facing gate contacts would be too close (one finger at the minimum length on sky130A);
+- a device with an even number of fingers would need its source and drain swapped, and they are connected already.
+
+Taking a device out of its row drops that abutment and its implant fill. The net they shared gets a wire when the device
+has wires, and is open again (a flight line) when it has none.
 
 Moves (and Unroute branch, Remove stubs) work on wiring the router owns. Wiring drawn by a design script or by
 hand has no owner, so the first pick in Move with routing **makes it editable** (in the move's undo step; Esc
@@ -375,26 +569,48 @@ Whole-net unroute, trimming obsolete wire stubs, and ECO rip-up are follow-ups.
 ### Drag Segment
 
 Choose **Drag route segment** in **klayout-tools > More tools > Route** or the sidebar's Route folder (RTE-10).
-Hovering outlines the run a press takes: the straight piece of a routed wire between two bends. Press on it and
-drag, or click it and move the cursor: the run moves across itself only, in steps of the routing grid
-(0.05 µm), with the vias at its corners, and the two runs on either side get longer or shorter. Once the cursor
-rests, the wire is drawn again as the router draws a leg (notches, corner gaps and necks filled) and checked:
-green when clean, red with the problem marked otherwise. The checks are the router's own (width, spacing and
-minimum area against the metal around it), cut spacing for vias that move, no short to another net, and every
-piece of metal the wire joined still joined. Release or click to place it, as one undo step; the wire keeps
-its branch, so Unroute and Move with routing treat it as before. On red, the drop leaves the run picked: drag
-on, nudge with the arrow keys (Shift: ten steps) and press Enter, or press Esc or right-click to cancel.
+Hovering outlines the run a press takes: a straight piece of a routed wire. Press on it and drag, or click it and move
+the cursor: the run moves across itself only, in steps of the routing grid (0.05 µm), with the vias at its corners, and
+the two runs on either side get longer or shorter. Once the cursor rests, the wire is drawn again as the router draws a
+leg (notches, corner gaps and necks filled) and checked: green when clean, red with the problem marked otherwise. The
+checks are the router's own (width, spacing and minimum area against the metal around it), the spacing beside wide
+metal, holes that are too small, the spacing and overlap of vias that move, no short to another net, and every piece of metal the wire joined still joined. Release or click to
+place it, as one undo step; the wire keeps its branch, so Unroute and Move with routing treat it as before. On red, the
+drop leaves the run picked: drag on, or nudge with the arrow keys (Shift: ten steps) and press Enter. A right click
+cancels; Esc cancels and goes back to Select.
 
-Dragging a run until it lines up with the next parallel run removes the step between them, and the two become
-one run. Legs drawn click by click with the Route tool are joined end to end, so a run can span several clicks.
+- **A run that ends where the wire lands** (on a pin, a pad or a wire that stays), or where the wire goes straight on
+  through a via, moves too. The end stays, and a short piece across, a jog, joins it to the run.
+- **Wires that land on the run go along**, in the same undo step and shown in the same colours. One that comes in across
+  the run gets longer or shorter; one that lies along it has its last run moved too, with a jog where that run ends on
+  something that stays; wires on those follow in turn. A trunk whose ends only hold such wires moves whole, without
+  jogs. Vias of anything that can't go along, such as a device's own, must stay covered by the run.
+- **Lining up.** A line through another corner or an end of the same wire pulls the run onto it from about 10 pixels
+  (at most 0.5 µm), shown by a dashed line; hold Ctrl to move without it. A run that lines up with the next parallel run
+  becomes one with it, and the step between them goes; a jog goes the same way.
+- **Split a run.** Double click inside a run to put a mark there, a yellow cross, then drag the part on either side of
+  it. Two marks and a drag between them make a detour. A double click on a mark takes it away. The marks are not saved:
+  the next edit, a right click or another tool removes them.
+- **Flip a corner.** With the cursor on a corner, which is then highlighted, press `/` or `B`: the wire goes the other
+  way round, as with the same keys while routing. Each run keeps its layer, so a via at the corner goes to the new one.
+  Where the wire then comes back to a place it already reached, the way round goes. When the other side is not free, the
+  problem is marked and nothing changes.
+
+A port label on the wire goes with it, and its pin shape is drawn again on the wire's metal. Legs drawn click by click
+with the Route tool are joined end to end, so a run can span several clicks. Parts of a wire that stay where they are
+keep their shapes, so a contact drawn to fit between its neighbours still fits.
+
+Wires with no centreline record can be dragged as well: those routed before the record existed, made editable from a
+design script's wiring (the reference designs are stored that way), drawn by hand and then made editable, or changed
+since they were routed. Their centreline is read from their shapes, and recorded with the first drag. Metal that belongs
+to no route has to be made editable first (**Make wiring editable** in **More tools > Route**).
 
 What it refuses, with the reason in the status bar:
 
-- a run that ends where the wire lands (on a pin, a pad or another wire); only runs between two bends move;
-- a run whose neighbour across a via continues straight on another metal;
-- wires with no centreline record: routed before this tool existed, made editable from a design script's
-  wiring (the reference designs are stored that way), drawn by hand, or changed since they were routed.
-  Unroute and route them again to drag them.
+- a 45° stretch, and the runs and corners that meet one;
+- a wire with no record that is not one line from end to end: it branches (three vias on one piece, a T), forms a ring,
+  or changes its width along the way. Such a wire doesn't go along with another one either, so a trunk it lands on only
+  moves as far as its vias stay covered. Unroute it and route it again to drag it.
 
 Each routed leg records the centreline it was drawn from on its first shape (`ROUTE_PATH`, user property 128:
 its member range and its corners and vias in database units), so the record survives GDS and OASIS save and

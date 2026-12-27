@@ -23,35 +23,37 @@ XM3 Y G X2 VSS sky130_fd_pr__nfet_01v8 L=0.35 W=1 nf=1
 """
 
 
+def fixture(work):
+    """The stack, imported and placed in ``work``/t.gds with its link (``test_snap_gui`` too)."""
+    import klayout.db as db
+
+    import klayout_magic_pcells as kmp
+    from klayout_tools.schematic import importer
+    from klayout_tools.schematic.session import Session
+    kmp.register("sky130A")
+    spice = os.path.join(work, "t.spice")
+    with open(spice, "w") as f:
+        f.write(STACK)
+    gds = os.path.join(work, "t.gds")
+    ly = db.Layout()
+    ly.dbu = 0.001
+    top = ly.create_cell("t")
+    s = Session()
+    s.import_netlist(ly, top, spice, path=gds, pdk="sky130A")
+    for inst in importer.instances_by_name(top).values():
+        inst.change_pcell_parameters({"guard": 0})
+    ly.write(gds)
+    s.save(ly, gds)
+    return gds
+
+
 @unittest.skipUnless(HAVE_MAGIC and shutil.which("xvfb-run") and os.path.isdir(SALT),
                      "needs klayout, Magic, sky130A, xvfb-run and klayout-tools in ~/.klayout/salt")
 class TestAbutGui(unittest.TestCase):
-    def fixture(self, work):
-        import klayout.db as db
-
-        import klayout_magic_pcells as kmp
-        from klayout_tools.schematic import importer
-        from klayout_tools.schematic.session import Session
-        kmp.register("sky130A")
-        spice = os.path.join(work, "t.spice")
-        with open(spice, "w") as f:
-            f.write(STACK)
-        gds = os.path.join(work, "t.gds")
-        ly = db.Layout()
-        ly.dbu = 0.001
-        top = ly.create_cell("t")
-        s = Session()
-        s.import_netlist(ly, top, spice, path=gds, pdk="sky130A")
-        for inst in importer.instances_by_name(top).values():
-            inst.change_pcell_parameters({"guard": 0})
-        ly.write(gds)
-        s.save(ly, gds)
-        return gds
-
     def test_abut_chain_undo(self):
         work = tempfile.mkdtemp(prefix="kt_abut_gui_")
         try:
-            gds = self.fixture(work)
+            gds = fixture(work)
             out = os.path.join(work, "notes.json")
             env = klayout_env(work, ABUT_OUT=out, ABUT_GDS=gds, PDK="sky130A")
             p = subprocess.run(["xvfb-run", "-a", "klayout", "-nc", "-e", "-rm", os.path.join(HERE, "abut_gui.py")],

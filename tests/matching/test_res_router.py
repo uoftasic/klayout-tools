@@ -34,6 +34,7 @@ class TestResistorArrays(unittest.TestCase):
                     top = layout.create_cell("CC_ARRAY", lib, {
                         "unit": unit, "unit_params": params, "devices": "A:2,B:2", "override": "AB/BA",
                         "route": route, "dummies": "ring", "dummy_tie": tie,
+                        "overlap_guards": pdk == "gf180mcuD" and route == "res_parallel",
                     })
                     self.assertEqual(top.child_instances(), 16)
                     name = top.name
