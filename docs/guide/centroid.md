@@ -325,11 +325,10 @@ wires an array of MOS units:
   separate sources, clean in KLayout's deck and netgen LVS matches.
 - **Dummies.** Each dummy gets a met1 plate over all its pins
   (D = G = S, so it is off), tied to the common source or to `DUM`.
-- **Limits.** At most two devices per row share the two gate tracks. The
-  S/D band must fit the row's tracks (pitch 0.44 um); if it doesn't, the
-  error says how much wider the fingers must be. The router needs the
-  unit's S/D and gate contacts on met1, which Magic's MOS devices draw by
-  default.
+- **Limits.** A row has two gate tracks, so its devices may have at most two gate nets (a diode-connected
+  device's gate net is its own drain): two devices with separate gates, or any number on a common gate. The S/D
+  band must fit the row's tracks (pitch 0.44 um); if it doesn't, the error says how much wider the fingers must
+  be. The router needs the unit's S/D and gate contacts on met1, which Magic's MOS devices draw by default.
 
 Checked (`tests/matching/test_router.py`): a diff pair (w=1.3, common
 source), separate sources with `DUM` (w=2.1, five tracks a row) and a pfet
