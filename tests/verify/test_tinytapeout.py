@@ -110,6 +110,14 @@ class TestExport(unittest.TestCase):
         ports = dict({n: [] for n in p.pins}, VINP=[label])
         self.assertIn("VINP is not connected to ua[0]", tt.verify(p, layout, top, T, ports, ties))
 
+    def test_a_supply_listed_after_an_output(self):
+        """A port on an output and on VGND is one net with the outputs tied to VGND, whichever pin it lists first."""
+        for vss in (["VGND", "uo_out[0]"], ["uo_out[0]", "VGND"]):
+            with self.subTest(vss=vss):
+                p = self.project(pins=dict(PINS, VSS=vss))
+                layout, top, ties = tt.build(p, self.log.append)
+                self.assertIn("uo_out[1]", ties["VGND"])
+
     def test_low_ports_and_a_narrower_supply(self):
         """The Miller OTA's inputs are met1 labels, and 4 um does not fit beside its VSS label."""
         p = self.project(layout=MILLER, cell="ota_miller", tiles="2x2", supply_width=4, pins=dict(PINS, VDD="VAPWR"))
