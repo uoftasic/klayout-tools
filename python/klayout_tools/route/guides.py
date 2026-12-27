@@ -136,7 +136,9 @@ class Guides:
                 continue
             space = t.width_space(name)[1]
             if name == "nwell" and "nwell_s_diff" in t.rules:            # wells that may be on different nets
-                space = t.um("nwell_s_diff")
+                yield from self._graded(name, "nwell_s_diff", "nwell_s_diff_mv", self._drawn(name, True),
+                                        self._drawn(name, False), True)
+                continue
             if name in actives:
                 if name == actives[0]:              # one rule for diffusion and taps together
                     both = [sum((self._drawn(n, m) for n in actives), db.Region()).merged() for m in (True, False)]
@@ -154,18 +156,18 @@ class Guides:
             yield name, t.um(rule), False, self._drawn(cap, True), self._drawn(metal, False) - self._plates(cap, metal)
             yield name, t.um(rule), False, self._drawn(metal, True) - self._drawn(cap, True), self._drawn(cap, False)
 
-    def _graded(self, name, key, thick, a, b):
+    def _graded(self, name, key, thick, a, b, may_touch=False):
         """A rule between ``a`` (moving) and ``b``: the table's ``key``, or ``thick`` where either is a thick-oxide
         device's."""
         t = self.table
         mark = next((n for n in ("hvi", "dualgate") if n in t.layers), None)
         if mark is None or thick not in t.rules:
-            yield name, t.um(key), False, a, b
+            yield name, t.um(key), may_touch, a, b
             return
         thick_a, thick_b = a.interacting(self._drawn(mark, True)), b.interacting(self._drawn(mark, False))
-        yield name, t.um(key), False, a - thick_a, b - thick_b
-        yield name, t.um(thick), False, thick_a, b
-        yield name, t.um(thick), False, a - thick_a, thick_b
+        yield name, t.um(key), may_touch, a - thick_a, b - thick_b
+        yield name, t.um(thick), may_touch, thick_a, b
+        yield name, t.um(thick), may_touch, a - thick_a, thick_b
 
     def _plates(self, cap, metal):
         return self._drawn(metal, False).interacting(self._drawn(cap, False))

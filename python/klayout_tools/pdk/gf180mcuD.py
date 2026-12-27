@@ -96,6 +96,7 @@ RULES = {
                  "two separate n-wells are different potential to the deck (NW.2b 1.4), so no probe"),
     "nwell_s_diff": R(1.40, "NW.2b", "drm", kind="space", on="nwell", probe_ids=("NW.2b_LV",),
                       note="different potential"),
+    "nwell_s_diff_mv": R(1.70, "NW.2b_MV", "drm", note="5 V/6 V n-wells (dualgate), different potential"),
     "metal1_w": R(0.23, "M1.1", "drm", kind="width", on="metal1"),
     "metal1_s": R(0.23, "M1.2a", "drm", kind="space", on="metal1"),
     "metal1_s_wide": R(0.30, "M1.2b", "drm", kind="space", on="metal1", wide=10.005, note="metal wider than 10 um"),
