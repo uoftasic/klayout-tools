@@ -54,9 +54,9 @@ def walk(pdk):
         view.send_mouse_release_event(pixel(p), LEFT)
         events(3)
 
-    def undo():
-        action = mw.menu().action("edit_menu.undo")
-        for _ in range(50):                             # KLayout enables Undo a little after the edit
+    def history(which):
+        action = mw.menu().action("edit_menu." + which)
+        for _ in range(50):                             # KLayout enables Undo and Redo a little after the edit
             if action.is_enabled():
                 break
             events(2)
@@ -101,10 +101,9 @@ def walk(pdk):
     view.switch_mode("select")
     out["shapes"] = [str(s.dbbox()) for s in cell.shapes(li).each()]
     out["tied"] = state("tied")
-    undo()
+    history("undo")
     out["undone"] = state()
-    mw.menu().action("edit_menu.redo").trigger()
-    events()
+    history("redo")
     out["again"] = state()
     # the Route tool: from the strip on the right, whose net is X now, to the other transistor's
     other = next(n for n in link["instances"] if n.endswith("M1"))

@@ -9,8 +9,11 @@ one that asks something in a modal box stops a test that drives KLayout from a t
 bundle LayerShortcutsPlugin, which asks "Shortcut Conflict" when a sky130A layout is shown while KLayout's own 0 and
 1 shortcuts are bound; docs/reference/upstream-findings.md, entry 39). The PDK's KLayout folders in ``KLAYOUT_PATH``
 stay, so the technologies load as before. The desktop's session manager is left out: a KLayout under Xvfb that
-registers with it exits ("ICE default IO error handler") when that connection breaks. KLayout runs with ``-nc`` in these tests, so no configuration file is read
-either way.
+registers with it exits ("ICE default IO error handler") when that connection breaks. KLayout runs with ``-nc`` in
+these tests, so no configuration file is read either way.
+
+The listener for xschem gets any free port: with a KLayout open on the desktop, port 2023 is taken, and the message that
+says so replaces the status line some tests read.
 
     from tests.gui import klayout_env
     env = klayout_env(work, OUT=out, PDK="sky130A")
@@ -34,7 +37,8 @@ def klayout_env(work, env=None, **variables):
         link = os.path.join(isolated, "salt", name)
         if os.path.isdir(installed) and not os.path.lexists(link):
             os.symlink(os.path.realpath(installed), link)
-    env = dict(base, **variables)
+    env = dict(base, KT_LAYOUT_PORT="0")                # 0: the system picks a free one
+    env.update(variables)
     env.pop("SESSION_MANAGER", None)
     env["KLAYOUT_HOME"] = isolated
     if env.get("KLAYOUT_PATH"):

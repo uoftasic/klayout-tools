@@ -48,6 +48,8 @@ class TestKlayoutEnv(unittest.TestCase):
                                           "SESSION_MANAGER": "local/desktop"}):
             env = klayout_env(work, PDK="sky130A")
         self.assertNotIn("SESSION_MANAGER", env)
+        self.assertEqual(env["KT_LAYOUT_PORT"], "0")                        # not the one an open KLayout has
+        self.assertEqual(klayout_env(work, KT_LAYOUT_PORT="2999")["KT_LAYOUT_PORT"], "2999")
         isolated = os.path.join(work, "klayout_home")
         self.assertEqual(env["KLAYOUT_HOME"], isolated)
         self.assertEqual(env["KLAYOUT_PATH"], os.pathsep.join([isolated, pdk]))
