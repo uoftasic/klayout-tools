@@ -141,6 +141,7 @@ RULES = {
     "metal4_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via4": R(0.26, "V4.1", "drm"),
     "via4_s": R(0.26, "V4.2a", "drm"),
+    "via4_s_array": R(0.36, "V4.2b", "drm", note="arrays of 4 x 4 cuts or more"),
     "via4_enc": R(0.06, "V4.4a", "drm"),
     "metal5_w": R(0.44, "MT.1", "drm", note="top metal 9K and 11K; 0.36 at 6K"),
     "metal5_s": R(0.46, "MT.2a", "drm", note="top metal 9K and 11K; 0.38 at 6K"),
@@ -148,6 +149,8 @@ RULES = {
     "metal5_area": R(0.5625, "MT.4", "drm"),
     "metal5_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     # MIM option B (FuseTop between metal4 and metal5; Magic's cap_mim_2p0fF)
+    "fusetop_via4_enc": R(0.40, "MIMTM.2", "drm", note="the bottom plate round a via4 within 1.06 um of any MIM cap"),
+    "fusetop_s": R(0.60, "MIMTM.6", "drm", note="between two MIM caps' top plates"),
     "fusetop_via3_s": R(0.66, "MIMTM.3", "mg", note="via3 in a bottom plate to the MIM cap: Magic counts only "
                         "plain metal4, not a via3 contact, as the plate's 0.6 um enclosure of FuseTop; 0.6 plus a "
                         "margin for the contact"),
@@ -189,6 +192,18 @@ DEVICES = {
     "pfet_05v0": {"kind": "p", "hv": True, "lmin": 500, "vt": [], "vdd": 5.0, "element": "X"},
 }
 MODEL_PREFIX = ""
+
+# Decoupling capacitors (power.decap, see sky130A.py), with the gate at 3.3 V (5 V on the 6 V devices); the MIM's c_cox
+# and c_capsw. The 5 V devices are left out: Magic draws them at L 0.7 / 0.55 um at most.
+# mim_common: the most MIM area (um2) on one bottom plate (MIMTM.11). both_ends: gates whose poly needs its contact
+# pads at both ends (one end alone breaks NP.12 and PP.3cii).
+DECAP = {
+    "mos": {"nfet_03v3": (3.95, 0.40), "pfet_03v3": (4.04, 0.40), "nfet_06v0": (2.08, 0.42), "pfet_06v0": (2.06, 0.40)},
+    "mim": {"cap_mim_2p0fF": (1.99, 0.238)},
+    "mim_common": 10000.0,
+    "both_ends": ("pfet_03v3",),
+    "poly": 7.3,
+}
 
 # Sheet and contact resistances for power.analysis.ron's network solve (as sky130A's EXTRACT): Magic's extraction
 # values from gf180mcuD.tech (style ngspice), the same as the electrical spec's typical values (5.1, 5.2):

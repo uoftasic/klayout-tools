@@ -182,8 +182,8 @@ def cap_terminals(layout, inst, name, table):
     return []
 
 
-def labelled_terminals(layout, inst, name, table, names=("D", "G", "S", "B")):
-    """Terminals from the cell's own pin labels (cells that carry them, e.g. PWR_FINGER): a text named like a
+def labelled_terminals(layout, inst, name, table, names=("D", "G", "S", "B", "P", "M")):
+    """Terminals from the cell's own pin labels (cells that carry them, e.g. PWR_FINGER, DECAP): a text named like a
     terminal on a metal's label layer, the shape of that metal under it as the box. Only texts in the cell
     itself count, not the labels of the devices inside it (Magic's G, S0, ...)."""
     cell = layout.cell(inst.cell_index)

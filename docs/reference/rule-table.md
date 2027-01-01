@@ -9,7 +9,7 @@ They now all read one table per PDK:
 | File | Content |
 |---|---|
 | `python/klayout_tools/pdk/sky130A.py` | layers, pin/label layers, metal stack, 129 rules, HW_FET's device list, deck settings |
-| `python/klayout_tools/pdk/gf180mcuD.py` | layers, pin/label layers, metal stack, 83 rules, PWR_FINGER's device list (3.3 V and 5 V), poly resistor sheet resistance |
+| `python/klayout_tools/pdk/gf180mcuD.py` | layers, pin/label layers, metal stack, 87 rules, PWR_FINGER's device list (3.3 V and 5 V), poly resistor sheet resistance |
 | `python/klayout_tools/pdk/mapped.py` | export to gLayout's `MappedPDK` schema |
 | `python/klayout_tools/pdk/probe.py` | rule probes against the PDK's KLayout DRC deck |
 

@@ -138,6 +138,9 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Generators > Via wall around selection...**: the opening and DRC work; LVS was only checked on a cell
   without devices. Found: without a top-level label the wall's VSS label is not a port (expected; worth a line
   in the guide).
+- [ ] **DECAP** (GEN-3): place `DECAP` with Place cell…, change the device to a MIM capacitor and back, set rows, and
+  type an L under the device's minimum: the result line gives the size and the capacitance, or the reason, with the
+  error icon on the parameter to blame.
 - [ ] **PWR_FINGER rows and grid** (PWR-14): drawing, redraw and the grid error are right. The form's result
   line names the rows and the grid ("20 fingers of 20.000 um and 4 rows, met3/met4 grid of 2 um, …"); check
   it in the form.

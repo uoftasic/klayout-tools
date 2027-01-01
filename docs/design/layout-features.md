@@ -15,7 +15,7 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 | 8 | Update schematic from layout planned (SCH-8); stretch handles not planned | — |
 | 9 | Done ([schematic.md](../guide/schematic.md#standard-cells)) | SCH-4 |
 | VIA_WALL | Planned | GEN-2 |
-| DECAP_FILL | Planned | GEN-3 |
+| DECAP_FILL | Partial: a schematic decap as one block ([DECAP](../guide/generators.md#decap)); filling free space and the write-back planned | GEN-3 |
 | Bandgap BJT array | Planned | MAT-6 |
 | Tapped resistor string | Planned | MAT-7 |
 | Other preliminary generators | Backlog | — |

@@ -313,7 +313,7 @@ def routing_layers(sidecar, table, layout=None):
         spec = spec or {}
         if "rtl" in spec:
             top = max(top, min(metals.index(layers[-1]) + 1, len(metals) - 1))
-        metal = table.mim_top.get(spec.get("cell"))
+        metal = table.mim_metal(spec.get("cell"), spec.get("params"))
         if metal in metals:
             top = max(top, metals.index(metal))
     layers += metals[metals.index(layers[-1]) + 1:top + 1]

@@ -64,6 +64,7 @@ class Table:
         # capacitor layer -> (bottom-plate metal, rule to that metal on another net,
         # {cut: rule to the capacitor}, growth of the bottom plate, rule for metal joined to it or None)
         self.mim_keepout = dict(getattr(mod, "MIM_KEEPOUT", {}))
+        self.decap = dict(getattr(mod, "DECAP", {}))     # devices and capacitance of power.decap
         self.density = getattr(mod, "DENSITY", None)     # pattern density rules (PLT-6); None where not ported
         self.antenna = dict(getattr(mod, "ANTENNA", {}))  # antenna limits by layer (schematic.antennas)
         self.antenna_diode = getattr(mod, "ANTENNA_DIODE", None)   # diode area counted as gate, times this (None: no)
@@ -85,6 +86,12 @@ class Table:
     def layer_name(self, ld):
         """The table's name of a (layer, datatype), or None."""
         return next((n for n, v in self.layers.items() if v == tuple(ld)), None)
+
+    def mim_metal(self, cell, params=None):
+        """The metal of a MIM capacitor cell's top-plate terminal (``MIM_TOP``), or None; also of a cell that holds
+        MIM capacitors, by the ``device`` of its ``params`` (DECAP)."""
+        device = (params or {}).get("device")
+        return self.mim_top.get(cell) or (self.mim_top.get(self.model_prefix + device) if device else None)
 
     def allows_45(self, metal):
         """Whether wires on a routing metal may have 45 degree edges."""

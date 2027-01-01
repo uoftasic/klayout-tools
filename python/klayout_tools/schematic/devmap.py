@@ -118,7 +118,7 @@ class DeviceMap:
         text = "%s um, the cell draws %s um" % (size, " x ".join("%g to %g" % tuple(v) for v in limits.values()))
         if any(params[p] < lo - 1e-6 for p, (lo, _) in limits.items()):
             return text
-        units, parts = [], copies
+        units, parts = [], copies * params.get("m", 1)          # m: a cell that holds the copies (DECAP)
         for p, (_, hi) in limits.items():
             n = math.ceil(params[p] / hi - 1e-6)
             units.append("%g" % round(round(params[p] / n / grid) * grid, 6))

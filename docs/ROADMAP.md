@@ -216,7 +216,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 |---|---|---|---|---|---|---|
 | GEN-1 | METAL_MESH: staggered slits inside a single metal polygon with edge and via connections preserved, or strips joined by vias across metals. The selection tool saves editable settings in the GDS. KLayout and Magic metal checks and net extraction cover both PDKs | Done | Should | — | — | [generators.md](guide/generators.md#metal_mesh) |
 | GEN-2 | VIA_WALL along an outline (done: the PCell in both libraries on a p-tap or n-tap ring or none, one or two rows, openings per metal, Generators > Via wall around selection; DRC-clean in both decks on both PDKs; left: measuring the coupling it removes with kpex, and openings offered by the Route tool) | Partial | Should | 0.5 | — | [layout-features.md](design/layout-features.md#via-wall-via_wall) |
-| GEN-3 | DECAP_FILL as one block, with its equivalent device written back to the schematic | Planned | Should | 4 | — | [layout-features.md](design/layout-features.md#decoupling-capacitor-filler-decap_fill) |
+| GEN-3 | DECAP_FILL as one block, with its equivalent device written back to the schematic (done: DECAP, a transistor or MIM decap of the schematic with its m copies and straps as one block on both PDKs, clean in both decks, matching in both LVS engines, through an override; left: choosing it in Device setup, filling an area or a room's free space, the write-back through xschem) | Partial | Should | 3 | — | [generators.md](guide/generators.md#decap), [layout-features.md](design/layout-features.md#decoupling-capacitor-filler-decap_fill) |
 
 ### PWR: Power devices and analysis
 

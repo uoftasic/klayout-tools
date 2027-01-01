@@ -18,6 +18,7 @@ it describes. Status per item is in the [roadmap](../ROADMAP.md); things waiting
 | CC_ARRAY: MOS with track routing | yes | spacing only | [centroid.md](centroid.md) |
 | CC_ARRAY: MIM capacitors, poly resistors | yes | yes | [centroid.md](centroid.md) |
 | GUARD_RING, VIA_STACK, METAL_MESH, VIA_WALL | yes | yes | [generators.md](generators.md) |
+| DECAP | yes | yes (6 V devices, not the 5 V ones) | [generators.md](generators.md#decap) |
 | PWR_FINGER | yes (with tiles) | yes (no tiles) | [pwr-finger.md](pwr-finger.md) |
 | HW_FET, power analysis (Ron, gate RC, sweeps) | yes | no | [hw-fet.md](hw-fet.md), [power-analysis.md](power-analysis.md) |
 | RTL blocks hardened with LibreLane | yes | library fit comparison only | [rtl-blocks.md](rtl-blocks.md) |

@@ -98,14 +98,15 @@ def device_name(cell):
     return re.sub(r"(__kmp_[0-9a-f]+)?(\$\d+)*$", "", cell)
 
 
-def device_reason(layout, table, cell):
+def device_reason(layout, table, cell, params=None):
     """Why the device or generator cell ``cell`` may not be used: a name in ``forbid``, or a MIM capacitor whose
-    top plate is contacted on a metal above the highest one. None when it may."""
+    top plate is contacted on a metal above the highest one. ``params``: the cell's parameters, for a cell that holds
+    the device they name (DECAP). None when it may."""
     cell = device_name(cell)
     for pattern in get(layout).get("forbid", ()):
         if fnmatch.fnmatchcase(cell.lower(), pattern.lower()):
             return "%s is not allowed in this layout" % cell
-    metal = table.mim_top.get(cell)
+    metal = table.mim_metal(cell, params)
     why = metal_reason(layout, table, metal) if metal else None
     return "%s: %s" % (cell, why) if why else None
 

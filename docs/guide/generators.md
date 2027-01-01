@@ -2,8 +2,9 @@
 
 `python/klayout_tools/gen` registers one KLayout library per PDK, `sky130_tools`
 and `gf180mcu_tools` (autorun macro `pymacros/klayout_tools.lym`). Its generators draw from raw layers and
-need nothing but KLayout. METAL_MESH and VIA_WALL are GEN-1 and GEN-2; the decoupling-capacitor filler
-(DECAP_FILL) is GEN-3 in the [roadmap](../ROADMAP.md).
+need nothing but KLayout, except [DECAP](#decap), which is built from Magic's device cells
+(`python/klayout_tools/power/decap.py`). Filling the free space of a layout with decoupling capacitors is the part
+of GEN-3 still to come ([roadmap](../ROADMAP.md)).
 
 To place one, use **klayout-tools > Place cell…** with **Manual mode** checked, or open **More tools >
 Generators > Place cell…**. The picker lists the layout's PDK library, or both libraries if the PDK is
@@ -160,6 +161,70 @@ met2 and met3, met2–met5 without a tap on sky130A, and a p-tap wall and a two-
 gf180mcuD, all clean in the PDK's KLayout deck and Magic DRC and one net. Not measured yet: how much coupling it
 removes (kpex between a victim and an aggressor with and without the wall), and the Route tool does not offer
 an opening when a route would cross a wall.
+
+## DECAP
+
+One decoupling capacitor of the schematic, with all its `m` copies and its supply straps, as one block with two
+pins. Draw the decap in the schematic as usual: a transistor with its gate on one supply and its source, drain and
+body on the other, or a MIM capacitor, with `m` copies. The block holds exactly those devices, so LVS compares them
+with the schematic as it is.
+
+| Parameter | Meaning |
+|---|---|
+| Device | sky130A: the 1.8 V and 5 V transistors, `cap_mim_m3_1`, `cap_mim_m3_2`; gf180mcuD: the 3.3 V and 6 V transistors, `cap_mim_2p0fF` |
+| W, L, Copies (m) | as in the schematic; a transistor's W over all its fingers |
+| Rows | 0 = as many as bring the block closest to the next parameter |
+| Width over height | the shape aimed at: 1 is square, 4 wide, 0.25 tall |
+| Finger width | transistors: about this (0 = about 10 µm) |
+| Strap width, Bus width | the metal; wider straps lower the metal's share of the series resistance, which is small |
+
+- **Transistors.** LVS adds up the W of parallel transistors of one L, so the fingers are cut anew: the total W is
+  kept exactly (in Magic's 10 nm steps), L as it is. Rows of Magic's multi-finger cell share their guard rings. The
+  pins are `G` and `S` (source, drain and body), a comb on the second metal. Nothing is drawn above it, so a MIM
+  block can go right over a transistor block.
+- **MIM capacitors.** LVS compares each unit, so the units stay as the schematic has them and only their
+  arrangement changes; the last row may be short. The bottom plates are one sheet (on gf180mcuD one per 10 000 µm²
+  of capacitor, as the PDK asks). The pins are `P` (top plate) and `M`, on the metal above the capacitor.
+- **Result line.** Rows, size and typical capacitance, e.g. *5 rows of 10 fingers, 10 x 4 um each, 44.5 x 56.7 um,
+  15.8 pF (6.28 fF/um2)*.
+
+In a linked layout, a device becomes a DECAP through an [override](schematic.md#overrides-another-cell-for-one-device),
+which a script makes:
+
+```python
+from klayout_tools.power import decap
+from klayout_tools.schematic.devmap import DeviceMap
+entry = DeviceMap.load("sky130A").entry(device.model)                  # device: of netlist.read_file(...).devices
+overrides[device.name] = decap.override(entry, device.nodes, "sky130A")     # DecapError says why it can't be one
+```
+
+An update from the schematic draws the block again with the new W, L or m; the rows, shape and straps set on the
+block stay. Choosing it in **Device setup…** is not there yet.
+
+What to choose, 2000 µm² of each (`decap.esr(layout, cell, block, pdk)` estimates the series resistance, without
+the wires to the block):
+
+| Device | W × L, m | Block | C | C per area | Series resistance |
+|---|---|---|---|---|---|
+| sky130A `nfet_01v8` | 5 × 4, 100 | 44 × 57 µm | 15.8 pF | 6.3 fF/µm² | 3.9 Ω (2.3 of it the channel) |
+| sky130A `nfet_01v8` | 5 × 1, 400 | 53 × 57 µm | 16.3 pF | 5.4 fF/µm² | 1.6 Ω |
+| sky130A `nfet_g5v0d10v5` | 5 × 4, 100 | 45 × 59 µm | 6.0 pF | 2.3 fF/µm² | 3.4 Ω |
+| sky130A `cap_mim_m3_1` | 20 × 20, 5 | 44 × 67 µm | 4.1 pF | 1.4 fF/µm² | 0.17 Ω |
+| gf180mcuD `nfet_03v3` | 5 × 4, 100 | 47 × 57 µm | 8.1 pF | 3.0 fF/µm² | 2.9 Ω |
+| gf180mcuD `nfet_06v0` | 5 × 4, 100 | 48 × 59 µm | 4.4 pF | 1.6 fF/µm² | 2.6 Ω |
+| gf180mcuD `cap_mim_2p0fF` | 20 × 20, 5 | 45 × 68 µm | 4.1 pF | 1.3 fF/µm² | 0.21 Ω |
+
+- **L trades density for series resistance:** the channel's share falls with about the square of L.
+- **A transistor needs its channel on.** The capacitance is the one at the full supply. At 0.9 V the sky130A
+  `pfet_01v8` and `pfet_01v8_hvt` have less than half of it left; the nFETs and `pfet_01v8_lvt` keep over 90 %.
+
+Limits: whether the capacitance is enough, and gate leakage, are not reported. gf180mcuD's 5 V transistors are left
+out because Magic draws them at L 0.7 or 0.55 µm at most; use the 6 V ones.
+
+Checked by `tests/power/test_decap.py`: 15 blocks on sky130A and 10 on gf180mcuD clean in the PDK's KLayout deck and
+in Magic DRC (gf180mcuD's chip-level dummy active rule DCF.1a aside), nine of them and a MIM block over a transistor
+block on each PDK matching in the KLayout deck and netgen, the capacitance within 2 % of ngspice, and an import with
+an update from the schematic.
 
 ## gf180mcuD
 
