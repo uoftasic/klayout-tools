@@ -1,7 +1,7 @@
 """One KLayout library per PDK with every cell klayout-tools draws (roadmap PLT-2).
 
-    sky130_tools     GUARD_RING, VIA_STACK, CC_ARRAY, METAL_MESH, VIA_WALL, HW_FET, PWR_FINGER
-    gf180mcu_tools   GUARD_RING, VIA_STACK, CC_ARRAY, METAL_MESH, VIA_WALL, PWR_FINGER
+    sky130_tools     GUARD_RING, VIA_STACK, CC_ARRAY, METAL_MESH, VIA_WALL, DECAP, HW_FET, PWR_FINGER
+    gf180mcu_tools   GUARD_RING, VIA_STACK, CC_ARRAY, METAL_MESH, VIA_WALL, DECAP, PWR_FINGER
 
 The names follow the device libraries' (``sky130_magic``, ``gf180mcu_magic``). CC_ARRAY offers the unit cells of
 its own PDK's ``*_magic`` library only. ``register()`` is idempotent: a library is made again only when its
@@ -37,6 +37,8 @@ def cells(pdk):
     from .matching.pcell import CCArrayPCell
     out = [("GUARD_RING", GuardRingPCell(pdk)), ("VIA_STACK", ViaStackPCell(pdk)), ("CC_ARRAY", CCArrayPCell(pdk)),
            ("METAL_MESH", MetalMeshPCell(pdk)), ("VIA_WALL", ViaWallPCell(pdk))]
+    from .power import decap_pcell
+    out.append((decap_pcell.PCELL_NAME, decap_pcell.DecapPCell(pdk)))
     if pdk == "sky130A":
         from .power import pcell as power_pcell
         try:

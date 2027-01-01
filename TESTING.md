@@ -71,7 +71,7 @@ The modules that start an X server run one at a time, beside the others.
 | `route` | The router and Move with routing on every reference design | Magic, netgen |
 | `designs` | Reference designs: receipts, hierarchical signoff, CACE, fill, seal ring | Magic, netgen, ngspice |
 | `gui` | Menus, sidebar and every action in KLayout; undo of each GUI edit (moves, arrays, rooms, Flatten selected instances in Manual mode); Run LVS against netlist in Manual mode; Live RustDRC | xvfb-run; RustDRC for one test |
-| `power`, `matching`, `gen` | PWR_FINGER, HW_FET and their analysis; CC_ARRAY; GUARD_RING, VIA_STACK, METAL_MESH, VIA_WALL | Magic, netgen |
+| `power`, `matching`, `gen` | PWR_FINGER, HW_FET and their analysis; CC_ARRAY; GUARD_RING, VIA_STACK, METAL_MESH, VIA_WALL; DECAP | Magic, netgen |
 | `lvs` | Both KLayout LVS decks, netgen result parsing (property errors read as a mismatch), RustDRC and RustLVS output parsing, and RustDRC and RustLVS against Magic DRC and netgen LVS on every reference design | Magic, netgen; RustDRC and RustLVS for one module |
 | `pex` | kpex netlists | kpex |
 | `sim` | Testbench configs (bindings, nested and extracted views, quoted includes, port case), the batch runner and its run records, failed `.meas` lines from a real ngspice run | ngspice for some |

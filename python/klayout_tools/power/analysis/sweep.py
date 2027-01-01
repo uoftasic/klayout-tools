@@ -60,28 +60,43 @@ def gate_drive(device, pdk="sky130A"):
     return v if v is not None else pvt.table(pdk)["supply"][1]
 
 
+def _channel_deck(device, L, pdk, element=None):
+    """``DECK`` for the device at W 10 um, short of its drain voltage, gate source and commands."""
+    from klayout_tools import pdk as pdk_rules
+    from klayout_tools.sim import pvt
+    T = pdk_rules.get(pdk)
+    models = "\n".join(pvt.Condition("tt", 0.0, 27.0).model_lines(pdk, PDK_ROOT))
+    model = T.model_prefix + device
+    el = element or T.devices.get(device, {}).get("element", "M")
+    mos = pvt.table(pdk)["mos"].format(el=el, d="d", g="g", s="0", b="0", model=model, w=10.0, l=L)
+    return functools.partial(DECK.format, model=model, models=models, mos=mos)
+
+
+@functools.lru_cache(maxsize=32)
+def channel_resistance(device="nfet_01v8", L=0.15, vgs=None, vds=0.05, pdk="sky130A", element=None):
+    """The ``r_ch`` of ``channel`` alone (ohm*um), for any L. ``element``: how the models define the device, M or X
+    (default: as the rule table's device list says)."""
+    if vgs is None:
+        vgs = gate_drive(device, pdk)
+    sgn = -1 if device.startswith("pfet") else 1
+    op = _ngspice(_channel_deck(device, L, pdk, element)(vds=sgn * vds, gate="VG g 0 %g" % (sgn * vgs),
+                                                         ctl="op\nprint -i(VD)"))
+    m = re.search(r"-i\(vd\)\s*=\s*([-+0-9.eE]+)", op)
+    if not m:
+        raise RuntimeError("ngspice gave no drain current:\n" + op[-800:])
+    return vds / abs(float(m.group(1))) * 10.0
+
+
 @functools.lru_cache(maxsize=32)
 def channel(device="nfet_01v8", L=0.15, vgs=None, vds=0.05, pdk="sky130A"):
     """(r_ch ohm*um, q_g fC/um) of the device at L, from ngspice with ``pdk``'s typical models at 27 C; ``vgs``
     defaults to ``gate_drive(device, pdk)``."""
-    from klayout_tools import pdk as pdk_rules
-    from klayout_tools.sim import pvt
-    T = pdk_rules.get(pdk)
     if vgs is None:
         vgs = gate_drive(device, pdk)
-    models = "\n".join(pvt.Condition("tt", 0.0, 27.0).model_lines(pdk, PDK_ROOT))
-    model = T.model_prefix + device
-    w = 10.0
+    r_ch = channel_resistance(device, L, vgs, vds, pdk)
+    deck = _channel_deck(device, L, pdk)
     sgn = -1 if device.startswith("pfet") else 1
-    el = T.devices.get(device, {}).get("element", "M")
-    mos = pvt.table(pdk)["mos"].format(el=el, d="d", g="g", s="0", b="0", model=model, w=w, l=L)
-    deck = functools.partial(DECK.format, model=model, models=models, mos=mos)
-    op = _ngspice(deck(vds=sgn * vds, gate="VG g 0 %g" % (sgn * vgs), ctl="op\nprint -i(VD)"))
-    m = re.search(r"-i\(vd\)\s*=\s*([-+0-9.eE]+)", op)
-    if not m:
-        raise RuntimeError("ngspice gave no drain current:\n" + op[-800:])
-    i = abs(float(m.group(1)))
-    r_ch = vds / i * w
+    w = 10.0
     # gate charge: 10 uA into the gate until |Vg| = vgs
     ig = 10e-6
     tr = _ngspice(deck(vds=sgn * vds, gate="IG 0 g %g\n.ic v(g)=0" % (sgn * ig),

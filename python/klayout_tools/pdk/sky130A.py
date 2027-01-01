@@ -242,6 +242,18 @@ DEVICES = {
 }
 MODEL_PREFIX = "sky130_fd_pr__"
 
+# Decoupling capacitors (power.decap): the devices it draws and their typical capacitance.
+# mos: fF per um2 of gate and fF per um of W, fitted to ngspice (tt, 27 C, 10 x 4 and 10 x 1 um) with the gate at
+# 1.8 V (5 V on the g5v0 devices) from source, drain and body. mim: fF per um2 and fF per um of edge (the models'
+# camimc and cpmimc). poly: ohm per square of the gate (sky130A.tech).
+DECAP = {
+    "mos": {"nfet_01v8": (7.84, 0.33), "nfet_01v8_lvt": (7.79, 0.32), "pfet_01v8": (7.49, 0.25),
+            "pfet_01v8_lvt": (7.67, 0.22), "pfet_01v8_hvt": (7.46, 0.22), "nfet_g5v0d10v5": (2.91, 0.26),
+            "pfet_g5v0d10v5": (2.87, 0.18)},
+    "mim": {"cap_mim_m3_1": (2.0, 0.19), "cap_mim_m3_2": (2.0, 0.19)},
+    "poly": 48.2,
+}
+
 # Sheet and contact resistances for power.analysis.ron's network solve: Magic's extraction values from the PDK's
 # tech file (sky130A.tech, "extract" style ngspice). metals: (layer, ohm/sq); cuts: (cut, metal below, metal above,
 # ohm per cut, cut size um); sd_contact: the cut from diffusion to the first metal, injected at ``inject``.

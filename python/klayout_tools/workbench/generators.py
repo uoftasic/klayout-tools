@@ -2,8 +2,8 @@
 selection..." (More tools > Generators).
 
 Place cell: pick one of the PDK library's generator cells (CC_ARRAY, GUARD_RING, VIA_STACK, METAL_MESH, VIA_WALL,
-PWR_FINGER, HW_FET); KLayout's Instance tool is armed with it at its default parameters, so the next click places
-it and **Q** edits it.
+DECAP, PWR_FINGER, HW_FET); KLayout's Instance tool is armed with it at its default parameters, so the next click
+places it and **Q** edits it.
 
 Via wall: around the selected box or polygon (removed; else the selected instances' outline), a VIA_WALL
 PCell from the PDK's library (so it can be edited later: openings, rows, top metal), on a p-tap ring, tied to the

@@ -172,7 +172,7 @@ class Session:
     def _outside_limits(layout, data, pdk):
         """{device: why} of the link's devices the layout's limits do not allow."""
         table = pdk_rules.get(pdk)
-        found = {n: limits.device_reason(layout, table, spec.get("cell") or "")
+        found = {n: limits.device_reason(layout, table, spec.get("cell") or "", spec.get("params"))
                  for n, spec in data["instances"].items()}
         return {n: why for n, why in found.items() if why}
 
