@@ -569,6 +569,11 @@ other quick-check results; click the row to zoom to it.
   rewrites and these limits are findings 26-31 in [upstream-findings.md](../reference/upstream-findings.md). A device whose
   netlist line lacks a parameter its map needs (a diode without `perim`) is reported as unmapped with the reason.
   Not mapped: inductors, ESD devices.
+- A MIM capacitor outside the size range of the PDK's cell (sky130A 2 to 30 µm a side, gf180mcuD 5 to 100 µm) is not
+  placed: Magic would draw it at the nearest size it allows. The import report gives the equal units to use instead,
+  for example 4 units of 25 × 25 µm for 50 × 50 µm. Enter them in the schematic (`W=25 L=25 MF=4` on sky130A's
+  symbol): both LVS engines compare the size of each unit, so 4 units in the layout don't match one large capacitor in
+  the schematic.
 - The sky130A photodiode (`photodiode.sym`, pins A K as xschem orders them; one size, 3 × 3 µm, whatever `area` and
   `perim` say): K is the tap in the middle, A the outermost p-tap ring, which is the substrate. The ring between them is
   the cell's deep n-well guard ring. The symbol has no pin for it and the check does not mention it; wire it to a quiet

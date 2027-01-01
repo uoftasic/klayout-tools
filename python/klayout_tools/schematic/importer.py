@@ -61,7 +61,9 @@ def plan(circuit, pdk, devmap=None, overrides=None, blocks=None, source=None):
     A device that is a kept block instance (``Device.block``, see ``import_file``) becomes an instance of its
     layout cell: ``blocks`` {block name (lower case): {"cell", "ports"}}, kind "block", terminals = the block's
     ports, in order, on the instance's nets."""
+    from klayout_tools import pdk as pdk_rules
     dm = devmap or DeviceMap.load(pdk)
+    grid = pdk_rules.get(pdk).grid
     overrides = overrides or {}
     blocks = blocks or {}
     out, unmapped = {}, []
@@ -90,6 +92,10 @@ def plan(circuit, pdk, devmap=None, overrides=None, blocks=None, source=None):
             unmapped.append(dev.name + " (" + dev.model + ")")
             continue
         e, params, copies = r
+        problem = dm.size_problem(e, params, copies, grid)
+        if problem:
+            unmapped.append("%s (%s: %s)" % (dev.name, dev.model, problem))
+            continue
         for name in _names(dev, copies):
             out[name] = {"model": dev.model, "library": e["library"], "cell": e["cell"], "kind": e.get("kind", ""),
                          "params": params, "terminals": dm.nets(dev, e)}

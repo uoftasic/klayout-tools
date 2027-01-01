@@ -114,6 +114,45 @@ class TestNetlistAndMap(unittest.TestCase):
         self.assertEqual(want, {})
         self.assertEqual(unmapped, ["XD1 (sky130_fd_pr__diode_pw2nd_05v5: no perim)"])
 
+    def test_capacitor_too_large(self):
+        """SCH-13: a MIM capacitor Magic would draw at another size is refused, with the units that replace it."""
+        cap = ".subckt t a b\nXC1 a b sky130_fd_pr__cap_mim_m3_1 W=%s L=%s MF=%d m=%d\n.ends\n"
+        for w, l, m, why in (
+                (50, 50, 1, "50 x 50 um, the cell draws 2 to 30 x 2 to 30 um; in the schematic, use 4 units of 25 x 25 um"),
+                (35.7, 31.6, 1, "35.7 x 31.6 um, the cell draws 2 to 30 x 2 to 30 um; in the schematic, use 4 units of "
+                                "17.85 x 15.8 um"),
+                (70, 10, 3, "70 x 10 um, the cell draws 2 to 30 x 2 to 30 um; in the schematic, use 9 units of "
+                            "23.335 x 10 um"),
+                (1, 10, 1, "1 x 10 um, the cell draws 2 to 30 x 2 to 30 um")):
+            want, unmapped = importer.plan(netlist.read(cap % (w, l, m, m)), "sky130A")
+            self.assertEqual((want, unmapped), ({}, ["XC1 (sky130_fd_pr__cap_mim_m3_1: %s)" % why]))
+        for w, l, m in ((30, 30, 44), (2, 2, 1), (25, 25, 4)):
+            want, unmapped = importer.plan(netlist.read(cap % (w, l, m, m)), "sky130A")
+            self.assertEqual((len(want), unmapped), (m, []))
+        gf = ".subckt t a b\nXC1 a b cap_mim_2f0fF c_width=%s c_length=20u m=1\n.ends\n"
+        self.assertEqual(importer.plan(netlist.read(gf % "100u"), "gf180mcuD")[1], [])
+        self.assertIn("use 2 units of 60 x 20 um", importer.plan(netlist.read(gf % "120u"), "gf180mcuD")[1][0])
+
+    def test_size_limits_are_magics(self):
+        """Every mapped MIM capacitor has the limits Magic's own generator checks (the manifest's)."""
+        import json
+
+        from tests import kmp
+        if not kmp.HAVE_KMP:
+            self.skipTest("needs klayout-magic-pcells")
+        for pdk in ("sky130A", "gf180mcuD"):
+            with open(os.path.join(kmp.KMP_PY, "klayout_magic_pcells", "data", "manifest-%s.json" % pdk)) as f:
+                made = {d["name"]: d for d in json.load(f)["devices"]}
+            checked = 0
+            for model, e in devmap.DeviceMap.load(pdk).entries.items():
+                if made.get(e["cell"], {}).get("family") != "mim_cap":
+                    continue
+                magic = {p["name"]: [float(p["check_min"]), float(p["check_max"])]
+                         for p in made[e["cell"]]["params"] if p["name"] in ("w", "l")}
+                self.assertEqual(e.get("limits"), magic, model)
+                checked += 1
+            self.assertGreater(checked, 0, pdk)
+
 
 @unittest.skipUnless(HAVE_KLAYOUT, "needs klayout")
 class TestFlightLineAccess(unittest.TestCase):

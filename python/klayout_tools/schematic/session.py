@@ -376,7 +376,7 @@ def report_text(rep):
         lines.append("matched arrays to make again (Split matched array, then Make matched array): " + "; ".join(
             "%s: %s" % kv for kv in sorted(rep["arrays_broken"].items())))
     if rep.get("unmapped"):
-        lines.append("not placed (no device map entry): " + ", ".join(rep["unmapped"]))
+        lines.append("not placed (no device map entry, or the reason given): " + ", ".join(rep["unmapped"]))
     if rep.get("outside_limits"):
         lines.append("outside the layout's limits (placed; Live DRC marks them): " + "; ".join(
             "%s: %s" % kv for kv in sorted(rep["outside_limits"].items())))
