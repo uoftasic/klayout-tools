@@ -390,7 +390,7 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
     replaced = _replace_changed(have, want, in_arrays, devmap)
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
               "unmapped": unmapped, "replaced": sorted(replaced), "unfolded": [], "cautions": {},
-              "overrides_unused": unused_overrides(circuit, overrides)}
+              "overrides_unused": unused_overrides(circuit, overrides), "many_copies": {}}
     grid = pdk_rules.get(pdk).grid
     new = []
     for name, spec in want.items():
@@ -450,6 +450,12 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
         entry = devmap.entry(spec["model"]) or {}
         if entry.get("caution") and entry.get("cell") == spec["cell"]:
             report["cautions"][name] = entry["caution"]
+    try:            # devices just drawn as many separate copies that one power cell could draw (SCH-2)
+        many = extensions.get("device_kinds").many_copies(circuit, pdk, overrides)
+    except LookupError:
+        many = {}
+    drawn = {base_name(n) for n in report["added"]}
+    report["many_copies"] = {n: m for n, m in many.items() if n in drawn}
     rtl_names = [name for name, spec in want.items() if "rtl" in spec]
     if rtl_names:
         rtl = extensions.get("rtl")

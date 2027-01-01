@@ -100,3 +100,55 @@ class TestSetup(unittest.TestCase):
         self.assertEqual(out["update"]["replaced"], ["XMPH"])
         self.assertEqual(importer.instances_by_name(top)["XMPH"].cell.basic_name(), "PWR_FINGER")
         self.assertEqual(device_setup.Setup(s, ly, top, path).kinds["XMPH"], "finger")
+
+    def test_finger_shape(self):
+        """A 2000 um switch drawn from m copies: the import says so, the suggested shape is about square, and
+        another shape changes the same cell in place."""
+        from klayout_tools.power import pcell
+        from klayout_tools.schematic import device_setup, importer
+        from klayout_tools.schematic.session import report_text
+        pcell.register()
+        src = os.path.join(self.work, "sw.spice")
+        with open(src, "w") as f:
+            f.write(".subckt sw D G S\nXM1 D G S S sky130_fd_pr__nfet_g5v0d10v5 L=0.5 W=10 nf=1 mult=100 m=100\n"
+                    "XM2 D G S S sky130_fd_pr__nfet_g5v0d10v5 L=0.5 W=10 nf=1 mult=4 m=4\n.ends\n")
+        import klayout.db as db
+        from klayout_tools.schematic.session import Session
+        ly = db.Layout()
+        ly.dbu = 0.001
+        top, s, path = ly.create_cell("sw"), Session(), os.path.join(self.work, "sw.gds")
+        rep = s.import_netlist(ly, top, src, path, pdk="sky130A")
+        self.assertEqual(rep["many_copies"], {"XM1": 100})
+        self.assertIn("XM1 x 100", report_text(rep))
+
+        setup = device_setup.Setup(s, ly, top, path)
+        self.assertEqual((setup.copies("XM1"), setup.copies("XM2")), (100, 0))
+        setup.kinds["XM1"] = "finger"
+        one_row = setup.preview("XM1", "finger")
+        self.assertGreater(one_row["bbox_um"][0], 4 * one_row["bbox_um"][1])
+        shape = setup.suggest("XM1")
+        self.assertGreater(shape["rows"], 1)
+        p = setup.preview("XM1", "finger")
+        self.assertLess(max(p["bbox_um"]) / min(p["bbox_um"]), 1.5)
+        out = setup.apply()
+        self.assertEqual(out["update"]["replaced"], ["XM1"])
+        self.assertEqual(out["update"]["many_copies"], {})
+        inst = importer.instances_by_name(top)["XM1"]
+        self.assertAlmostEqual(inst.dbbox().width(), p["bbox_um"][0], places=3)
+        self.assertAlmostEqual(inst.dbbox().height(), p["bbox_um"][1], places=3)
+        at = inst.dcplx_trans
+
+        again = device_setup.Setup(s, ly, top, path)
+        self.assertEqual((again.shapes["XM1"], again.changed_kinds()), (shape, {}))
+        again.shapes["XM1"] = {"w_finger": None, "rows": 1, "grid_w": 0.0}      # back to the schematic's fingers
+        self.assertEqual(again.changed_kinds(), {"XM1": "finger"})
+        out = again.apply()
+        self.assertEqual((out["update"]["updated"], out["update"]["replaced"]), (["XM1"], []))
+        inst = importer.instances_by_name(top)["XM1"]
+        self.assertEqual(inst.dcplx_trans, at)
+        v = inst.pcell_parameters_by_name()
+        self.assertEqual((v["w_finger"], v["rows"], v["grid_w"], v["W"]), (10.0, 1, 0.0, 1000.0))
+        self.assertAlmostEqual(inst.dbbox().width(), one_row["bbox_um"][0], places=3)
+        again.shapes["XM1"] = {"w_finger": 2000.0}
+        with self.assertRaisesRegex(ValueError, "less than one finger"):
+            again.preview("XM1", "finger")

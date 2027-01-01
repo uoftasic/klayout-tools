@@ -15,6 +15,7 @@ The "Device setup…" dialog (``ui.SdlUI.device_setup``) is a thin view of ``Set
     s.detect()                                  # add the obvious pairs and mirrors
     s.add(["XM3", "XM4"])                       # or a group of your own
     s.kinds["XMPH"] = "waffle"
+    s.kinds["XMNL"] = "finger"; s.suggest("XMNL")       # or s.shapes["XMNL"] = {"w_finger": 20, "rows": 5}
     report = s.apply()                          # writes the file, updates the layout when a kind changed
 """
 
@@ -68,6 +69,7 @@ class Setup:
         except LookupError:
             self._kinds, self.rows = None, []
         self.kinds = {r["name"]: r["kind"] for r in self.rows}
+        self.shapes = {r["name"]: dict(r["shape"]) for r in self.rows if r.get("shape")}   # finger cells' shapes
 
     # -- groups ------------------------------------------------------------------------------------------
     def _sets(self):
@@ -157,9 +159,23 @@ class Setup:
 
     # -- device kinds -------------------------------------------------------------------------------------
     def preview(self, name, kind):
-        """What ``kind`` draws for device ``name`` (``power.choice.preview``); ValueError when it cannot."""
-        row = next(r for r in self.rows if r["name"] == name)
-        return self._kinds.preview(row, kind)
+        """What ``kind`` draws for device ``name`` (``power.choice.preview``), a finger cell in the shape set for it
+        in ``shapes``; ValueError when it cannot."""
+        return self._kinds.preview(self._row(name), kind, self.shapes.get(name))
+
+    def suggest(self, name):
+        """Set a finger cell's shape to the suggested one (``power.choice.suggest_shape``) and return it."""
+        self.shapes[name] = self._kinds.suggest_shape(self._row(name))
+        return self.shapes[name]
+
+    def copies(self, name):
+        """How many separate cells the device map draws for ``name`` when that is many (``power.choice.MANY``),
+        else 0."""
+        m = self._row(name)["m"]
+        return m if m >= self._kinds.MANY else 0
+
+    def _row(self, name):
+        return next(r for r in self.rows if r["name"] == name)
 
     def width_warnings(self, kinds=None):
         """[(device, schematic W, drawn W, relative error)] for the devices of ``kinds`` (default: the chosen
@@ -180,7 +196,14 @@ class Setup:
         return out
 
     def changed_kinds(self):
-        return {n: k for n, k in self.kinds.items() if k != next(r["kind"] for r in self.rows if r["name"] == n)}
+        """{device: kind} of the devices to draw again: another kind, or a finger cell in another shape."""
+        out = {}
+        for n, k in self.kinds.items():
+            row = self._row(n)
+            if k != row["kind"] or (k == "finger" and self._kinds.full_shape(self.shapes.get(n)) !=
+                                    self._kinds.full_shape(row["shape"])):
+                out[n] = k
+        return out
 
     # -- writing ------------------------------------------------------------------------------------------
     def apply(self):
@@ -195,6 +218,6 @@ class Setup:
             out["file"] = self.file
         changed = self.changed_kinds()
         if changed:
-            overrides = self._kinds.overrides_for(self.rows, changed, self.overrides)
+            overrides = self._kinds.overrides_for(self.rows, changed, self.overrides, self.shapes)
             out["update"] = self.session.set_overrides(self.layout, self.cell, overrides, path=self.path)
         return out

@@ -379,7 +379,11 @@ def report_text(rep):
         lines.append("not placed (no device map entry, or the reason given): " + ", ".join(rep["unmapped"]))
     if rep.get("overrides_unused"):
         lines.append("device choices not used (no device of that name in the schematic): " + ", ".join(
-            n + (" (did you mean %s?)" % other if other else "") for n, other in sorted(rep["overrides_unused"].items())))
+            n + (" (did you mean %s?)" % other if other else "")
+            for n, other in sorted(rep["overrides_unused"].items())))
+    if rep.get("many_copies"):
+        lines.append("drawn as many separate copies (Schematic > Device setup > Device types can draw each as one "
+                     "cell): " + ", ".join("%s x %d" % kv for kv in sorted(rep["many_copies"].items())))
     if rep.get("outside_limits"):
         lines.append("outside the layout's limits (placed; Live DRC marks them): " + "; ".join(
             "%s: %s" % kv for kv in sorted(rep["outside_limits"].items())))

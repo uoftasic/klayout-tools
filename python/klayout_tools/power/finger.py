@@ -51,6 +51,7 @@ joins the gate pads with a metal1 bar and takes the gate out on metal2 over the 
 ring is ``gen.guard_ring``'s (p-tap for an nfet, n-tap and n-well for a pfet), the body pin B. One tile only.
 """
 
+import functools
 import math
 from dataclasses import dataclass, field
 
@@ -259,15 +260,67 @@ def auto_tiles(ly, device, W, w_finger, l, table, limit=None):
     diff = db.Region(one.begin_shapes_rec(ly.layer(*table.layer("diff")))).merged().bbox().to_dtype(ly.dbu)
     outer, hole = _ring_li(ly, one, ly.layer(*table.layer("li")))
     vertical = diff.height() / 2 + (diff.bottom - hole.bottom)
-    if vertical <= limit and nf <= 400:
-        return 1
-    pitch = diff.width() / nf
-    margin = diff.left - hole.left
-    per_tile = max(1, min(400, int((limit - margin) * 2 / pitch) if vertical > limit else 400))
-    tiles = max(1, -(-nf // per_tile))
+    tiles = _tiles(nf, vertical, diff.width() / nf, diff.left - hole.left, limit)
     if tiles > 1 and one.parent_cells() == 0:
         ly.delete_cell(one.cell_index())             # only measured, not used
     return tiles
+
+
+def _tiles(nf, vertical, pitch, margin, limit):
+    """``auto_tiles``' count from the untiled cell's measures (um): its diffusion's farthest point from the top and
+    bottom runners, the finger pitch, and the margin from the diffusion to the side runners."""
+    if vertical <= limit and nf <= 400:
+        return 1
+    per_tile = max(1, min(400, int((limit - margin) * 2 / pitch) if vertical > limit else 400))
+    return max(1, -(-nf // per_tile))
+
+
+@functools.lru_cache(maxsize=256)
+def _sample(device, wf, l, bus_w):
+    """What ``size`` scales from: a 4-finger FET of this finger drawn whole, and the untiled cell of 4 and 5 fingers
+    for what one more finger, tile and row adds. Every number in um."""
+    from klayout_tools import pdk as pdk_rules
+    T = pdk_rules.get("sky130A")
+    f = build(device, 4 * wf, wf, l, bus_w)
+    got = []
+    for n in (4, 5):
+        ly = db.Layout()
+        ly.dbu = 0.001
+        cell = _magic(ly, device, wf, l, n)
+        outer, hole = _ring_li(ly, cell, ly.layer(*T.layer("li")))
+        diff = db.Region(cell.begin_shapes_rec(ly.layer(*T.layer("diff")))).merged().bbox().to_dtype(ly.dbu)
+        got.append((outer, hole, diff))
+    (outer, hole, diff), (wider, _, more) = got
+    return {"bbox": (f.bbox.width(), f.bbox.height()), "ring": outer.width(), "finger": wider.width() - outer.width(),
+            "side": hole.left - outer.left, "row": outer.height() - (hole.bottom - outer.bottom),
+            "diff": diff.width(), "diff_finger": more.width() - diff.width(), "margin": diff.left - hole.left,
+            "vertical": diff.height() / 2 + (diff.bottom - hole.bottom)}
+
+
+def size(device, W, w_finger=5.0, l=0.5, rows=1, tiles=0, bus_w=2.0):
+    """What ``draw`` makes of these values, without drawing it (sky130A): {"nf", "w_finger", "tiles", "rows",
+    "bbox_um": (width, height)}. A 4-finger sample gives the pitches, so a device of thousands of fingers takes no
+    longer than a small one. A met3/met4 grid changes none of it. ValueError for fingers ``draw`` refuses."""
+    from klayout_tools import pdk as pdk_rules
+    T = pdk_rules.get("sky130A")
+    rows = max(1, int(rows))
+    per, nf, wf = plan(W, w_finger, rows, max(1, int(tiles)))
+    why = check_w_finger(device, wf, tiles=max(1, int(tiles)))
+    if why:
+        raise ValueError(why)
+    s = _sample(device, round(wf, 6), l, bus_w)
+    if not tiles:
+        n = max(1, int(round(W / rows / w_finger)))
+        tiles = _tiles(n, s["vertical"], (s["diff"] + (n - 4) * s["diff_finger"]) / n, s["margin"], T.um("lu_max"))
+        per, nf, wf = plan(W, w_finger, rows, tiles)
+        why = check_w_finger(device, wf, tiles=tiles)
+        if why:
+            raise ValueError(why)
+        s = _sample(device, round(wf, 6), l, bus_w)
+    ring = s["ring"] + (per - 4) * s["finger"]
+    across = tiles * ring - (tiles - 1) * s["side"]
+    return {"nf": nf, "w_finger": wf, "tiles": tiles, "rows": rows,
+            "bbox_um": (round(s["bbox"][0] - s["ring"] + across, 3), round(s["bbox"][1] + (rows - 1) * s["row"], 3))}
 
 
 def draw(ly, top, device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pdk="sky130A",
@@ -678,12 +731,12 @@ def ron_sd(f, pixel=0.05):
 
 
 def point(device="nfet_01v8", W=100.0, w_finger=5.0, l=0.15, bus_w=2.0, bus_metals=("met2",), pixel=0.1,
-          pdk="sky130A", wiring=False, rows=1):
+          pdk="sky130A", wiring=False, rows=1, grid_w=0.0, tiles=1):
     """Ron, area and the figures of merit of the metallised finger FET, as ``sweep.point`` gives them for HW_FET.
     Ron and Qg are at the device's gate drive (``sweep.gate_drive``: 1.8 V on sky130A, 3.3 or 5 V on gf180mcuD).
     ``wiring``: Qg also counts the gate wiring's capacitance, extracted with kpex (``qg.add_wiring``)."""
     from .analysis.sweep import channel, gate_drive
-    f = build(device, W, w_finger, l, bus_w, bus_metals, pdk, rows=rows)
+    f = build(device, W, w_finger, l, bus_w, bus_metals, pdk, tiles=tiles, rows=rows, grid_w=grid_w)
     r_ch, q = channel(device, l, pdk=pdk)
     rm = ron_metal(f, pixel)
     ron = r_ch / f.W + rm["R_metal"] + rm["R_contacts"]

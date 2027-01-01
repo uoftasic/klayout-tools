@@ -1042,6 +1042,15 @@ def run():
             kinds = w["kinds"].rowCount == len(w["combos"]) > 0
             combo = w["combos"]["XM5"]
             combo.setCurrentIndex(combo.findText("finger"))
+            at = [r["name"] for r in w["setup"].rows].index("XM5")
+            one_row = w["kinds"].item(at, 6).text
+            w["kinds"].item(at, 4).setText("2")           # typed by the user: two rows, and the size follows
+            shaped = w["setup"].shapes["XM5"]["rows"] == 2 and w["kinds"].item(at, 6).text != one_row
+            w["kinds"].item(at, 4).setText("two")
+            shaped = shaped and w["kinds"].item(at, 6).text.startswith("cannot")
+            w["kinds"].setCurrentCell(at, 0)
+            w["suggest"]()
+            shaped = shaped and w["kinds"].item(at, 6).text.startswith("finger")
             rows = w["groups"].rowCount
             w["groups"].setCurrentCell(rows - 1, 1)
             w["remove"]()
@@ -1135,7 +1144,7 @@ def run():
                                                if c.is_proxy() and c.parent_cells() > 0)
         notes["device_setup"] = {
             "detected": detected and removed, "file": os.path.isfile(os.path.join(setup_dir, "ota5t.constraints.yaml")),
-            "kinds": kinds,
+            "kinds": kinds, "shaped": shaped,
             "redrawn": out is not None and sdl_importer.instances_by_name(setup_top)["XM5"].cell.basic_name()
             == "PWR_FINGER"}
 
