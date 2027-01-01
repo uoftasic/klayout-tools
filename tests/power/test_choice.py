@@ -20,6 +20,21 @@ class TestChoice(unittest.TestCase):
         self.assertEqual((e["cell"], e["params"]["W"], e["fixed"]["body_to_source"]), ("PWR_FINGER", "W * m", True))
         self.assertFalse(self.choice.override("finger", "nfet_01v8", body_on_source=False)["fixed"]["body_to_source"])
 
+    def test_shape_in_the_override(self):
+        C = self.choice
+        plain = C.override("finger", "pfet_g5v0d10v5")
+        self.assertEqual(C.shape_of(plain), {"w_finger": None, "rows": 1, "grid_w": 0.0})
+        self.assertIsNone(C.shape_of({"cell": "HW_FET", "fixed": {"nx": 4}}))
+        e = C.with_shape(plain, {"w_finger": 20, "rows": 5, "grid_w": 2})
+        self.assertEqual(C.shape_of(e), {"w_finger": 20.0, "rows": 5, "grid_w": 2.0})
+        self.assertNotIn("w_finger", e["params"])
+        back = C.with_shape(e, {})              # every key written: a drawn cell keeps what its entry leaves out
+        self.assertEqual(back["params"], plain["params"])
+        self.assertEqual(back["fixed"], dict(plain["fixed"], rows=1, grid_w=0.0))
+        self.assertEqual(C.shape_of(plain), {"w_finger": None, "rows": 1, "grid_w": 0.0})      # not changed in place
+        with self.assertRaisesRegex(C.ChoiceError, "shape"):
+            C.full_shape({"fingers": 3})
+
     def test_refusals(self):
         C = self.choice
         with self.assertRaisesRegex(C.ChoiceError, "cannot be drawn as a finger"):

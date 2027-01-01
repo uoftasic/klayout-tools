@@ -746,7 +746,7 @@ class SdlUI:
             return None
         dialog = pya.QDialog(self.mw)
         dialog.setWindowTitle("Device setup · %s" % top.name)
-        dialog.resize(760, 460)
+        dialog.resize(1120, 460)
         column = pya.QVBoxLayout(dialog)
         tabs = pya.QTabWidget(dialog)
         column.addWidget(tabs)
@@ -859,23 +859,68 @@ class SdlUI:
         kpage = pya.QWidget(tabs)
         klay = pya.QVBoxLayout(kpage)
         kinds_table = pya.QTableWidget(kpage)
-        kinds_table.setColumnCount(4)
-        kinds_table.setHorizontalHeaderLabels(["Device", "Model, W × L (µm), m", "Drawn as", "Draws"])
+        kinds_table.setColumnCount(7)
+        kinds_table.setHorizontalHeaderLabels(["Device", "Model, W × L (µm), m", "Drawn as", "Finger (µm)", "Rows",
+                                               "Grid (µm)", "Draws"])
+        for col, tip in ((3, "Length of one finger; empty: the schematic's W / nf"),
+                         (4, "Rows of fingers on top of each other, each with its own gate bar"),
+                         (5, "Width of the met3/met4 stripes over the fingers; 0: none")):
+            kinds_table.horizontalHeaderItem(col).setToolTip(tip)
         kinds_table.horizontalHeader.setStretchLastSection(True)
         klay.addWidget(kinds_table)
         combos = {}
+        filling = [False]           # the table is being filled: its itemChanged is not the user's
+
+        def put(r, col, text):
+            filling[0] = True
+            try:
+                kinds_table.setItem(r, col, pya.QTableWidgetItem(text))
+            finally:
+                filling[0] = False
+
+        def put_shape(r, name, kind):
+            """The shape columns from ``setup.shapes``; empty for what is not a finger cell."""
+            s = setup.shapes.get(name) or {}
+            texts = ("%g" % s["w_finger"] if s.get("w_finger") else "", "%d" % (s.get("rows") or 1),
+                     "%g" % (s.get("grid_w") or 0)) if kind == "finger" else ("", "", "")
+            for col, text in zip((3, 4, 5), texts):
+                put(r, col, text)
+
+        def read_shape(r, name):
+            """The shape columns into ``setup.shapes``. ValueError for what is not a number."""
+            cells = [kinds_table.item(r, col) for col in (3, 4, 5)]
+            wf, rows, grid = [c.text.strip() if c else "" for c in cells]
+            try:
+                shape = {"w_finger": float(wf) if wf else None, "rows": int(rows or 1), "grid_w": float(grid or 0)}
+            except ValueError:
+                raise ValueError("finger length, rows and grid are numbers (rows a whole one)") from None
+            if shape["rows"] < 1 or shape["grid_w"] < 0 or (shape["w_finger"] is not None and shape["w_finger"] <= 0):
+                raise ValueError("finger length and rows are above 0, the grid 0 or more")
+            setup.shapes[name] = shape
 
         def show(r, name, kind):
             try:
+                if kind == "finger":
+                    read_shape(r, name)
                 p = setup.preview(name, kind)
                 text = "%s, W %g µm" % (kind, p["W"])
+                if kind == "finger":
+                    text = "finger, %.1f × %.1f µm, %d fingers of %.4g µm, W %g µm" % (
+                        tuple(p["bbox_um"]) + (p["nf"], p["w_finger"], p["W"]))
+                copies = setup.copies(name) if kind == "standard" else 0
+                if copies:
+                    text += ", %d separate cells (finger: one cell)" % copies
                 if kind == "waffle":
                     text += ", %d × %d cells" % (p["nx"], p["ny"])
                 for _, want, got, err in setup.width_warnings({name: kind}):
                     text += "  ⚠ schematic W %g µm (%+.2f%%): KLayout LVS will not match" % (want, 100 * err)
             except ValueError as exc:
                 text = "cannot: %s" % exc
-            kinds_table.setItem(r, 3, pya.QTableWidgetItem(text))
+            put(r, 6, text)
+
+        def chosen(r, dev, i):
+            put_shape(r, dev["name"], dev["allowed"][i])
+            show(r, dev["name"], dev["allowed"][i])
 
         for r, dev in enumerate(setup.rows):
             kinds_table.insertRow(r)
@@ -885,10 +930,35 @@ class SdlUI:
             combo = pya.QComboBox(kinds_table)
             combo.addItems(dev["allowed"])
             combo.setCurrentIndex(dev["allowed"].index(setup.kinds[dev["name"]]))
-            combo.currentIndexChanged = lambda i, r=r, dev=dev: show(r, dev["name"], dev["allowed"][i])
+            combo.currentIndexChanged = lambda i, r=r, dev=dev: chosen(r, dev, i)
             kinds_table.setCellWidget(r, 2, combo)
             combos[dev["name"]] = combo
-            show(r, dev["name"], setup.kinds[dev["name"]])
+            chosen(r, dev, combo.currentIndex)
+
+        def edited(item):
+            if not filling[0] and item.column() in (3, 4, 5):
+                dev = setup.rows[item.row()]
+                if combos[dev["name"]].currentText == "finger":
+                    show(item.row(), dev["name"], "finger")
+
+        def suggest(*_):
+            r = kinds_table.currentRow()
+            if r < 0 or "finger" not in setup.rows[r]["allowed"]:
+                self.mw.message("Pick a device that can be drawn as a finger cell first", 5000)
+                return
+            dev = setup.rows[r]
+            setup.suggest(dev["name"])
+            combos[dev["name"]].setCurrentIndex(dev["allowed"].index("finger"))
+            chosen(r, dev, dev["allowed"].index("finger"))
+
+        for col, width in enumerate((110, 250, 90, 85, 50, 75)):        # the rest is the last column's
+            kinds_table.setColumnWidth(col, width)
+        kinds_table.itemChanged = edited
+        if setup.rows:
+            button = pya.QPushButton("Suggest a shape", kpage)
+            button.setToolTip("Draw the row's device as one finger cell about as wide as it is high")
+            button.clicked = suggest
+            klay.addWidget(button)
         if not setup.rows:
             klay.addWidget(pya.QLabel("No device of this schematic has another cell to choose on %s."
                                       % setup.pdk, kpage))
@@ -896,8 +966,15 @@ class SdlUI:
 
         def accept(*_):
             setup.groups = read()
-            for name, combo in combos.items():
-                setup.kinds[name] = combo.currentText
+            for r, dev in enumerate(setup.rows):
+                name = dev["name"]
+                setup.kinds[name] = combos[name].currentText
+                if setup.kinds[name] == "finger":
+                    try:
+                        read_shape(r, name)
+                    except ValueError as exc:
+                        self._error("Device setup", "%s: %s" % (name, exc))
+                        return None
             changed = setup.changed_kinds()
             for name, kind in changed.items():
                 try:
@@ -945,8 +1022,8 @@ class SdlUI:
             brow.addWidget(button)
         column.addWidget(buttons)
         self.setup_widgets = dict(dialog=dialog, setup=setup, groups=table, kinds=kinds_table, combos=combos,
-                                  from_selection=from_selection, detect=detect, remove=remove, accept=accept,
-                                  read=read)
+                                  suggest=suggest, from_selection=from_selection, detect=detect, remove=remove,
+                                  accept=accept, read=read)
         if not exec_dialog:
             return dialog
         dialog.exec_()

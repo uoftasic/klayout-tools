@@ -110,6 +110,23 @@ class TestFinger(unittest.TestCase):
         self.assertEqual(short.tiles, 1)
         self.assertLessEqual(short.tap_um, limit)
 
+    def test_size_without_drawing(self):
+        """``size`` says what ``build`` draws: fingers, tiles and the bounding box, for both tilings and the grid."""
+        from klayout_tools.power import finger
+        for dev, W, wf, l, rows, grid in (("nfet_01v8", 100, 5.0, 0.15, 1, 0.0), ("pfet_01v8", 60, 4.0, 0.35, 3, 0.0),
+                                          ("nfet_g5v0d10v5", 620, 10.0, 0.5, 2, 2.0),
+                                          ("nfet_01v8", 3, 1.0, 0.15, 1, 0.0), ("nfet_01v8", 3200, 40.0, 0.15, 1, 0.0),
+                                          ("nfet_01v8", 2300, 5.0, 0.15, 1, 0.0)):
+            with self.subTest(device=dev, W=W):
+                s = finger.size(dev, W, wf, l, rows)
+                f = finger.build(dev, W=W, w_finger=wf, l=l, rows=rows, grid_w=grid, tiles=0)
+                self.assertEqual((s["nf"], s["tiles"], s["rows"]), (f.nf, f.tiles, f.rows))
+                self.assertAlmostEqual(s["w_finger"], f.w_finger)
+                self.assertAlmostEqual(s["bbox_um"][0], f.bbox.width(), places=3)
+                self.assertAlmostEqual(s["bbox_um"][1], f.bbox.height(), places=3)
+        with self.assertRaisesRegex(ValueError, "fingers of"):
+            finger.size("nfet_01v8", 3, 0.2, 0.15)
+
     def test_rows_and_grid(self):
         """S-18: three rows of two tiles under a met3/met4 grid is still one device of W, clean in both decks."""
         from klayout_tools.power import finger

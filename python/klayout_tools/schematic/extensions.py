@@ -16,7 +16,8 @@ this registry. A package registers its handler when it is imported; ``get`` impo
                     nets crossing a moved room's edge routed again (SCH-5)
     "route_width"   klayout_tools.route.settings: route_width(), the wire width the Route tool draws at (RTE-11)
     "guard_ring"    klayout_tools.gen.guard_ring: body tap geometry and layers for shared well groups
-    "device_kinds"  klayout_tools.power.choice: the module (device_rows, preview, overrides_for), the power cells
+    "device_kinds"  klayout_tools.power.choice: the module (device_rows, preview, suggest_shape, overrides_for,
+                    many_copies), the power cells
                     a FET can be drawn as (SCH-2, the Device setup dialog)
 """
 

@@ -164,12 +164,20 @@ name in the schematic): xmp (did you mean XMP?)", `overrides_unused` in the repo
   the import and **Place again** read: each group goes side by side in one row. Without a file the import uses
   the detected pairs. **Show in layout** selects the devices of the row you are on and zooms to them.
 * **Device types.** Each FET a power cell can draw (sky130A): standard (the map's Magic MOS, its m copies),
-  finger (one PWR_FINGER) or waffle (one HW_FET). The last column shows what it draws, and warns when the drawn
+  finger (one PWR_FINGER) or waffle (one HW_FET). A finger cell has three more columns: the length of a finger
+  (empty: the schematic's W / nf), the rows of fingers on top of each other, and the width of a
+  [met3/met4 grid](pwr-finger.md#long-fingers-rows-and-the-met3met4-grid) over them (0: none). **Suggest a shape** fills them in for
+  the row you are on so that the cell is about square: fingers of 5 to 20 µm, as many rows as that takes, and a 2 µm
+  grid once a whole finger is longer than 20 µm. It doesn't know where the pads are, so edit it to suit. Another
+  shape changes the cell where it is. The last column shows what is drawn, a finger cell's size included, and warns when the drawn
   W differs from the schematic's: a waffle draws whole squares, and KLayout's LVS compares W exactly. The waffle
   size and its W come from its diffusion and poly alone, so the column answers at once even for a 2000 µm switch;
   OK builds the full cell (about 30 s for 14 × 22 squares, under the "Working..." popup), stores
   the choice as an override and updates the layout; the device is replaced where it was, and a device changed
   back goes where it last was as that cell. Wires stay where they are.
+
+After an import or update, the report names the devices just drawn as 20 or more separate copies that one such cell
+could draw (`many_copies`).
 
 `schematic.device_setup.Setup` is the same without the dialog.
 

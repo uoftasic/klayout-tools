@@ -46,6 +46,10 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   switch) whose name matches no device, and the name it may mean when only upper and lower case differ. Before, the
   device was drawn as its separate copies without a word in the report (SCH-2).
   ([guide](docs/guide/schematic.md#overrides-another-cell-for-one-device))
+- Device setup sets the shape of a switch drawn as one PWR_FINGER: finger length, rows and the met3/met4 grid, with the
+  cell's size shown before it is drawn, and **Suggest a shape** for one about as wide as it is high. Before, it was always
+  one row of the schematic's fingers. The import report names devices drawn as 20 or more separate copies (SCH-2).
+  ([guide](docs/guide/schematic.md#device-setup-groups-and-power-cells))
 - **Tests:** `scripts/test_in_docker.sh [fast|full|<suite>...]` runs the suites in the pinned image from a clean
   clone and writes a JUnit summary; CI runs the fast tier on every push and the full suite nightly and on the
   `full-tests` label. New tests compare RustDRC and RustLVS with Magic DRC and netgen LVS on every reference design,
