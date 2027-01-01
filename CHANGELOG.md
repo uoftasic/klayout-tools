@@ -22,6 +22,10 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   [Rust verification guide](docs/guide/live-drc.md#experimental-rust-checks)
 - **Live RustDRC** rechecks the active cell in the background after edits settle.
   RustDRC markers appear in the Live DRC database and the sidebar. [Live DRC guide](docs/guide/live-drc.md#experimental-rust-checks)
+- **DECAP** draws a decoupling capacitor of the schematic, `m` transistors or MIM capacitors, as one block with its
+  supply straps and two pins, in the shape asked for, on sky130A and gf180mcuD (GEN-3). It matches the schematic as it
+  is, a MIM block can go over a transistor block, and the form shows the capacitance.
+  ([guide](docs/guide/generators.md#decap))
 - **Flatten selected instances** in Manual mode flattens all levels as one undo step, without a dialog.
 - A testbench config whose cell binding is reached only inside an extracted parent (as `sim.config.compare` does
   with a cell kept on its schematic) assembles again instead of failing with "cell bindings not used".
@@ -42,10 +46,6 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
 - A MIM capacitor larger or smaller than the PDK's cell can draw (over 30 µm a side on sky130A) is refused at import,
   with the equal units to enter in the schematic; before, it was drawn at the nearest size without a word in the
   report (SCH-13). ([guide](docs/guide/schematic.md#limits))
-- **DECAP** draws a decoupling capacitor of the schematic, `m` transistors or MIM capacitors, as one block with its
-  supply straps and two pins, in the shape asked for, on sky130A and gf180mcuD (GEN-3). It matches the schematic as it
-  is, a MIM block can go over a transistor block, and the form shows the capacitance.
-  ([guide](docs/guide/generators.md#decap))
 - **Tests:** `scripts/test_in_docker.sh [fast|full|<suite>...]` runs the suites in the pinned image from a clean
   clone and writes a JUnit summary; CI runs the fast tier on every push and the full suite nightly and on the
   `full-tests` label. New tests compare RustDRC and RustLVS with Magic DRC and netgen LVS on every reference design,
