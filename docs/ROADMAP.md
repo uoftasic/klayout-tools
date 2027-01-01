@@ -138,6 +138,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | SCH-10 | Push to layout from xschem: push_to_layout runs Update from schematic on the layout linked to that schematic, without the file dialog, as one undo step; not_linked, ambiguous and busy answered as errors | Done | Should | — | SCH-9 | [schematic.md](guide/schematic.md#from-xschem-show-in-layout-and-push-to-layout), [contract](contracts/xschem/messages.md) |
 | SCH-11 | Testbench sources left out of an import: `lvs_ignore 1` when a schematic is netlisted, so stimulus symbols with `lvs_ignore=open` are not reported as unmapped | Done | Should | — | — | [schematic.md](guide/schematic.md#pieces), [contract](contracts/xschem/symbols.md) |
 | SCH-12 | Transistors wired with source and drain swapped, as LVS accepts them: read from the wiring instead of reported as a short, with the flight lines, the Route tool, Route all, Move Routed, Abut and Reconnect changed devices following. Matched and abutted devices, arrays, power cells and models with a different drain keep the schematic's orientation | Done | Could | — | — | [schematic.md](guide/schematic.md#source-and-drain-swapped) |
+| SCH-13 | MIM capacitors outside the size range of the PDK's cell refused at import, with the equal units to enter in the schematic, instead of drawn at the nearest size the cell allows | Done | Should | — | — | [schematic.md](guide/schematic.md#limits) |
 
 ### PLC: Placement
 

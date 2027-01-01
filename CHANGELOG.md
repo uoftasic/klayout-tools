@@ -39,6 +39,9 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   ([guide](docs/guide/centroid.md#routing))
 - CC_ARRAY can overlap the units' own guard rings into shared rails and put metal1 over them (MAT-11).
   ([guide](docs/guide/centroid.md#placement-and-drc))
+- A MIM capacitor larger or smaller than the PDK's cell can draw (over 30 µm a side on sky130A) is refused at import,
+  with the equal units to enter in the schematic; before, it was drawn at the nearest size without a word in the
+  report (SCH-13). ([guide](docs/guide/schematic.md#limits))
 - **Tests:** `scripts/test_in_docker.sh [fast|full|<suite>...]` runs the suites in the pinned image from a clean
   clone and writes a JUnit summary; CI runs the fast tier on every push and the full suite nightly and on the
   `full-tests` label. New tests compare RustDRC and RustLVS with Magic DRC and netgen LVS on every reference design,

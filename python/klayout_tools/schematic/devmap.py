@@ -9,6 +9,9 @@ One JSON file per PDK in ``maps/``. Each entry:
         "count": "m"                                     # copies (the multiplier)
     }
 
+``limits`` {PCell parameter: [smallest, largest]} (um, MIM capacitors) is the range the PDK's cell draws. Magic
+draws a size outside it at the nearest one it can, so the import refuses such a device (``size_problem``).
+
 Standard cells (SCH-4) are not listed: a model named after a cell of one of the rule table's ``STDCELLS``
 libraries maps to that cell (``pdk.stdcells.entry``).
 
@@ -21,6 +24,7 @@ width (``W / nf``).
 
 import ast
 import json
+import math
 import operator
 import os
 
@@ -102,6 +106,24 @@ class DeviceMap:
         params.update(e.get("fixed", {}))
         copies = int(round(_eval(e["count"], vals))) if e.get("count") else 1
         return e, params, max(copies, 1)
+
+    def size_problem(self, e, params, copies, grid=0.005):
+        """Why the entry's cell can't draw a device at ``params`` (its ``limits``), else "". A capacitor that is
+        too large gets the equal units that replace it in the schematic: LVS compares each unit's size in both
+        engines, so the layout can't be split on its own."""
+        limits = e.get("limits") or {}
+        if all(lo - 1e-6 <= params[p] <= hi + 1e-6 for p, (lo, hi) in limits.items()):
+            return ""
+        size = " x ".join("%g" % params[p] for p in limits)
+        text = "%s um, the cell draws %s um" % (size, " x ".join("%g to %g" % tuple(v) for v in limits.values()))
+        if any(params[p] < lo - 1e-6 for p, (lo, _) in limits.items()):
+            return text
+        units, parts = [], copies
+        for p, (_, hi) in limits.items():
+            n = math.ceil(params[p] / hi - 1e-6)
+            units.append("%g" % round(round(params[p] / n / grid) * grid, 6))
+            parts *= n
+        return "%s; in the schematic, use %d units of %s um" % (text, parts, " x ".join(units))
 
     def nets(self, dev, e):
         """{terminal: net} of a device, from the entry's node order."""
