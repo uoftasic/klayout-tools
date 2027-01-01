@@ -13,7 +13,7 @@ import unittest
 from tests.power._util import HAVE_MAGIC, REPO
 
 from klayout_tools import pdk as pdk_rules  # noqa: E402
-from klayout_tools.schematic import check, importer, netlist, terminals  # noqa: E402
+from klayout_tools.schematic import check, importer, netlist, session, terminals  # noqa: E402
 
 LDO = os.path.join(REPO, "designs", "ldo", "sky130A", "ldo.spice")
 PASS = {"XMP": {"library": "sky130_tools", "cell": "PWR_FINGER", "kind": "labels", "terminals": ["D", "G", "S", "B"],
@@ -35,6 +35,18 @@ class TestPlan(unittest.TestCase):
                                         "bus_metals": "met2,met3"})
         self.assertEqual(mp["terminals"], {"D": "VOUT", "G": "PG", "S": "VIN", "B": "VIN"})
         self.assertEqual(want["XM1"], plain["XM1"])                    # the rest as the map says
+
+    def test_unused_overrides(self):
+        """A name no device has is reported, with the device that differs only in case; a used one is not."""
+        c = netlist.read_file(LDO)
+        entry = PASS["XMP"]
+        self.assertEqual(importer.unused_overrides(c, PASS), {})
+        self.assertEqual(importer.unused_overrides(c, None), {})
+        unused = importer.unused_overrides(c, {"XMP": entry, "xmp": entry, "XGONE": entry})
+        self.assertEqual(unused, {"xmp": "XMP", "XGONE": ""})
+        self.assertEqual(session.report_text({"overrides_unused": unused}),
+                         "device choices not used (no device of that name in the schematic): XGONE, "
+                         "xmp (did you mean XMP?)")
 
 
 @unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")
@@ -83,6 +95,19 @@ class TestImport(unittest.TestCase):
         self.assertEqual(rep["added"], [])
         self.assertEqual(importer.instances_by_name(top)["XMP"].pcell_parameters_by_name()["W"], 500.0)
         self.assertEqual(sc2["overrides"], PASS)
+        self.assertEqual(rep["overrides_unused"], {})
+
+    def test_eco_reports_an_override_whose_device_was_renamed(self):
+        ly, top, first, sc = self._import()
+        self.assertEqual(first["overrides_unused"], {})
+        with open(LDO) as f:
+            text = f.read().replace("XMP VOUT PG VIN VIN ", "XMPASS VOUT PG VIN VIN ")
+        new = os.path.join(self.work, "ldo_renamed.spice")
+        with open(new, "w") as f:
+            f.write(text)
+        rep, _ = importer.eco(ly, top, sc, new, "sky130A")
+        self.assertEqual(rep["overrides_unused"], {"XMP": ""})
+        self.assertEqual(len([n for n in rep["added"] if n.startswith("XMPASS#")]), 8)     # the map's own copies
 
 
 if __name__ == "__main__":
