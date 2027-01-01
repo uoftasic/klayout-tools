@@ -42,6 +42,10 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
 - A MIM capacitor larger or smaller than the PDK's cell can draw (over 30 µm a side on sky130A) is refused at import,
   with the equal units to enter in the schematic; before, it was drawn at the nearest size without a word in the
   report (SCH-13). ([guide](docs/guide/schematic.md#limits))
+- Importing or updating from the schematic reports a device choice (an override such as one PWR_FINGER for a wide
+  switch) whose name matches no device, and the name it may mean when only upper and lower case differ. Before, the
+  device was drawn as its separate copies without a word in the report (SCH-2).
+  ([guide](docs/guide/schematic.md#overrides-another-cell-for-one-device))
 - **Tests:** `scripts/test_in_docker.sh [fast|full|<suite>...]` runs the suites in the pinned image from a clean
   clone and writes a JUnit summary; CI runs the fast tier on every push and the full suite nightly and on the
   `full-tests` label. New tests compare RustDRC and RustLVS with Magic DRC and netgen LVS on every reference design,

@@ -149,6 +149,10 @@ entry without `count` gives one instance. Kind `labels` reads the terminals from
 (`PWR_FINGER` labels S, D, G, B). The overrides are stored in the sidecar, so an ECO applies them again: changing
 the schematic's `m` from 8 to 10 changes the one PWR_FINGER's W from 400 to 500 um (`tests/schematic/test_overrides.py`).
 
+Names must match the netlist's exactly, upper and lower case included. An override that names no device (a typing slip, or
+a device the schematic renamed since) changes nothing, and the report says so: "device choices not used (no device of that
+name in the schematic): xmp (did you mean XMP?)", `overrides_unused` in the report's dict.
+
 ## Device setup: groups and power cells
 
 **klayout-tools > More tools > Schematic > Device setup…** edits two things for the linked cell:

@@ -377,6 +377,9 @@ def report_text(rep):
             "%s: %s" % kv for kv in sorted(rep["arrays_broken"].items())))
     if rep.get("unmapped"):
         lines.append("not placed (no device map entry, or the reason given): " + ", ".join(rep["unmapped"]))
+    if rep.get("overrides_unused"):
+        lines.append("device choices not used (no device of that name in the schematic): " + ", ".join(
+            n + (" (did you mean %s?)" % other if other else "") for n, other in sorted(rep["overrides_unused"].items())))
     if rep.get("outside_limits"):
         lines.append("outside the layout's limits (placed; Live DRC marks them): " + "; ".join(
             "%s: %s" % kv for kv in sorted(rep["outside_limits"].items())))

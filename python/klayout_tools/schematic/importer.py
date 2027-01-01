@@ -57,6 +57,7 @@ def plan(circuit, pdk, devmap=None, overrides=None, blocks=None, source=None):
     {"XMP": {"library": "sky130_tools", "cell": "PWR_FINGER", "kind": "labels", "terminals": ["D", "G", "S", "B"],
              "params": {"W": "W * m", "w_finger": "W / nf", "L": "L"}, "fixed": {"device": "pfet_01v8"}}}
     An entry without ``count`` gives one instance; ``kind`` "labels" finds its terminals from the cell's labels.
+    An entry whose name matches no device does nothing here; ``apply`` reports it (``unused_overrides``).
 
     A device that is a kept block instance (``Device.block``, see ``import_file``) becomes an instance of its
     layout cell: ``blocks`` {block name (lower case): {"cell", "ports"}}, kind "block", terminals = the block's
@@ -103,6 +104,15 @@ def plan(circuit, pdk, devmap=None, overrides=None, blocks=None, source=None):
                 if k in e:
                     out[name][k] = e[k]
     return out, unmapped
+
+
+def unused_overrides(circuit, overrides):
+    """{override name: the device it may mean, or ""} of the ``overrides`` that name no device of ``circuit``: a
+    typing slip, or a device the schematic renamed or dropped. Names are compared as written, so a name that
+    differs only in case is not used either; the device it may mean is then the one spelled the other way."""
+    names = {dev.name for dev in circuit.devices}
+    by_case = {n.lower(): n for n in sorted(names)}
+    return {n: by_case.get(n.lower(), "") for n in sorted(overrides or {}) if n not in names}
 
 
 def block_of(name):
@@ -379,7 +389,8 @@ def apply(layout, top, circuit, pdk, devmap=None, overrides=None, blocks=None, s
     in_arrays = check_before_editing(layout, have, want, devmap)
     replaced = _replace_changed(have, want, in_arrays, devmap)
     report = {"added": [], "updated": [], "unchanged": [], "removed": sorted(set(have) - set(want)),
-              "unmapped": unmapped, "replaced": sorted(replaced), "unfolded": [], "cautions": {}}
+              "unmapped": unmapped, "replaced": sorted(replaced), "unfolded": [], "cautions": {},
+              "overrides_unused": unused_overrides(circuit, overrides)}
     grid = pdk_rules.get(pdk).grid
     new = []
     for name, spec in want.items():
