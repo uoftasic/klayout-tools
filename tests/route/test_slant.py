@@ -256,6 +256,19 @@ class TestLegs(_Case):
         self.assertTrue(gap.text.startswith("met1 space 0.1"), gap.text)
         self.assertGreaterEqual(gap.value, 0.14)
 
+    def test_flip_where_neither_order_fits(self):
+        """A wall on the diagonal: the leg falls back to right angles, and / still turns that bend round."""
+        for pdk in METALS:
+            with self.subTest(pdk=pdk):
+                self.layout(pdk, (1, 2.4, 2.4, 3.6, 3.6))
+                w = self.wiring()
+                at = db.DPoint(6, 6)
+                leg = w.preview(at)
+                w.flip()
+                other = w.preview(at)
+                self.assertEqual((_slanted(leg.path), _slanted(other.path)), ([], []))
+                self.assertNotEqual(leg.path, other.path)
+
     def test_layers_with_right_angles_only(self):
         """Magic's sky130A deck allows no 45 degree edge on li; gf180mcuD's metals all do."""
         self.assertEqual([pdk_rules.get("sky130A").allows_45(n) for n in ("li", "met1", "met4")], [False, True, True])

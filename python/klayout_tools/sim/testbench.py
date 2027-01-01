@@ -260,7 +260,8 @@ def _entry(text, unit, low, high):
 
 
 def write(t, folder):
-    """Write ``cace/<name>.yaml``, its testbenches and, when it is missing, the symbol under ``folder``: the paths.
+    """Write ``cace/<name>.yaml``, its testbenches and, when they are missing, the symbol and the testbenches'
+    xschemrc under ``folder``: the paths.
     BenchError when the template or the symbol that is there does not allow it."""
     import yaml
     bench = Bench(t)
@@ -280,8 +281,10 @@ def write(t, folder):
                     "#   cace cace/%s.yaml --source schematic\n" % t.name
                     + yaml.safe_dump(text, sort_keys=False, allow_unicode=True),
              os.path.join(templates, "op.sch"): schematic(bench, pins),
-             os.path.join(templates, "mc.sch"): schematic(bench, pins, True),
-             os.path.join(templates, "xschemrc"): XSCHEMRC}
+             os.path.join(templates, "mc.sch"): schematic(bench, pins, True)}
+    rc = os.path.join(templates, "xschemrc")
+    if not os.path.exists(rc):                           # an xschemrc is never rewritten (contract environment.md)
+        files[rc] = XSCHEMRC
     for path, content in files.items():
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)

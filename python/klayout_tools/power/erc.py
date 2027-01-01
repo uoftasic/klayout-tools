@@ -69,6 +69,9 @@ def _region(layout, top, table, name):
 # The PDK's own names of the latch-up rules: (n-diffusion to p-tap, p-diffusion to n-tap), thin and thick oxide
 RULE_NAMES = {"sky130A": {"n": ("LU.2", "LU.2"), "p": ("LU.3", "LU.3")},
               "gf180mcuD": {"n": ("DF.14_LV", "DF.14_MV"), "p": ("DF.13_LV", "DF.13_MV")}}
+# PDKs whose substrate rule measures a p-tap's distance straight, across n-wells: gf180mcuD's DF.14 is a separation
+# (Magic's sky130A LU.2 grows around n-wells). Isolated p-wells are kept apart on both.
+STRAIGHT = {"gf180mcuD"}
 STEP = 0.5      # um a tap's reach grows by at a time: less than any n-well's width or spacing, so it never jumps one
 OCTAGON = 1     # Region.sized's corner mode: grown step by step, a tap's reach stays close to a circle
 
@@ -97,7 +100,7 @@ def _diffusions(layout, top, table):
 def _uncovered(groups, taps, dbu, inside=None, outside=None):
     """What of ``groups`` ([(diffusion, limit in um)]) lies further than its limit from ``taps``, each a merged Region.
     The reach grows step by step within ``inside``, or anywhere but ``outside``, so it goes around a well's edge and
-    not across it (as the PDKs' decks measure it)."""
+    not across it (as Magic's sky130A rules and gf180mcuD's DF.13 measure it)."""
     left = [diff.merged() for diff, _ in groups]
     reach = taps.merged()
     steps = [int(round(limit / STEP)) for _, limit in groups]
@@ -133,7 +136,7 @@ def layout_checks(layout, top, table, limit=None):
                 else "a p-tap in its isolated p-well")
             out.extend(("latch-up", what, p.bbox().to_dtype(dbu)) for p in far.each())
 
-    walls = (d["nwell"] + d["pwell"]).merged()
+    walls = d["pwell"] if table.name in STRAIGHT else (d["nwell"] + d["pwell"]).merged()
     check("n", d["ndiff"] - d["pwell"], d["ptap"] - d["pwell"], outside=walls)
     if not d["pwell"].is_empty():
         check("n", d["ndiff"] & d["pwell"], d["ptap"] & d["pwell"], inside=d["pwell"])

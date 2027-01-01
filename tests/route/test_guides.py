@@ -182,6 +182,16 @@ class TestSpacing(unittest.TestCase):
             for text, space, kind in zip(texts, spaces, "npnp"):
                 self.assertRegex(text, r"%s-active to n-well %.2f \(A\d\)" % (kind, space))
 
+    def test_thick_oxide_wells(self):
+        """gf180mcuD: two n-wells under dualgate keep NW.2b_MV's 1.70 um, not the 1.40 um of thin oxide."""
+        bench = Bench("gf180mcuD")
+        shapes = [("nwell", -2, -2, 2, 2), ("dualgate", -2.18, -2.18, 2.18, 2.18)]
+        bench.device("A0", shapes, 0, 0)
+        bench.device("B0", shapes, 10, 0)
+        texts, alone = self.bring_up(bench, [(1, 0)], ("NW.2b",))
+        self.assertEqual(texts, ["nwell space 1.70 to A0"])
+        self.step_on(bench, [(1, 0)], [0], texts, alone, ("NW.2b",))
+
     def test_own_wires(self):
         """A wire of the device's own net does not hold it, one of another net does."""
         for pdk in MOS:

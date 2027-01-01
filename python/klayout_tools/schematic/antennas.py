@@ -93,6 +93,8 @@ def ratio_of(table, layer, regions, dbu):
     metal, gate = regions[layer].merged(), regions["gate"].merged().area() * dbu * dbu
     size = metal.perimeter() * dbu * thick if how == "sidewall" else metal.area() * dbu * dbu
     drain = sum(regions[n].merged().area() for n in _diffusions(regions, table)) * dbu * dbu
+    if drain > 0 and table.antenna_diode:
+        return (size / (gate + table.antenna_diode * drain) if gate else 0.0), limit
     if drain > 0:
         limit = None if const is None else limit + const + per_um2 * drain
     return size / gate if gate else 0.0, limit
@@ -121,8 +123,9 @@ def measure(regions, table, dbu):
         how, thick, limit, const, per_um2 = table.antenna[layer]
         l2n = netlist(dbu, regions, table, names)
         # KLayout's check knows a limit that grows with the diffusion, not the constant: its findings are measured again
-        drains = [regions[n] if const is None else [regions[n], float(per_um2)] for n in _diffusions(regions, table)
-                  if n in {"sd" if x == table.gate[0] else x for x in names}]
+        drains = [] if table.antenna_diode else [  # with antenna_diode: every candidate, measured again below
+            regions[n] if const is None else [regions[n], float(per_um2)] for n in _diffusions(regions, table)
+            if n in {"sd" if x == table.gate[0] else x for x in names}]
         side = how == "sidewall"
         found = l2n.antenna_check(regions["gate"], 1.0, 0.0, regions[layer], 0.0 if side else 1.0,
                                   thick if side else 0.0, float(limit), drains)

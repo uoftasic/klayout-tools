@@ -99,6 +99,22 @@ class TestFiles(unittest.TestCase):
             self.assertRegex(text, r"lab_pin\.sym\} %g %g 0 0 \{name=l\d+ sig_type=std_logic lab=n_%s\}"
                              % (x, y, name.lower()))
 
+    def test_a_hooked_xschemrc_is_kept(self):
+        # The xschem contract (environment.md, rule 1): an xschemrc is only appended to, never rewritten.
+        t = example()
+        testbench.write(t, self.dir)
+        rc = self.path("cace", "templates", "xschemrc")
+        with open(os.path.join("docs", "contracts", "xschem", "fixtures", "xschemrc", "hook-block.txt")) as f:
+            block = f.read()
+        with open(rc, "a") as f:
+            f.write("\n" + block)
+        with open(rc) as f:
+            hooked = f.read()
+        written = testbench.write(t, self.dir)
+        with open(rc) as f:
+            self.assertEqual(f.read(), hooked)
+        self.assertNotIn(rc, written)
+
     def test_another_cells_symbol_is_refused(self):
         t = example()
         with open(self.path(t.name + ".sym"), "w") as f:

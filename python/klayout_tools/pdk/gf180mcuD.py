@@ -50,6 +50,10 @@ MIM_KEEPOUT = {"fusetop": ("metal4", "fusetop_met4_s", {"via3": "fusetop_via3_s"
                            "fusetop_plate_grow", "fusetop_plate_s")}
 
 # Antenna rules (see sky130A.py), from libs.tech/magic/gf180mcuD.tech
+# The PDK's KLayout deck (rule_decks/antenna.rb, ANT.16_i) does not lift the limit for a diode as Magic's "none" does:
+# the ratio is taken over the gate area plus 2 x the diode area (thin gates; thick gates get 15 x there, so this is
+# stricter for them).
+ANTENNA_DIODE = 2
 ANTENNA = {
     "poly2": ("sidewall", 0.2, 200, None, 0), "contact": ("surface", 0, 10, None, 0),
     "metal1": ("sidewall", 0.55, 400, None, 0), "via1": ("surface", 0, 20, None, 0),
@@ -96,6 +100,7 @@ RULES = {
                  "two separate n-wells are different potential to the deck (NW.2b 1.4), so no probe"),
     "nwell_s_diff": R(1.40, "NW.2b", "drm", kind="space", on="nwell", probe_ids=("NW.2b_LV",),
                       note="different potential"),
+    "nwell_s_diff_mv": R(1.70, "NW.2b_MV", "drm", note="5 V/6 V n-wells (dualgate), different potential"),
     "metal1_w": R(0.23, "M1.1", "drm", kind="width", on="metal1"),
     "metal1_s": R(0.23, "M1.2a", "drm", kind="space", on="metal1"),
     "metal1_s_wide": R(0.30, "M1.2b", "drm", kind="space", on="metal1", wide=10.005, note="metal wider than 10 um"),

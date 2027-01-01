@@ -131,7 +131,8 @@ from the table except one (below).
 - **gf180mcuD n-well spacing depends on connectivity.** NW.2a (0.6 um) applies only
   to n-wells on one net; two unconnected n-wells get NW.2b (1.4 um). CC_ARRAY merges
   n-wells closer than 0.6 um, so it never relies on NW.2a between separate wells.
-  The table keeps both (`nwell_s`, `nwell_s_diff`); only NW.2b is probed.
+  The table keeps both (`nwell_s`, `nwell_s_diff`), and NW.2b_MV (1.7 um, `nwell_s_diff_mv`) for 5 V/6 V
+  n-wells under dualgate; only NW.2b is probed.
 - **sky130A deck numbering.** nsdm/psdm spacing is reported as `nsdm.1`/`psdm.1` and
   their widths as `nsdm.2`/`psdm.2`, the reverse of SkyWater's nsd.1 (width) and
   nsd.2 (spacing). This makes deck results hard to match against the manual.

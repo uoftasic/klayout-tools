@@ -97,8 +97,9 @@ print v(out)
   run side by side in one folder keep their own waveforms. The SIMCMD block in the schematic is unchanged.
 * Checked with the fixture (ngspice in IIC-OSIC-TOOLS, xschem 3.4.8RC): the netlist carries both blocks, the
   raw file holds the plots "Operating Point" and "Transient Analysis", and the `meas` result is printed.
-* klayout-tools reads measurements from ngspice's output (`meas` lines), not from the raw file. The raw file
-  is for xschem's waveform viewer.
+* klayout-tools reads measurements from ngspice's output (`meas` lines), not from the raw file. It reads the raw
+  file's transient vectors for the device voltage checks over a simulation (PWR-5) and the per-device power
+  (PWR-6), through `sim/raw.py`. xschem's waveform viewer loads the same file.
 
 ## Netlist source
 

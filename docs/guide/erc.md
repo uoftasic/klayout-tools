@@ -25,7 +25,8 @@ doesn't count.
 
 The distances are the rule table's: `lu_max`, 15 µm on sky130A and 20 µm on gf180mcuD, and `lu_max_mv`, 15 µm, for
 gf180mcuD diffusions under DUALGATE. A tap's reach is measured inside its well, around the edges of other wells and not
-across them, and it is the same in every direction. Compared with the PDKs' own checks:
+across them, and it is the same in every direction. On gf180mcuD a substrate tap reaches across n-wells, as the
+deck's DF.14 measures it. Compared with the PDKs' own checks:
 
 - Magic's sky130A rules measure a square, so they accept a tap up to 21 µm away on the diagonal; the ERC doesn't.
 - gf180mcuD's KLayout deck passes a diffusion when any part of it is near enough; the ERC reports the part that isn't.

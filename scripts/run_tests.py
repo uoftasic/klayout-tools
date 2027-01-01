@@ -45,7 +45,7 @@ TIMES = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.
 FAST = """
 tests.docs.test_docs tests.docs.test_contract_xschem
 tests.core.test_core tests.core.test_overlay_store tests.gui.test_klayout_env tests.core.test_imports
-tests.core.test_install_script
+tests.core.test_install_script tests.core.test_run_tests
 tests.pdk.test_tables tests.pdk.test_lyp
 tests.schematic.test_sdl tests.schematic.test_session tests.schematic.test_props tests.schematic.test_eco
 tests.schematic.test_overrides tests.schematic.test_passives tests.schematic.test_stdcells tests.schematic.test_xschem
@@ -63,10 +63,10 @@ tests.designs.test_density tests.designs.test_magic_logs.TestMagicFailureLines
 """.split()
 
 VERIFY = "verify"          # tests/verify/run.py, a script rather than a unittest module
-SKIP_LINE = re.compile(r"^(\w+) \(([\w.]+)\)(?:\n.*?)? \.\.\. skipped '(.*)'$", re.M)
+SKIP_LINE = re.compile(r"""^(\w+) \(([\w.]+)\)(?:\n.*?)? \.\.\. skipped (?:'(.*)'|"(.*)")$""", re.M)
 # unittest -v: "test_x (tests.a.b.Class.test_x) ... ok". A docstring line may come before the " ... "; output the
 # test prints goes after it, and the outcome then starts a line of its own.
-_OUTCOME = r"ok|FAIL|ERROR|skipped '[^\n]*'|expected failure|unexpected success"
+_OUTCOME = r"""ok|FAIL|ERROR|skipped '[^\n]*'|skipped "[^\n]*"|expected failure|unexpected success"""
 TEST_LINE = re.compile(r"^(\w+) \(([\w.]+\.\1)\)(?:\n[^\n]*)? \.\.\. (?:(%s)|.*?\n(%s))$" % (_OUTCOME, _OUTCOME),
                        re.M | re.S)
 FAILURE = re.compile(r"^(FAIL|ERROR): (\w+) \(([\w.]+)\)\n(.*?)(?=^={20,}$|^-{20,}\nRan )", re.M | re.S)
@@ -143,7 +143,7 @@ class Job:
         summary = re.findall(r"^(OK.*|FAILED.*)$", text, re.M)
         ran = re.findall(r"^Ran (\d+) tests?", text, re.M)
         self.ran = int(ran[-1]) if ran else 0
-        self.skips = [(m.group(2), m.group(3)) for m in SKIP_LINE.finditer(text)]
+        self.skips = [(m.group(2), m.group(3) if m.group(3) is not None else m.group(4)) for m in SKIP_LINE.finditer(text)]
         if timed_out:
             self.result, self.ok = "timed out after %ds" % timeout, False
         else:

@@ -45,7 +45,10 @@ defined here but not implemented on the side named; until it is, that side's tes
   accept now refused. Both sides change together. A receiver refuses a message of another major
   (`bad_version`).
 * **Minor**: something added that an older reader can ignore: an optional field, a new message type, a new
-  analysis. Receivers ignore fields they do not know, so a 0.3 message is read by a 0.1 receiver.
+  analysis. Receivers of messages and readers of PVT results ignore fields they do not know, so a 0.3 message is
+  read by a 0.1 receiver. Sim configs are the exception: both sides refuse a key they do not know
+  ([fixtures/sim-config/invalid/unknown_key.sim.json](fixtures/sim-config/invalid/unknown_key.sim.json)), so a
+  sim config that uses a key added in a minor version needs readers of that version.
 * **Patch**: wording, examples, fixtures, a TODO(verify) resolved without changing behaviour.
 
 The major stays 0 until both sides implement every part marked Proposed.
@@ -63,6 +66,16 @@ The major stays 0 until both sides implement every part marked Proposed.
    xschem-tools commit names the same version.
 
 ## Changelog
+
+### 0.9.1
+
+* README.md, Versioning: receivers ignore unknown fields in messages and PVT results only. Both sides refuse an
+  unknown sim-config key, as `fixtures/sim-config/invalid/unknown_key.sim.json` already required.
+* pvt-results.md: the xschem-tools side is no longer Proposed. The Sweep dialog's PVT batch and Open PVT results
+  are implemented; the section on what xschem-tools shows describes the table, the graph and the note it has.
+* sim-config.md, Output: klayout-tools reads raw files too, for the device checks over a simulation (PWR-5) and
+  the per-device power (PWR-6); measurements still come from ngspice's output.
+* Wording only; nothing to change on either side.
 
 ### 0.9.0
 

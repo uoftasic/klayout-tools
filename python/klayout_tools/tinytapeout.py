@@ -416,18 +416,29 @@ def verify(p, layout, top, table, ports, ties):
 
     boxes = dict(p.tile.pins, **p.tile.stripes)
     at = {n: net_of(METAL, b.center()) for n, b in boxes.items()}
-    same = {}                                            # tile pin -> the pins it is meant to be joined to
+    same = {}                                            # tile pin -> a pin it is meant to be joined to
+
+    def group(n):                                        # one name for the pins meant to be joined, in any order
+        while same.get(n, n) != n:
+            n = same[n]
+        return n
+
+    def join(a, b):
+        a, b = group(a), group(b)
+        if a != b:
+            same[b] = a
+
     for net, names in ties.items():
         for n in names:
-            same[n] = net
+            join(net, n)
     for port, targets in p.pins.items():
         for t in targets:
-            same[t] = same.get(targets[0], targets[0])
+            join(targets[0], t)
             for label in ports[port]:
                 if net_of(label.layer, label.at) != at[t]:
                     problems.append("%s is not connected to %s" % (port, t))
     for n in boxes:
-        nets.setdefault(at[n], set()).add(same.get(n, n))
+        nets.setdefault(at[n], set()).add(group(n))
     problems += ["%s are connected to each other" % " and ".join(sorted(g)) for g in nets.values() if len(g) > 1]
     outline = db.DBox(0, 0, p.tile.width, p.tile.height).to_itype(layout.dbu)
     for li in layout.layer_indexes():

@@ -52,8 +52,7 @@ def _schematic_netlist(sdl, layout, path, cell, pdk, work, *, expand_includes=Fa
         with open(spice) as f:
             text = f.read()
     want = ln["sidecar"].get("top") or cell.name
-    if want != cell.name:
-        text = re.sub(r"(?im)^(\s*\.subckt\s+)%s(\s)" % re.escape(want), r"\g<1>%s\2" % cell.name, text, count=1)
+    text = _reference_for_cell(text, want, cell.name)       # its .ends too, where that names it
     out = os.path.join(work, cell.name + "_schematic.spice")
     with open(out, "w") as f:
         f.write(text)

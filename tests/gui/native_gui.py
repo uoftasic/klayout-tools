@@ -25,7 +25,7 @@ def events(n=6):
 def run():
     try:
         from klayout_tools.core import actions
-        from klayout_tools.route import native_ui
+        from klayout_tools.route import native_ui, shade
         from klayout_tools.schematic import ui as sdl_ui
         from klayout_tools.schematic.importer import instances_by_name
         from klayout_tools.workbench import overlay_view
@@ -87,6 +87,9 @@ def run():
             if li is not None:
                 view().current_layer = view().begin_layers()
 
+        def broken(*_):
+            raise RuntimeError("no")
+
         def drawing(pdk):
             """Metal 2 at x = 0..1 and 3..4; the shapes go into the gap between them."""
             mw.create_layout(pdk, 1)
@@ -101,7 +104,8 @@ def run():
                 top.shapes(m2).insert(pya.DBox(x, 0, x + 1, 1))
             node = pya.LayerProperties()
             node.source = "%d/%d@1" % METAL2[pdk]
-            view().insert_layer(view().end_layers(), node)
+            # first: ``tool`` makes the first layer the current one (sky130A's technology lists its own layers)
+            view().insert_layer(view().begin_layers(), node)
             view().max_hier()
             overlay_view.tick()
             view().zoom_box(pya.DBox(-1, -2, 5, 2))
@@ -114,6 +118,17 @@ def run():
             out["box, room"] = shown()
             move(1.1, 0.8)
             out["box, close"] = shown("box_" + pdk)
+            # an error while painting the tint: the pattern takes over at once, not when the walls change
+            draw, shade.Pane._draw = shade.Pane._draw, broken
+            for tint in [s for s in hooks.shade if hasattr(s, "pane")]:
+                tint.pane.drawn = None
+                tint.pane.repaint()
+            events(10)
+            shade.Pane._draw = draw
+            out["box, paint failed"] = sorted({type(s).__name__ for s in hooks.shade})
+            actions.trigger(shade.ACTION)                   # off and on: the tint is tried again
+            actions.trigger(shade.ACTION)
+            events()
             click(1.1, 0.8)
             out["box, done"] = shown()
             out["shapes"] = top.shapes(m2).size()

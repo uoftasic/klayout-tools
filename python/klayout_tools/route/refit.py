@@ -587,7 +587,8 @@ def changed(layout, cell, sidecar, table):
         bad, _ = _faults(work, top, table, wiring, metal, {d: boxes[d] for d in devices}, known)
         return {c for c in bad if c in known}
 
-    for split in _groups([c for c in near if len(nets(c)) > 1], on):
+    # a wire shorted without any device (two port labels on it) is no device's doing: leave it to the check
+    for split in _groups([c for c in near if len(nets(c)) > 1 and len(wiring.nets.get(c, ())) < 2], on):
         ways = _fewest(split, sorted({d for c in split for d, _ in on[c]}), nets)
         if len(ways) > 1:
             weight = {way: (len(differ & set(way)), len(faults(way, way))) for way in ways}

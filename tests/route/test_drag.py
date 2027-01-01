@@ -454,6 +454,16 @@ class TestEdits(unittest.TestCase):
         self.assertEqual(self.others(plan), {loop: [("met2", 2000, 1500), ("met2", 2000, 4000), ("met2", 4000, 4000),
                                                     ("met2", 4000, 1500)]})
 
+    def test_a_via_on_the_run_goes_along_once(self):
+        """A wire that is only a via has its two ends at one place: it moves by the offset, not twice."""
+        from klayout_tools.route import drag
+        self.wire(self.WIRE)
+        via = self.branch([("met2", 3000, 2000), ("met3", 3000, 2000)])
+        plan = drag.plan_drag(self.layout, self.top, T, *self.pick(1.5, 2), self.db.Vector(0, 1000))
+        self.assertEqual({c.key: [(n, p.x, p.y) for n, p in nodes] for c, nodes, _ in plan.others},
+                         {via: [("met2", 3000, 3000), ("met3", 3000, 3000)]})
+        self.assertFalse([rule for rule, _ in plan.violations if "no longer join" in rule], plan.violations)
+
     def test_an_end_that_only_holds_wires_that_go_along_moves(self):
         """A run between two wires' vias moves whole, wherever on its ends they land; an end on a pad, or on a wire
         that only passes there, stays, with a jog."""

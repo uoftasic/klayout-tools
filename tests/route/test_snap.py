@@ -178,6 +178,22 @@ class TestSnap(AbutCase):
                 self.assertEqual(len(abut.row_of(ly, top, sc, T, names[0])), 3)
                 self.signoff(ly, top, sc, spice, "back_" + pdk, pdk)
 
+    def test_out_of_a_row_recorded_in_the_link(self):
+        """A layout written before the abutments were recorded on the instances (the link's ``abut`` list): the last
+        abutment taken apart stays apart."""
+        from klayout_tools.core import props
+        from klayout_tools.schematic import abut
+        from klayout_tools.schematic.importer import instances_by_name
+        ly, top, sc, _ = self.build(STACK, "link_records")
+        abut.abut(ly, top, sc, self.T, "XM1", "XM2")
+        sc[abut.KEY] = abut.records(top, sc)
+        for inst in instances_by_name(top).values():
+            inst.delete_property(props.ABUT)
+        self.assertEqual(abut.records(top, sc), [["XM1", "D", "XM2", "S"]])
+        self.assertEqual(self.place(ly, top, sc, self.T, "XM2", (0, 6000), alone=True), [("XM1", "XM2")])
+        self.assertEqual(abut.records(top, sc), [])
+        self.assertEqual(abut.broken(ly, top, sc, self.T), [])
+
 
 if __name__ == "__main__":
     unittest.main()
