@@ -208,7 +208,9 @@ class TestSdlGui(unittest.TestCase):
             self.assertEqual(signoff.klayout_drc(polygon_gds, "SLIT_POLYGON", work), {})
             self.assertEqual(signoff.magic_drc(polygon_gds, "SLIT_POLYGON", work), {})
             self.assertEqual(notes["via_wall"], {"made": True, "outside": True, "undone": True})
-            self.assertEqual(notes["device_setup"], {"detected": True, "file": True, "kinds": True, "shaped": True, "redrawn": True})
+            self.assertEqual(notes["device_setup"], {"detected": True, "file": True, "kinds": True, "shaped": True, "redrawn": True,
+                                                     "decaps": {"blocks": True, "shaped": True, "refused": True, "wide": True,
+                                                                "drawn": [["XCD", "DECAP"], ["XMD", "DECAP"]]}})
             self.assertTrue(notes["cc_array_placement"])          # CC_ARRAY by drag, with its defaults
             self.assertEqual(notes["block"]["cell"], "inv")         # x1's room made into a block cell, placed
             self.assertEqual(notes["block"]["replaced"], ["x1", "x2"])     # for both rooms

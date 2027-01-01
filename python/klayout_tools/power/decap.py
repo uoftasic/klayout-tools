@@ -676,6 +676,11 @@ def summary(f):
 
 
 @functools.lru_cache(maxsize=64)
+def sized(device, w, l, m, pdk="sky130A", **kw):
+    """The ``Decap`` these values draw (drawn once, in a scratch layout); DecapError when they can't."""
+    return build(device, w, l, m, pdk, **kw)[2]
+
+
 def described(device, w, l, m, pdk="sky130A", **kw):
-    """``summary`` of the block these values draw (drawn once, in a scratch layout); DecapError when they can't."""
-    return summary(build(device, w, l, m, pdk, **kw)[2])
+    """``summary`` of ``sized``."""
+    return summary(sized(device, w, l, m, pdk, **kw))

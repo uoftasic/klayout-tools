@@ -31,6 +31,7 @@ class TestRows(unittest.TestCase):
         self.assertEqual(again["XMPH"]["kind"], "finger")
         self.assertEqual(choice.overrides_for(list(again.values()), {"XMPH": "standard"}, ov), {})
         self.assertEqual(choice.device_rows(c, "gf180mcuD"), [])
+        self.assertEqual(choice.suggested_kind(rows["XMPH"]), "finger")
 
 
 @unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")

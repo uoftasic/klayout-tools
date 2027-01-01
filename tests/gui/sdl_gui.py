@@ -1043,20 +1043,51 @@ def run():
             combo = w["combos"]["XM5"]
             combo.setCurrentIndex(combo.findText("finger"))
             at = [r["name"] for r in w["setup"].rows].index("XM5")
-            one_row = w["kinds"].item(at, 6).text
+            one_row = w["kinds"].item(at, 7).text
             w["kinds"].item(at, 4).setText("2")           # typed by the user: two rows, and the size follows
-            shaped = w["setup"].shapes["XM5"]["rows"] == 2 and w["kinds"].item(at, 6).text != one_row
+            shaped = w["setup"].shapes["XM5"]["rows"] == 2 and w["kinds"].item(at, 7).text != one_row
             w["kinds"].item(at, 4).setText("two")
-            shaped = shaped and w["kinds"].item(at, 6).text.startswith("cannot")
+            shaped = shaped and w["kinds"].item(at, 7).text.startswith("cannot")
             w["kinds"].setCurrentCell(at, 0)
             w["suggest"]()
-            shaped = shaped and w["kinds"].item(at, 6).text.startswith("finger")
+            shaped = shaped and w["kinds"].item(at, 7).text.startswith("finger")
             rows = w["groups"].rowCount
             w["groups"].setCurrentCell(rows - 1, 1)
             w["remove"]()
             removed = w["groups"].rowCount == rows - 1
             out = w["accept"]()
             assert not error.called, error.call_args
+        # a decap's row: suggested as one block, its shape columns read, redrawn in place
+        decap_src = os.path.join(setup_dir, "decaps.spice")
+        with open(decap_src, "w") as f:
+            f.write(".subckt decaps VDD VSS\nXMD VSS VDD VSS VSS sky130_fd_pr__nfet_01v8 W=5 L=4 nf=1 m=12\n"
+                    "XCD VDD VSS sky130_fd_pr__cap_mim_m3_1 W=10 L=10 MF=1 m=4\n.ends\n")
+        decap_cv = mw.create_layout("sky130A", 1)
+        decap_cv.cell = decap_cv.layout().create_cell("decaps")
+        u.session.import_netlist(decap_cv.layout(), decap_cv.cell, decap_src, pdk="sky130A")
+        with patch.object(u, "_error") as error:
+            u.device_setup(exec_dialog=False)
+            assert not error.called, error.call_args
+            w = u.setup_widgets
+            order = [r["name"] for r in w["setup"].rows]
+            for name in order:
+                w["kinds"].setCurrentCell(order.index(name), 0)
+                w["suggest"]()
+            texts = [w["kinds"].item(r, 7).text for r in range(len(order))]
+            at = order.index("XMD")
+            w["kinds"].item(at, 6).setText("4")           # four times as wide as high
+            decaps = {"blocks": all(t.startswith("decap, ") and " pF" in t for t in texts),
+                      "shaped": w["kinds"].item(at, 7).text != texts[at]}
+            w["kinds"].item(at, 4).setText("1000")          # 120 um in 1000 rows: no such fingers
+            decaps["refused"] = w["kinds"].item(at, 7).text.startswith("cannot")
+            w["kinds"].item(at, 4).setText("")
+            w["accept"]()
+            assert not error.called, error.call_args
+        drawn = sdl_importer.instances_by_name(decap_cv.cell)
+        decaps["drawn"] = sorted((n, i.cell.basic_name()) for n, i in drawn.items())
+        box = drawn["XMD"].dbbox()
+        decaps["wide"] = box.width() > 2 * box.height()
+        mw.current_view().close()
         # Routing order: two nets made priority 1, one more priority 2 below, then moved up; stored in the link
         from klayout_tools.route import ui as order_ui
         order_ui.routing_order(mw.current_view(), exec_dialog=False)
@@ -1144,7 +1175,7 @@ def run():
                                                if c.is_proxy() and c.parent_cells() > 0)
         notes["device_setup"] = {
             "detected": detected and removed, "file": os.path.isfile(os.path.join(setup_dir, "ota5t.constraints.yaml")),
-            "kinds": kinds, "shaped": shaped,
+            "kinds": kinds, "shaped": shaped, "decaps": decaps,
             "redrawn": out is not None and sdl_importer.instances_by_name(setup_top)["XM5"].cell.basic_name()
             == "PWR_FINGER"}
 

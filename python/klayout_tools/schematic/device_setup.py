@@ -8,14 +8,15 @@ The "Device setup…" dialog (``ui.SdlUI.device_setup``) is a thin view of ``Set
   ``{"type": "match" | "symmetry", "name", "style" (match) | "axis" (symmetry), "devices": text}``: a match
   group's devices as ``XM1, XM2``, a symmetry entry's pairs as ``XM1=XM2, XM3=XM4``.
 * **device kinds** are the per-device overrides of the link (SCH-2): a power FET drawn as the device map's own
-  cell ("standard"), a multi-finger power cell or a waffle (``power.choice``, through ``extensions``
-  "device_kinds"). Changing one replaces the device where it was.
+  cell ("standard"), a multi-finger power cell or a waffle, a decoupling capacitor as one block ("decap")
+  (``power.choice``, through ``extensions`` "device_kinds"). Changing one replaces the device where it was.
 
     s = Setup(session, layout, cell, path)
     s.detect()                                  # add the obvious pairs and mirrors
     s.add(["XM3", "XM4"])                       # or a group of your own
     s.kinds["XMPH"] = "waffle"
     s.kinds["XMNL"] = "finger"; s.suggest("XMNL")       # or s.shapes["XMNL"] = {"w_finger": 20, "rows": 5}
+    s.kinds["XCD"] = "decap"                            # s.shapes["XCD"] = {"rows": 2} or {"aspect": 4}
     report = s.apply()                          # writes the file, updates the layout when a kind changed
 """
 
@@ -68,8 +69,9 @@ class Setup:
             self.rows = self._kinds.device_rows(self.circuit, self.pdk, self.overrides)
         except LookupError:
             self._kinds, self.rows = None, []
-        self.kinds = {r["name"]: r["kind"] for r in self.rows}
-        self.shapes = {r["name"]: dict(r["shape"]) for r in self.rows if r.get("shape")}   # finger cells' shapes
+        # a cell the device can no longer be (a decap the schematic rewired) changes back to the standard one
+        self.kinds = {r["name"]: r["kind"] if r["kind"] in r["allowed"] else "standard" for r in self.rows}
+        self.shapes = {r["name"]: dict(r["shape"]) for r in self.rows if r.get("shape")}   # finger cells and decaps
 
     # -- groups ------------------------------------------------------------------------------------------
     def _sets(self):
@@ -159,13 +161,22 @@ class Setup:
 
     # -- device kinds -------------------------------------------------------------------------------------
     def preview(self, name, kind):
-        """What ``kind`` draws for device ``name`` (``power.choice.preview``), a finger cell in the shape set for it
-        in ``shapes``; ValueError when it cannot."""
-        return self._kinds.preview(self._row(name), kind, self.shapes.get(name))
+        """What ``kind`` draws for device ``name`` (``power.choice.preview``), a finger cell or a decap in the shape
+        set for it in ``shapes``; ValueError when it cannot."""
+        return self._kinds.preview(self._row(name), kind, self.shape(name, kind))
 
-    def suggest(self, name):
-        """Set a finger cell's shape to the suggested one (``power.choice.suggest_shape``) and return it."""
-        self.shapes[name] = self._kinds.suggest_shape(self._row(name))
+    def shape(self, name, kind):
+        """The shape set for ``name`` as a ``kind``, None when there is none or it was set for another kind."""
+        return self._kinds.shape_for(self.shapes.get(name), kind)
+
+    def suggested_kind(self, name):
+        """The one cell to draw all of ``name``'s copies as: "decap", "finger" or None."""
+        return self._kinds.suggested_kind(self._row(name))
+
+    def suggest(self, name, kind="finger"):
+        """Set the shape of ``name`` as a ``kind`` to the suggested one (``power.choice.suggest_shape``) and return
+        it."""
+        self.shapes[name] = self._kinds.suggest_shape(self._row(name), kind)
         return self.shapes[name]
 
     def copies(self, name):
@@ -196,12 +207,12 @@ class Setup:
         return out
 
     def changed_kinds(self):
-        """{device: kind} of the devices to draw again: another kind, or a finger cell in another shape."""
+        """{device: kind} of the devices to draw again: another kind, or a finger cell or decap in another shape."""
         out = {}
         for n, k in self.kinds.items():
             row = self._row(n)
-            if k != row["kind"] or (k == "finger" and self._kinds.full_shape(self.shapes.get(n)) !=
-                                    self._kinds.full_shape(row["shape"])):
+            if k != row["kind"] or (k in self._kinds.SHAPES and self._kinds.full_shape(self.shape(n, k), k) !=
+                                    row["shape"]):
                 out[n] = k
         return out
 
@@ -218,6 +229,7 @@ class Setup:
             out["file"] = self.file
         changed = self.changed_kinds()
         if changed:
-            overrides = self._kinds.overrides_for(self.rows, changed, self.overrides, self.shapes)
+            shapes = {n: self.shape(n, k) for n, k in changed.items()}
+            overrides = self._kinds.overrides_for(self.rows, changed, self.overrides, shapes)
             out["update"] = self.session.set_overrides(self.layout, self.cell, overrides, path=self.path)
         return out

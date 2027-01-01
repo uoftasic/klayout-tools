@@ -35,6 +35,22 @@ class TestChoice(unittest.TestCase):
         with self.assertRaisesRegex(C.ChoiceError, "shape"):
             C.full_shape({"fingers": 3})
 
+    def test_decap_shape_in_the_override(self):
+        C = self.choice
+        plain = {"cell": "DECAP", "params": {"w": "W", "l": "L", "m": "m"}, "fixed": {"device": "nfet_01v8"}}
+        auto = {"w_finger": None, "rows": 0, "aspect": 1.0}
+        self.assertEqual(C.shape_of(plain), auto)
+        self.assertEqual(C.with_shape(plain, auto), plain)          # nothing written over a shape set on the block
+        e = C.with_shape(plain, {"rows": 3, "w_finger": 5})
+        self.assertEqual(e["fixed"], {"device": "nfet_01v8", "rows": 3, "finger_w": 5.0})
+        self.assertEqual(C.shape_of(e), {"w_finger": 5.0, "rows": 3, "aspect": 1.0})
+        back = C.with_shape(e, {"aspect": 4})                       # what it had is set back
+        self.assertEqual(back["fixed"], {"device": "nfet_01v8", "rows": 0, "finger_w": 0.0, "aspect": 4.0})
+        self.assertIsNone(C.shape_for({"rows": 2, "grid_w": 2.0}, "decap"))     # a finger cell's
+        self.assertEqual(C.shape_for({"rows": 2}, "decap"), {"rows": 2})
+        with self.assertRaisesRegex(C.ChoiceError, "decap"):
+            C.full_shape({"grid_w": 2.0}, "decap")
+
     def test_refusals(self):
         C = self.choice
         with self.assertRaisesRegex(C.ChoiceError, "cannot be drawn as a finger"):
