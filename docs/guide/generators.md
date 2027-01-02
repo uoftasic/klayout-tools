@@ -3,8 +3,7 @@
 `python/klayout_tools/gen` registers one KLayout library per PDK, `sky130_tools`
 and `gf180mcu_tools` (autorun macro `pymacros/klayout_tools.lym`). Its generators draw from raw layers and
 need nothing but KLayout, except [DECAP](#decap), which is built from Magic's device cells
-(`python/klayout_tools/power/decap.py`). Filling the free space of a layout with decoupling capacitors is the part
-of GEN-3 still to come ([roadmap](../ROADMAP.md)).
+(`python/klayout_tools/power/decap.py`).
 
 To place one, use **klayout-tools > Place cell…** with **Manual mode** checked, or open **More tools >
 Generators > Place cell…**. The picker lists the layout's PDK library, or both libraries if the PDK is
@@ -227,6 +226,54 @@ Checked by `tests/power/test_decap.py`: 15 blocks on sky130A and 10 on gf180mcuD
 in Magic DRC (gf180mcuD's chip-level dummy active rule DCF.1a aside), nine of them and a MIM block over a transistor
 block on each PDK matching in the KLayout deck and netgen, the capacitance within 2 % of ngspice, and an import with
 an update from the schematic.
+
+### Filling an empty area
+
+**Schematic > Fill area with decaps…** goes the other way round: you have room left in a layout linked to an xschem
+sheet, and want decaps there without drawing them first. It fills the room with DECAP blocks and adds the same devices
+to the schematic, so simulation, the check and LVS all see them.
+
+1. Draw a ruler across the area (its two ends are the corners), or select something in a room. Without either the
+   dialog starts with the cell's outline; the window and every room are in the list too.
+2. Open the dialog. It looks for space at once and shows the blocks it would add, as a list and as green boxes in the
+   layout: size, place, capacitance and the schematic device. Supply and ground start as the nets most pFETs and nFETs
+   have their bodies on. It looks again after every change.
+3. Press **Add to schematic and layout**. Nothing is written before that.
+
+| Field | Meaning |
+|---|---|
+| Capacitor | the devices of the table above that the [layout's limits](live-drc.md#layout-limits) allow. A MIM block only needs its two metals free, so it can go over devices |
+| L, Largest unit | transistors: the gate length (4 µm); a longer one stores more per area and answers slower. MIM: the largest side of one capacitor (20 µm) |
+| Extra spacing | kept free round each block for wires, on top of the spacing rules (1 µm) |
+| Capacitance | stop when there is this much; empty: as much as fits |
+| Largest side, Blocks at most | an area larger than 100 µm gets several blocks; each is one device of the schematic |
+
+**What happens to the schematic.** The new symbols go in rows below everything drawn, under a title, each pin with a
+net label; the rest of the file stays as it is, byte for byte. Before the file is written, xschem netlists a copy, and
+the result must be the old devices, nets and ports plus exactly the new devices, or nothing is written. A copy of the
+sheet as it was is kept in the layout's `.kt` folder (the message gives its path). A running xschem that shows the sheet
+reloads it. If it has unsaved changes there, shows a block inside the sheet, or has the sheet in a tab that is not in
+front, the dialog says so and writes nothing.
+
+**Afterwards.** The blocks' pins are not wired: flight lines show what to connect. Save the layout, as its link holds
+which devices are drawn as blocks. Undo takes the blocks out of the layout only; to take one out for good, delete its
+symbol in xschem, **Update from schematic**, and delete its block. To fill an area again after it changed, do the same
+and open the dialog again.
+
+It needs the sheet itself: a layout linked to a netlist is linked to its `.sch` with **Update from schematic**, and a
+sheet edited since the last update has to be updated from first. From a script:
+
+```python
+from klayout_tools.power.fill import Fill
+fill = Fill(session, layout, cell, path)
+blocks = fill.plan(db.DBox(0, 0, 200, 120), "nfet_01v8", target=50)     # only looks; pF
+report = fill.apply(blocks, "VDD", "VSS")                               # report["added"], report["backup"]
+```
+
+Checked by `tests/power/test_fill.py` and `tests/schematic/test_sheet.py`: cells of random devices, capacitors and wires
+filled without any extra spacing have no new finding in the KLayout deck or Magic on either PDK (gf180mcuD's DCF.1a
+aside), a filled cell matches its own sheet in the KLayout deck and netgen, the OTA and a hierarchical sheet on both
+PDKs stay in step with their layouts, and the cases above where nothing may be written.
 
 ## gf180mcuD
 

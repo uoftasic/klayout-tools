@@ -27,6 +27,15 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   is, a MIM block can go over a transistor block, and the form shows the capacitance. **Device setup… > Device types**
   offers it for MIM capacitors and for transistors wired as decaps, with the block's rows and shape.
   ([guide](docs/guide/generators.md#decap))
+- **Fill area with decaps…** fills the free part of an area, drawn with a ruler, or of a room with decoupling capacitors
+  and adds the same devices to the xschem sheet, on sky130A and gf180mcuD (GEN-3). It shows the blocks and their
+  capacitance first and writes nothing until told. The sheet only gains symbols below what is drawn: xschem's netlist of
+  a copy must show that nothing else changes, the old sheet is kept, and a sheet with unsaved changes in xschem is left
+  alone. ([guide](docs/guide/generators.md#filling-an-empty-area))
+- Routing on gf180mcuD up to the top metal works again: since DECAP was added, the Route tool, Route all flight lines and
+  Maze to destination failed there with an error.
+- LVS on gf180mcuD reads a MIM capacitor whose sizes have a unit (`c_width=17.6u`); before, it was reported as a
+  mismatch in the KLayout deck.
 - A device drawn as a cell with one pin where the schematic has two nets (a decap rewired since, a waffle whose body is
   not its source) is reported and not drawn; before, one of the nets was dropped without a word (SCH-2).
   ([guide](docs/guide/schematic.md#device-setup-groups-and-power-cells))

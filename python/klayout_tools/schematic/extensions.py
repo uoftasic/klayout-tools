@@ -19,6 +19,7 @@ this registry. A package registers its handler when it is imported; ``get`` impo
     "device_kinds"  klayout_tools.power.choice: the module (device_rows, preview, suggested_kind, suggest_shape,
                     shape_for, overrides_for, many_copies), the cells a FET or a decoupling capacitor can be drawn as
                     (SCH-2, GEN-3, the Device setup dialog)
+    "decap_fill"    klayout_tools.power.fill: the module (Fill), empty area filled with decaps (GEN-3)
 """
 
 import importlib
@@ -29,7 +30,7 @@ PROVIDERS = {"rtl": "klayout_tools.rtl.blocks", "label_ports": "klayout_tools.ro
              "route_nets": "klayout_tools.route.nets",
              "reconnect_room": "klayout_tools.route.rooms", "route_width": "klayout_tools.route.settings",
              "guard_ring": "klayout_tools.gen.guard_ring",
-             "device_kinds": "klayout_tools.power.choice"}
+             "device_kinds": "klayout_tools.power.choice", "decap_fill": "klayout_tools.power.fill"}
 
 _registry = {}
 

@@ -357,10 +357,11 @@ def refuse_damaged(sch):
                 ", ".join("name=%s" % g for *_, g in bad if g) or "a name"))
 
 
-def netlist(sch, pdk, out_dir, timeout=TIMEOUT, *, positions=None):
+def netlist(sch, pdk, out_dir, timeout=TIMEOUT, *, positions=None, folder=None):
     """The path of the LVS netlist xschem writes for ``sch`` into ``out_dir``. XschemError if xschem is missing,
     fails or writes nothing; its log's tail is in the message. Fill ``positions`` with instance coordinates
-    under both the drawn name and its SPICE-prefixed name when a prefix is present."""
+    under both the drawn name and its SPICE-prefixed name when a prefix is present. ``folder``: where its symbols
+    are, when ``sch`` is a copy kept elsewhere (default: its own folder)."""
     exe = shutil.which("xschem")
     if exe is None:
         raise XschemError("xschem is not installed (or not on PATH): netlist %s in xschem and import the .spice"
@@ -376,7 +377,7 @@ def netlist(sch, pdk, out_dir, timeout=TIMEOUT, *, positions=None):
     out = os.path.join(out_dir, os.path.splitext(os.path.basename(sch))[0] + ".spice")
     if os.path.exists(out):
         os.remove(out)
-    here = os.path.dirname(sch)
+    here = folder or os.path.dirname(sch)
     # lvs_ignore 1: symbols marked lvs_ignore (a testbench's stimulus sources, contract symbols.md) leave the
     # netlist, as they leave LVS (SCH-11)
     tcl = "set lvs_netlist 1; set top_is_subckt 1; set lvs_ignore 1; append XSCHEM_LIBRARY_PATH :[pwd]"

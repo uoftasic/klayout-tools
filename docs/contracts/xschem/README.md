@@ -67,6 +67,13 @@ The major stays 0 until both sides implement every part marked Proposed.
 
 ## Changelog
 
+### 0.10.0
+
+* messages.md, section 1: two more commands on xschem's Tcl server. Before klayout-tools adds devices to a sheet's file
+  (its decap filler, GEN-3), it asks which sheets are open and whether the one shown has unsaved changes; after writing
+  the sheet shown, it sends `xschem reload`. xschem-tools: nothing to change; `xschem get schname`, `get modified`,
+  `get currsch`, `tab_list` and `reload` must keep xschem's own answers, like the commands before.
+
 ### 0.9.1
 
 * README.md, Versioning: receivers ignore unknown fields in messages and PVT results only. Both sides refuse an

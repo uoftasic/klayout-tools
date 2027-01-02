@@ -16,6 +16,8 @@
 * "Make matched array from selection", "Make matched arrays from constraints", "Split matched array": two or
   more placed transistors (a pair, a mirror) replaced by one routed common-centroid CC_ARRAY, or put back
   (``matching.arrays``).
+* "Fill area with decaps…": an empty area filled with decoupling capacitors, which are added to the xschem
+  sheet first (``fill_ui``, ``power.fill``).
 * "Show room outlines", "Select room", "Copy room...", "Make block from room": rooms of a
   hierarchical schematic (one per block instance, ``sdl.rooms``): select a
   room with its devices and wires; repeat one room's placement and wires
@@ -52,7 +54,7 @@ ACTION_IDS = {
     "sdl_abut": "rooms.abut", "sdl_chain": "rooms.chain", "sdl_fold": "rooms.fold",
     "sdl_place_in_row": "rooms.place_in_row",
     "sdl_well_group": "rooms.well_group", "sdl_place_again": "rooms.place_again", "sdl_room_fit": "rooms.fit",
-    "sdl_device_setup": "schematic.device_setup",
+    "sdl_device_setup": "schematic.device_setup", "sdl_decap_fill": "schematic.decap_fill",
     "sdl_array_make": "matching.make_array", "sdl_array_constraints": "matching.from_constraints",
     "sdl_array_split": "matching.split_array", "sdl_xprobe": "schematic.xprobe", "sdl_xfollow": "schematic.xfollow",
     "sdl_names": "schematic.names", "sdl_show": "schematic.show",
@@ -184,6 +186,7 @@ class SdlUI:
                  ("sdl_fold", "Fold transistors to a height…", None, lambda: self.fold()),
                  ("sdl_place_in_row", "Place standard cells in rows…", None, lambda: self.place_in_row()),
                  ("sdl_device_setup", "Device setup…", None, lambda: self.device_setup()),
+                 ("sdl_decap_fill", "Fill area with decaps…", None, lambda: self.decap_fill()),
                  ("sdl_array_make", "Make matched array from selection", None, lambda: self.make_array()),
                  ("sdl_array_constraints", "Make matched arrays from constraints", None,
                   lambda: self.arrays_from_constraints()),
@@ -1046,6 +1049,11 @@ class SdlUI:
             return dialog
         dialog.exec_()
         return dialog
+
+    def decap_fill(self, exec_dialog=True):
+        """The "Fill area with decaps…" dialog (``fill_ui``, GEN-3)."""
+        from . import fill_ui
+        return fill_ui.decap_fill(self, exec_dialog)
 
     def fit_rooms(self, path=None):
         """The room of the selection (or ``path``), else every room, resized to its devices plus the margin:

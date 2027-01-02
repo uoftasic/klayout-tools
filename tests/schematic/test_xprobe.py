@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from tests.power._util import REPO
 
@@ -83,6 +84,46 @@ class TestXschem(unittest.TestCase):
         from klayout_tools.schematic import xprobe
         self.assertTrue(xprobe.show_net("VOUT", self.port))
         self.assertFalse(xprobe.show_net("NO_SUCH_NET", self.port))
+
+    def test_sheet_written(self):
+        """Devices added to the sheet xschem shows (``schematic.sheet``, GEN-3): it reloads the sheet; with unsaved
+        changes there the file is left alone, as it is while another tab is in front."""
+        from klayout_tools.schematic import sheet, xprobe, xschem
+        sch = os.path.join(self.work, "ota5t.sch")
+        with open(sch) as f:
+            was = f.read()
+
+        def ask(command):
+            return xprobe.send(command, self.port)
+
+        def add():
+            a = sheet.Addition(sch, "sky130A", [sheet.Device("sky130_fd_pr__cap_mim_m3_1", {"W": 10, "L": 10, "m": 2},
+                                                             ("VDD", "VSS"))])
+            a.verify()
+            return a
+        with mock.patch.dict(os.environ, KT_XSCHEM_PORT=str(self.port)):
+            n = int(ask("xschem get instances"))
+            a = add()
+            self.assertTrue(a.write(os.path.join(self.work, "w"))["reloaded"])
+            self.assertEqual((int(ask("xschem get instances")), ask("xschem get modified")), (n + 3, "0"))
+            self.assertTrue(a.undo())
+            self.assertEqual(int(ask("xschem get instances")), n)
+            a = add()
+            other = os.path.join(self.work, "other.sch")
+            shutil.copy(sch, other)
+            ask("xschem load_new_window %s" % other)
+            with self.assertRaisesRegex(xschem.XschemError, "another tab"):
+                a.write(self.work)
+            ask("xschem new_schematic switch .drw")
+            ask("xschem unselect_all")
+            ask("xschem select instance M1")
+            ask("xschem delete")
+            with self.assertRaisesRegex(xschem.XschemError, "unsaved changes"):
+                a.write(self.work)
+            ask("xschem undo")
+            ask("xschem reload")
+        with open(sch) as f:
+            self.assertEqual(f.read(), was)
 
 
 class TestNetOfAWire(unittest.TestCase):
