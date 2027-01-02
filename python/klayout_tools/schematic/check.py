@@ -320,14 +320,22 @@ def routing_layers(sidecar, table, layout=None):
     return layers if layout is None else limits.allowed(layout, table, layers)
 
 
-def check(layout, top, sidecar, table, constraints=None, swapped=None):
+def check(layout, top, sidecar, table, constraints=None, swapped=None, extracted=None, known=None):
     """Opens, shorts, floating terminals and the rest of ``Result`` of ``top`` against its schematic link; with
     ``constraints`` (``schematic.constraints.Constraints``) also the constraint checker's findings (MAT-2,
     ``matching.checker`` through ``extensions``). ``swapped``: the transistors to take as wired with source and drain
-    swapped, instead of reading them from the wiring (``source_drain``)."""
+    swapped, instead of reading them from the wiring (``source_drain``).
+
+    ``extracted``: (LayoutToNetlist, {layer: Region}) of ``top`` as it is, when the caller has one. ``known``: a dict the
+    caller keeps while it only adds wires to ``top`` (Route all): only the terminals, opens and flight lines are filled
+    in, and those of a net without a new wire are taken from the last call."""
     from . import abstract, source_drain
-    l2n, regions = abstract.extract(layout, top, table)       # placed cells as cached abstracts (sdl.abstract)
-    terms = placed(layout, top, sidecar, table)
+    l2n, regions = extracted or abstract.extract(layout, top, table)    # placed cells as cached abstracts (sdl.abstract)
+    terms = known.get("placed") if known is not None else None
+    if terms is None:
+        terms = placed(layout, top, sidecar, table)
+        if known is not None:
+            known["placed"] = terms
     if swapped is None:
         swapped = source_drain.swapped(layout, top, sidecar, table, terms, (l2n, regions))
     terms = source_drain.turn(terms, swapped)
@@ -346,7 +354,7 @@ def check(layout, top, sidecar, table, constraints=None, swapped=None):
     if swapped:
         from .importer import instances_by_name
         res.swapped = sorted((n, i.dbbox()) for n, i in instances_by_name(top).items() if n in swapped)
-    extracted = {}
+    found = {}
     cluster_of = {}
     for t in terms:
         reg = regions.get(t.layer)
@@ -355,7 +363,7 @@ def check(layout, top, sidecar, table, constraints=None, swapped=None):
             res.floating.append(t)
             continue
         cluster_of[id(t)] = net.cluster_id
-        extracted[net.cluster_id] = net
+        found[net.cluster_id] = net
     by_net, by_cluster = {}, {}
     for t in terms:
         if id(t) not in cluster_of:
@@ -371,7 +379,7 @@ def check(layout, top, sidecar, table, constraints=None, swapped=None):
 
     def endpoints(cid, cluster_terms):
         if cid not in cluster_metals:
-            cluster_metals[cid] = {layer: l2n.shapes_of_net(extracted[cid], regions[layer], True)
+            cluster_metals[cid] = {layer: l2n.shapes_of_net(found[cid], regions[layer], True)
                                    for layer in routing_widths}
         metals = cluster_metals[cid]
         boxes = []
@@ -400,6 +408,15 @@ def check(layout, top, sidecar, table, constraints=None, swapped=None):
 
     for net, clusters in sorted(by_net.items()):
         if len(clusters) > 1:
+            pieces = None
+            if known is not None:
+                pieces = swapped, frozenset((cid, getattr(l2n, "wires", lambda _: 0)(found[cid])) for cid in clusters)
+                before = known.get(("lines", net))
+                if before is not None and before[0] == pieces:
+                    _, res.pairs[net], res.opens[net], lost = before
+                    res.unavailable.extend(lost)
+                    continue
+            lost = len(res.unavailable)
             items = []
             for cid, cterms in sorted(clusters.items(), key=lambda kv: min(_term_key(t) for t in kv[1])):
                 boxes = endpoints(cid, cterms)
@@ -410,6 +427,10 @@ def check(layout, top, sidecar, table, constraints=None, swapped=None):
             mst = _mst(items)
             res.pairs[net] = [(sa, sb) for sa, sb, _, _ in mst]
             res.opens[net] = [(p, q) for _, _, p, q in mst]
+            if known is not None:
+                known["lines", net] = pieces, res.pairs[net], res.opens[net], res.unavailable[lost:]
+    if known is not None:
+        return res
     shorted = {cid: db.DBox() for cid, nets in by_cluster.items() if len(nets) > 1}
     for t in terms:
         cid = cluster_of.get(id(t))

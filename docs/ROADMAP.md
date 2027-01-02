@@ -160,7 +160,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-3 | Move Routed: validate on working layouts (moves, blocked moves, Undo, DRC and LVS on both PDKs) and reconnect the dangling branches a move leaves (dead ends removed after a move and by Remove stubs, port labels on the device move with it, cut-and-rejoin of the device's own routing, guard-ring ties kept, base-layer checks; every sky130A OTA device and 20 of 30 small gf180mcuD moves clean in KLayout and Magic DRC and LVS, the rest refused with the reason; blocked moves and Undo checked in the GUI) | Done | Must | — | — | [routing.md](guide/routing.md#move-routed) |
 | RTE-4 | Keep routing after a PCell's contacts change: reconnect affected branches to valid contacts on the same net, flag what needs manual repair | Done | Should | — | — | [routing.md](guide/routing.md#reconnect-changed-devices) |
 | RTE-5 | Whole-net unroute and ECO rip-up | Done | Should | — | — | [routing.md](guide/routing.md#unroute-a-whole-net-and-the-rip-up-after-an-eco) |
-| RTE-6 | VIA_STACK arrays for wide wires; a faster grid for long connections | Planned | Should | 1–2 | — | — |
+| RTE-6 | VIA_STACK arrays for wide wires; a faster grid for long connections (done: the arrays came with RTE-11 and RTE-7's cuts per via; long searches follow a coarse map of the obstacles and Route all no longer extracts after every wire, so the buck's 66 connections take 7 s instead of 30 s and the LDO's 24 take 2.3 s instead of 8 s) | Done | Should | — | — | [routing.md](guide/routing.md#how-it-routes) |
 | RTE-7 | Per-net router rules: width, spacing, via count, pin-to-trunk; shields partly (done: width, spacing to other nets and cuts per via from the constraint file's net classes, edited in Route > Net rules, followed by Route all and every other routed connection; a wire steps down to the minimum only where it does not fit, such as at device pins; clean in both decks on both PDKs; Trunk with taps draws a supply line in two clicks, on any metal, and joins every pin of its net to it; left: shields) | Partial | Should | 1 | — | [routing.md](guide/routing.md#net-rules), [layout-features.md §6](design/layout-features.md#6-router-rules-per-net-and-pin-to-trunk-routing) |
 | RTE-8 | Minimum area on unrouted gate pads | Done | Should | — | — | [routing.md](guide/routing.md#small-metal) |
 | RTE-9 | Paired and differential routing with length matching | Planned | Could | 1–2 | RTE-7 | — |
@@ -397,7 +397,7 @@ Summed from the item rows above (backlog and investigations not included):
 |---|---|---|
 | SCH | 3–3.5 | — |
 | PLC | 3 | — |
-| RTE | 4.25–7 | — |
+| RTE | 3.25–5 | — |
 | VER | 3–4.5 | — |
 | MAT | 4.75 | — |
 | GEN | 0.5 | — |
@@ -409,7 +409,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 47.35–59.6** | **1.25–1.75** |
+| **Total** | **about 46.35–57.6** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

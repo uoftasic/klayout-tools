@@ -213,7 +213,7 @@ sum(r.narrow for r in done if r.net == "VDD")                                   
 Checked (`tests/route/test_rules.py`, `tests/gui/test_rules_gui.py`): wires through random metal with random rules
 clean in both decks on both PDKs, and connected wherever the plain router connects; the OTA on both PDKs with 2 µm
 supplies clean in both decks, every run and corner of it dragged and its devices moved with the net still whole. The
-buck routes all 66 connections with 2 µm supplies in about 20 s instead of 14 s, clean in both sky130A decks. Before,
+buck routes all 66 connections with 2 µm supplies, clean in both sky130A decks. Before,
 such a width left 8 of the LDO's 9 supply connections open.
 
 ## Trunks
@@ -320,6 +320,12 @@ two pieces is where the route may start and end, and every other shape on a rout
   small metal, Drag Segment and Move Routed check the same distances.
 * **Search.** A* from the start piece to the goal piece. Cost per um: 1 in a layer's preferred direction (met2
   vertical, met3 horizontal), 3 across it, 1.5 on met1 either way; 1 per via.
+* **Long searches** (RTE-6, `route/guide.py`). Without obstacles in the way that estimate is good; across a cell it
+  sends the search into every pocket. A search that is not done after 20,000 steps (`maze.GUIDE_AFTER`) works out the
+  distance to the goal round the obstacles, on blocks of 4 x 4 nodes, and goes on with that. A goal that no block path
+  reaches is given up at once.
+* **Route all** extracts the layout before the first wire and after the last. In between it keeps track of which pieces
+  each wire joins (`route/joined.py`) instead of extracting again after every one.
 * **Landing.** A route starts and ends where its wire fits inside the metal it lands on, so the two meet without
   a neck. On metal narrower than the wire it may overhang, and the neck that leaves is filled.
 * **Clean-up.** Gaps narrower than the spacing between the new metal and the net's own are filled (including
@@ -370,10 +376,12 @@ PDK's KLayout deck and in Magic, and matching in KLayout LVS and netgen:
 |---|---|---|
 | 5T OTA, sky130A | 17 | 0.7 s |
 | 5T OTA, gf180mcuD | 17 + 3 ring ties | 0.6 s |
-| LDO, sky130A (PWR_FINGER pass device, poly divider) | 24 + 1 ring tie | 5 s |
-| Buck power stage, sky130A (two PWR_FINGER switches, drivers) | 66 | 32 s |
+| LDO, sky130A (PWR_FINGER pass device, poly divider) | 24 + 1 ring tie | 2.3 s |
+| Buck power stage, sky130A (two PWR_FINGER switches, drivers) | 66 | 7 s |
 
-`tests/route/test_maze.py` checks the engine on small hand-drawn cells. `tests/route/test_wiring.py` checks hand
+`tests/route/test_maze.py` checks the engine on small hand-drawn cells. `tests/route/test_guide.py` compares the long
+search with a plain one on random mazes (it finds a way exactly when the plain one does, and as short), and the joins
+Route all keeps track of with a fresh extraction after every wire. `tests/route/test_wiring.py` checks hand
 wiring: the L, the bend flip, the detour, layer changes, finishing through vias, taking a leg back; and the sky130A
 OTA wired entirely by clicks (start on one end of each flight line, click the other end, going up a layer or
 clicking one corner first when that does not reach): all 17 connections, clean in both DRCs, matching in both LVS
@@ -427,8 +435,6 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
 * Shields (RTE-7). Widths from a net's current.
 * 45° bends in the router (Ctrl, Route all), in Drag Segment and in Unroute connection.
 * Differential and paired routing, symmetric routes.
-* Long connections across big designs are slow (the buck's 66 connections take 32 s); the grid could be
-  non-uniform (shape edges and track lines only).
 
 ## Flight lines to pin access
 

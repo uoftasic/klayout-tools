@@ -33,6 +33,8 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   order or common centroid, on sky130A and gf180mcuD (MAT-7). **Make matched array from selection** now takes resistors
   too and reads the strings and taps from their nets. The constraint checker measures resistors in matching groups.
   ([guide](docs/guide/centroid.md#tapped-resistor-strings-res_string-mat-7))
+- **Route all** is about four times faster on larger cells: the reference buck's 66 connections take 7 s instead of 30 s
+  (RTE-6).
 - LVS in KLayout on gf180mcuD counts the copies of a multiplied high-value resistor (`m=2`); it read them as one.
 - The router keeps sky130A's spacing between narrow metal next to a wide shape (Magic's met1.3a, met2.3a, met3.3c and
   met4.5a), which two wide wires side by side could break (RTE-24).

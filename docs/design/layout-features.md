@@ -262,7 +262,7 @@ with the Route tool, and every terminal of the net is tapped onto it with the sh
 ### What makes it hard
 
 Wide wires on a 0.05 um grid make the free-node masks expensive over large windows (the buck's 66 connections
-already take 32 s); a coarser grid for wide classes helps. Shields are the weak part: a maze router routes one
+took 32 s, 7 s since RTE-6); a coarser grid for wide classes helps. Shields are the weak part: a maze router routes one
 net at a time, so a shield either fits after the fact or not; full shielding needs both routed together.
 
 **Realistic:** width, spacing, via count and trunks yes (about 3 weeks); shields partly (about 1 more, with a

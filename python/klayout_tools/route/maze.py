@@ -57,8 +57,9 @@ import numpy as np
 from klayout_tools.core import limits
 from klayout_tools.pdk import ROUTING_LAYERS as DEFAULT_LAYERS
 
-from . import halo, slant
+from . import guide, halo, slant
 from .branches import Branch, ownership
+from .joined import Joined
 from .rules import Rule
 
 # cost per um along x and along y
@@ -68,6 +69,7 @@ VIA_COST = 1.0
 RETRIES = 3            # searches again, around what the last one broke
 MAX_CELLS = 12_000_000  # default 3D grid cap (~72 MB buffers; covers ~85x85 um at 50 nm pitch)
 MAX_EXPAND = 250_000   # default A* node-expansion cap across windows and retries
+GUIDE_AFTER = 20_000   # a search this long starts again with a map of the way round the obstacles (``guide``)
 LIMIT_REACHED = "search limit reached"
 RETRY_FACTOR = 8       # Route all searches a flight line that reached the cap once more, this much further
 RETRY_FAILURES = 3     # and stops trying again after this many such searches found nothing (some 25 s each)
@@ -220,6 +222,7 @@ class Router:
         self._cut_names = {c for _, c, _ in table.connect if c in table.layers}
         self._onto = None            # {layer name: Region}: where the route being searched may end (``route_to``)
         self.crowding = 0            # what wire next to another net's contact costs more per um (``_near_contacts``)
+        self.joining = False         # an inserted route is added to the extraction instead of extracting again
         self.extract()
 
     def set_width(self, width=None, cuts=1):
@@ -259,6 +262,22 @@ class Router:
         self.l2n, self.regions = abstract.extract(self.ly, self.top, self.T)
         self._cuts = {}
         self._caps = {}
+
+    def _join(self, nets, route):
+        """Take the inserted ``route`` between ``nets`` into the extraction (``joined``)."""
+        if not isinstance(self.l2n, Joined):
+            self.l2n = Joined(self.l2n, self.regions)
+            self.regions = self.l2n.regions
+        self.l2n.join(nets, route.shapes)
+        for name, region in route.shapes.items():
+            if name in self._cuts:
+                self._cuts[name] = self._cuts[name] + region
+
+    def _reached(self, nets, route):
+        """The one of ``nets`` whose metal ``route`` ends on, or None when that is not plain."""
+        touched = [n for n in nets if any(not (self._own([n], name) & region).is_empty()
+                                          for name, region in route.shapes.items() if name in self.regions)]
+        return touched[0] if len(touched) == 1 else None
 
     def know(self, terms):
         """Where the nets are ({net: [Terminal]}), so that other wires keep the spacing of those that have their own."""
@@ -421,15 +440,49 @@ class Router:
 
     def _mark_walls(self, mask, walls, inner):
         """Set the nodes where a square of half-size ``inner`` is too close to one of ``walls``."""
+        square, rounded = [], []
         for wall in walls:
             if wall.shape is not None:
-                square = db.Polygon(db.Box(-inner, -inner, inner, inner))
+                own = db.Polygon(db.Box(-inner, -inner, inner, inner))
                 for where, xs, ys in self._nodes(mask, wall.box.enlarged(inner + wall.space, inner + wall.space)):
-                    mask[where] |= slant.near(wall.shape, square, xs, ys, wall.space, wall.square)
+                    mask[where] |= slant.near(wall.shape, own, xs, ys, wall.space, wall.square)
             elif wall.square:
-                self._mark(mask, wall.box, inner + wall.space)
+                square.append((wall.box, wall.space))
             else:
-                self._keep_away(mask, wall.box, inner, wall.space)
+                rounded.append((wall.box, wall.space))
+        self._mark_all(mask, square, inner, True)
+        self._mark_all(mask, rounded, inner, False)
+
+    def _mark_all(self, mask, boxes, inner, square):
+        """``_keep_away`` (``square``: ``_mark`` with ``inner`` and the space) for all ``boxes`` [(Box, space)] at once: the
+        nodes of each grid row that a box forbids are one run, and the runs are added up along the rows."""
+        if not boxes:
+            return
+        ny, nx = mask.shape
+        p = self.p
+        b = np.array([(x.left, x.bottom, x.right, x.top, space) for x, space in boxes], np.int64)
+        left, right = b[:, 0] - inner - self.x0, b[:, 2] + inner - self.x0
+        low, high, space = b[:, 1] - inner - self.y0, b[:, 3] + inner - self.y0, b[:, 4]
+        first = np.maximum((low - space) // p + 1, 0)                   # rows strictly within the space
+        last = np.minimum(-(-(high + space) // p) - 1, ny - 1)
+        rows = np.maximum(last - first + 1, 0)
+        each = np.repeat(np.arange(len(b)), rows)
+        if not len(each):
+            return
+        row = np.arange(len(each)) - np.repeat(np.cumsum(rows) - rows, rows) + first[each]
+        y, space = row * p, space[each]
+        if square:
+            reach = space - 1
+        else:                                       # how far the round corner reaches at this row
+            off = np.maximum(np.maximum(low[each] - y, y - high[each]), 0)
+            reach = np.floor(np.sqrt(space * space - off * off - 1.0)).astype(np.int64)
+        i0 = np.maximum(-((reach - left[each]) // p), 0)
+        i1 = np.minimum((right[each] + reach) // p, nx - 1)
+        some = i0 <= i1
+        flat = row[some] * (nx + 1)
+        size = ny * (nx + 1)
+        runs = (np.bincount(flat + i0[some], minlength=size) - np.bincount(flat + i1[some] + 1, minlength=size))
+        mask |= np.cumsum(runs.reshape(ny, nx + 1), axis=1)[:, :nx] > 0
 
     def _obstacles(self, layer, others, inner, mask):
         self._mark_walls(mask, self._metal_walls(layer, others), inner)
@@ -522,7 +575,11 @@ class Router:
             raise last
         if insert:
             best.insert(self.ly, self.top, self.T)
-            self.extract()
+            reached = (nbs[0] if len(nbs) == 1 else self._reached(nbs, best)) if self.joining else None
+            if reached is not None:
+                self._join([na, reached], best)
+            else:
+                self.extract()
         return best
 
     def _prepare(self, na_list, nb_list, window):
@@ -561,8 +618,7 @@ class Router:
         for k, v in enumerate(V):
             self._obstacles(L[k], others[k], v.pad[0], via[k])
             self._obstacles(L[k + 1], others[k + 1], v.pad[1], via[k])
-            for bx in self._boxes(self._region(v.cut) & clip):
-                self._keep_away(via[k], bx, v.half, v.space)
+            self._mark_all(via[k], [(bx, v.space) for bx in self._boxes(self._region(v.cut) & clip)], v.half, False)
         self._mim_obstacles(window, own, wire, via)
 
     # ------------------------------------------------------------------ rules by net
@@ -635,12 +691,12 @@ class Router:
             for z, layer in enumerate(self.layers):
                 if space <= layer.s:
                     continue
-                for box in self._boxes(metal[z]):
-                    self._keep_away(wire[z], box, layer.w // 2, space)
-                    if z < len(self.vias):
-                        self._keep_away(via[z], box, self.vias[z].pad[0], space)
-                    if z > 0:
-                        self._keep_away(via[z - 1], box, self.vias[z - 1].pad[1], space)
+                boxes = [(box, space) for box in self._boxes(metal[z])]
+                self._mark_all(wire[z], boxes, layer.w // 2, False)
+                if z < len(self.vias):
+                    self._mark_all(via[z], boxes, self.vias[z].pad[0], False)
+                if z > 0:
+                    self._mark_all(via[z - 1], boxes, self.vias[z - 1].pad[1], False)
 
     def _legs(self, path, levels, wires, vias):
         """[(level, [(z, y, x)])]: ``path`` in stretches of one level, each from the last node of the one before. A
@@ -910,44 +966,57 @@ class Router:
         # Pruning dominated (a, b, v) triples leaves ~1-3 linear terms per layer and eliminates
         # the huge equal-f plateaus caused by layer-cost differences and via transitions.
         dz = [gz0 - z if z < gz0 else (z - gz1 if z > gz1 else 0) for z in range(nz)]
-        h_fn = []
+        xs, ys = np.arange(nx, dtype=np.int64), np.arange(ny, dtype=np.int64)
+        dx = np.maximum(np.maximum(gx0 - xs, xs - gx1), 0)[None, :]
+        dy = np.maximum(np.maximum(gy0 - ys, ys - gy1), 0)[:, None]
+        ahead = np.empty((nz, ny, nx), np.int64)             # the estimate of every node
         for z in range(nz):
-            raw = set()
-            for zx in range(nz):
-                ax = cx[zx]
-                for zy in range(nz):
-                    v = min(abs(z - zx) + abs(zx - zy) + dz[zy],
-                            abs(z - zy) + abs(zy - zx) + dz[zx]) * via_cost
-                    raw.add((ax, cy[zy], v))
-            pts = sorted(t for t in raw if not any(
-                o != t and o[0] <= t[0] and o[1] <= t[1] and o[2] <= t[2] for o in raw))
-            if len(pts) == 1:
-                a0, b0, v0 = pts[0]
-                h_fn.append(lambda dx, dy, a0=a0, b0=b0, v0=v0: dx * a0 + dy * b0 + v0)
-            elif len(pts) == 2:
-                (a0, b0, v0), (a1, b1, v1) = pts
-                h_fn.append(lambda dx, dy, a0=a0, b0=b0, v0=v0, a1=a1, b1=b1, v1=v1:
-                            min(dx * a0 + dy * b0 + v0, dx * a1 + dy * b1 + v1))
-            elif len(pts) == 3:
-                (a0, b0, v0), (a1, b1, v1), (a2, b2, v2) = pts
-                h_fn.append(lambda dx, dy, a0=a0, b0=b0, v0=v0, a1=a1, b1=b1, v1=v1, a2=a2, b2=b2, v2=v2:
-                            min(dx * a0 + dy * b0 + v0, dx * a1 + dy * b1 + v1, dx * a2 + dy * b2 + v2))
-            else:
-                h_fn.append(lambda dx, dy, pts=tuple(pts): min(dx * a + dy * b + v for a, b, v in pts))
+            raw = {(cx[zx], cy[zy], min(abs(z - zx) + abs(zx - zy) + dz[zy], abs(z - zy) + abs(zy - zx) + dz[zx]) * via_cost)
+                   for zx in range(nz) for zy in range(nz)}
+            terms = [t for t in raw if not any(
+                o != t and o[0] <= t[0] and o[1] <= t[1] and o[2] <= t[2] for o in raw)]
+            ahead[z] = np.minimum.reduce([dx * a + dy * b + v for a, b, v in terms])
+        starts = [int(i) for i in np.flatnonzero(start)]
+        maps = free, novia, isgoal
+        costs = cx, cy, via_cost, crowd
+        steps = [0]
+        try:
+            try:
+                return self._expand(maps, costs, wire.shape, ahead, starts, min(limit, GUIDE_AFTER), steps)
+            except NoRoute as e:
+                if str(e) != LIMIT_REACHED or limit <= GUIDE_AFTER:
+                    raise
+            # a long one: look at the way round the obstacles first
+            dist = guide.coarse(wire, via, goal, cx, cy, via_cost, near, crowd, thin_vias)
+            if dist is not None:
+                dist = guide.spread(dist, wire.shape)
+                if not (dist[start] < guide.FAR).any():
+                    raise NoRoute("no path")
+                # blocks count whole: a way through them is up to a block too long in x and in y
+                ahead = np.maximum(ahead, dist - (guide.BLOCK - 1) * (min(cx) + min(cy)))
+            return self._expand(maps, costs, wire.shape, ahead, starts, limit - steps[0], steps)
+        finally:
+            if _budget is not None:
+                _budget[0] = max(0, _budget[0] - steps[0])
+
+    @staticmethod
+    def _expand(maps, costs, shape, ahead, starts, limit, steps):
+        """A* over the grid ``shape`` from the nodes ``starts``: the path [(z, y, x)]. ``maps``, ``costs``: as ``_search``
+        makes them; ``ahead``: the estimate of every node. Adds what it expanded to ``steps[0]``; raises NoRoute after
+        ``limit``."""
+        free, novia, isgoal = maps
+        cx, cy, via_cost, crowd = costs
+        nz, ny, nx = shape
         plane = nx * ny
+        ahead = memoryview(np.ascontiguousarray(ahead)).cast("B").cast("q")
         inf = 1 << 62
         heappush = heapq.heappush
         heappop = heapq.heappop
-
         g, came, heap = {}, {}, []
-        for z, y, x in zip(*np.nonzero(start)):
-            iz, iy, ix = int(z), int(y), int(x)
-            i = (iz * ny + iy) * nx + ix
+        for i in starts:
             g[i] = 0
             came[i] = -1
-            dx = gx0 - ix if ix < gx0 else (ix - gx1 if ix > gx1 else 0)
-            dy = gy0 - iy if iy < gy0 else (iy - gy1 if iy > gy1 else 0)
-            heappush(heap, (h_fn[iz](dx, dy), 0, i))
+            heappush(heap, (ahead[i], 0, i))
         expanded = 0
         try:
             while heap:
@@ -969,9 +1038,6 @@ class Router:
                 y, x = divmod(r, nx)
                 cxz = cx[z]
                 cyz = cy[z]
-                hf = h_fn[z]
-                dy0 = gy0 - y if y < gy0 else (y - gy1 if y > gy1 else 0)
-                dx0 = gx0 - x if x < gx0 else (x - gx1 if x > gx1 else 0)
                 if x > 0:
                     j = i - 1
                     if free[j]:
@@ -979,9 +1045,7 @@ class Router:
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
-                            xx = x - 1
-                            dx = gx0 - xx if xx < gx0 else (xx - gx1 if xx > gx1 else 0)
-                            heappush(heap, (gj + hf(dx, dy0), -gj, j))
+                            heappush(heap, (gj + ahead[j], -gj, j))
                 if x < nx - 1:
                     j = i + 1
                     if free[j]:
@@ -989,9 +1053,7 @@ class Router:
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
-                            xx = x + 1
-                            dx = gx0 - xx if xx < gx0 else (xx - gx1 if xx > gx1 else 0)
-                            heappush(heap, (gj + hf(dx, dy0), -gj, j))
+                            heappush(heap, (gj + ahead[j], -gj, j))
                 if y > 0:
                     j = i - nx
                     if free[j]:
@@ -999,9 +1061,7 @@ class Router:
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
-                            yy = y - 1
-                            dy = gy0 - yy if yy < gy0 else (yy - gy1 if yy > gy1 else 0)
-                            heappush(heap, (gj + hf(dx0, dy), -gj, j))
+                            heappush(heap, (gj + ahead[j], -gj, j))
                 if y < ny - 1:
                     j = i + nx
                     if free[j]:
@@ -1009,9 +1069,7 @@ class Router:
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
-                            yy = y + 1
-                            dy = gy0 - yy if yy < gy0 else (yy - gy1 if yy > gy1 else 0)
-                            heappush(heap, (gj + hf(dx0, dy), -gj, j))
+                            heappush(heap, (gj + ahead[j], -gj, j))
                 if z < nz - 1 and (cut := novia[z * plane + r]) != 1:
                     j = i + plane
                     if free[j]:
@@ -1019,7 +1077,7 @@ class Router:
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
-                            heappush(heap, (gj + h_fn[z + 1](dx0, dy0), -gj, j))
+                            heappush(heap, (gj + ahead[j], -gj, j))
                 if z > 0 and (cut := novia[(z - 1) * plane + r]) != 1:
                     j = i - plane
                     if free[j]:
@@ -1027,11 +1085,10 @@ class Router:
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
-                            heappush(heap, (gj + h_fn[z - 1](dx0, dy0), -gj, j))
+                            heappush(heap, (gj + ahead[j], -gj, j))
             raise NoRoute("no path")
         finally:
-            if _budget is not None:
-                _budget[0] = max(0, _budget[0] - expanded)
+            steps[0] += expanded
 
     def _geometry(self, path, own, others, net_name, window, corners=None):
         """The metal of ``path`` (nodes (z, y, x), neighbours or vias), cleaned up against ``own`` and checked.
@@ -1350,6 +1407,7 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
     from . import priority as prio
     order = prio.rank(prio.groups(sidecar) if priority is None else priority)
     router = router_of(layout, top, sidecar, table, swapped, **kw)
+    router.joining = True
     limit = MAX_EXPAND if limit is None else limit
 
     def lines(res, some):
@@ -1361,12 +1419,17 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
     def run(some, limit, key=lambda t: t[0], skip=(), most=None):
         """Route the flight lines of nets ``some`` that are not in ``skip``, in the order of ``key``, until ``most``
         have failed. Returns ([Route], {line: reason}, the last check)."""
-        got, missed = [], {}
+        got, missed, known = [], {}, {}
         while True:
-            res = check.check(layout, top, sidecar, table, swapped=swapped)
+            res = check.check(layout, top, sidecar, table, swapped=swapped, extracted=(router.l2n, router.regions),
+                              known=known)
             todo = [t for t in lines(res, some) if t[-1] not in missed and t[-1] not in skip]
             if not todo or (most is not None and len(missed) >= most):
-                return got, missed, res
+                if not isinstance(router.l2n, Joined):
+                    return got, missed, res
+                router.extract()            # what the added wires really connect
+                known = {}
+                continue
             _, net, a, b, p, q, line = min(todo, key=key)
             try:
                 got.append(router.route(a, b, net, insert=True, focus=(p, q), max_cells=max_cells, limit=limit))
