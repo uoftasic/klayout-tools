@@ -590,7 +590,7 @@ def plan_move(layout, cell, sidecar, table, instance_name, delta, leave_open=Fal
         for _, shape in _same(top, riders):
             shape.transform(db.Trans(delta))
         _rejoin(scratch, top, sidecar, table, moved_names, snap)
-        router = Router(scratch, top, table, square_metals=square_metals)
+        router = Router(scratch, top, table, square_metals=square_metals, taper=True)
         routes = []
         for cluster_id, anchors in (contacts.items() if not trim else ()):
             members = before_groups[cluster_id]

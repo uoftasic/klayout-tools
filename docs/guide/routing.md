@@ -167,6 +167,91 @@ the width on the branch and in hand wiring. Routes at 0.6, 1 and 2.5 µm through
 the PDK's KLayout deck and in Magic on sky130A and gf180mcuD (the 2.5 µm one on gf180mcuD broke `V1.2b` and
 `V2.2b` until the array spacing was in the rule table).
 
+A wire routed at a width (Route all, Ctrl+click, Shift+click, a room or device connected again) is narrower where it
+does not fit, mostly at device pins, as described next; a wire drawn by hand keeps its width until you change it.
+
+## Net rules
+
+Supplies and other power nets can be wide, and a high-voltage net far from its neighbours, without setting the route
+width each time (RTE-7). **klayout-tools > More tools > Route > Net rules…** lists the net classes of the schematic's
+[constraint file](constraints.md): select nets on the left, press **New class with the selected nets** and fill in what
+the class needs; an empty field is the PDK's minimum.
+
+| Field | The router |
+|---|---|
+| Width | draws the net's wires this wide |
+| Spacing | keeps them this far from other nets, and other nets' wires this far from them |
+| Cuts per via | uses at least so many (in a square array: 2 to 4 give 2 × 2) |
+
+**Save** writes the net classes into `<design>.constraints.yaml` next to the schematic and leaves the rest of the file
+as it is. You can also write them there by hand.
+
+* **Where there is no room** the wire steps down, in up to four widths, to the layer's minimum, and its spacing and vias
+  to the PDK's rules. Device pins are often narrower, or closer together, than such a wire, so this is usual for the
+  last stretch. The router goes some way round to avoid it elsewhere. A rule never costs a connection: what routes
+  without one routes with it. The status bar says how much of each net is under its rule, and
+  [Check connectivity](constraints.md#the-checker-mat-2) lists where.
+* **With a route width set**, a net gets the wider of the two.
+* **Followed by** Route all flight lines, Ctrl+click and Shift+click on a flight line, Reconnect room and Reconnect
+  changed devices. **Move with routing** joins a net at the width its wires have, and steps down the same way.
+* **Wires drawn by hand** start at the class's width where it fits under the click, else at the minimum with the rule in
+  the status bar; `[` and `]` stop at it. Spacing and cuts are up to you there.
+* **A constraint file with mistakes** stops the router, and the status bar says what is wrong: a supply drawn thin for a
+  typing error would be easy to miss.
+* A wire that changes its width is several legs of one branch, each with its own width, so Drag Segment, Unroute and the
+  other tools work on it.
+
+```python
+from klayout_tools.route.rules import Rule
+rules = {"VDD": Rule(width=2.0, vias=4), "SW": Rule(spacing=0.6)}                # or rules.of_layout(sidecar, gds)
+done, failed = route.route_opens(layout, cell, sidecar, table, rules=rules, taper=True)
+sum(r.narrow for r in done if r.net == "VDD")                                    # um of VDD under its rule
+```
+
+`taper=True` also lets a wire at the plain `width` step down; without it such a wire has to fit all the way.
+
+Checked (`tests/route/test_rules.py`, `tests/gui/test_rules_gui.py`): wires through random metal with random rules
+clean in both decks on both PDKs, and connected wherever the plain router connects; the OTA on both PDKs with 2 µm
+supplies clean in both decks, every run and corner of it dragged and its devices moved with the net still whole. The
+buck routes all 66 connections with 2 µm supplies in about 20 s instead of 14 s, clean in both sky130A decks. Before,
+such a width left 8 of the LDO's 9 supply connections open.
+
+## Trunks
+
+**klayout-tools > More tools > Route > Trunk with taps** draws a supply line in two clicks and joins every pin of its net
+to it (RTE-7, `route/trunk.py`).
+
+| Do | What happens |
+|---|---|
+| Click | The line starts there. The first time, the net is that of the metal under the cursor; on empty space you are asked, with the nets that have a width first. `N` chooses another net |
+| Move | The line follows straight across or up, in its metal's colour, with a dashed line from each piece of the net that will be joined. Red: something is in the way, and the status bar says what |
+| Click again | Draws the line and its taps, in one undo step. On red nothing is drawn |
+| Shift+click a wire | Joins the pins of its net to that wire, which can have corners. A wire on no pin yet gets the chosen net |
+| `1` to `6` | The line on that metal, also one the router leaves out by itself (met4 and met5, metal4 and metal5), up to the layout's highest. The same key again: by direction (across on met3, up on met2) |
+| `[` `]` | The line narrower or wider; the taps keep the net's width |
+| Right click, Esc | Cancel the line; then back to Select |
+
+The line and the taps are as wide as the net's [rule](#net-rules) or the route width, whichever is more, and a tap gets
+narrower where it does not fit. Every piece of the net (pins that are joined already count as one) gets a tap of its own,
+the nearest first, and each ends on the trunk itself and not on another tap, so that one pin's current does not run
+through another's wire. A piece with no such way is joined to the nearest wire of the net; one with no way at all stays
+open, and the status bar names its pin and the reason.
+
+Trunks can be drawn before or after **Route all**; a line can't cross wires of other nets on its own metal. The trunk
+and its taps are ordinary wires: **Drag Segment** moves the trunk with the taps on it, and **Unroute** takes either
+out. Guard rings that no pin is on are not joined; **Reconnect floating rings** does that.
+
+```python
+from klayout_tools.route import trunk
+t = trunk.Trunk(layout, cell, sidecar, table, "VDD", rules=rules)
+result = t.draw(t.line("met3", db.DPoint(0, 30), db.DPoint(60, 30)))          # .taps, .others, .failed
+```
+
+Checked (`tests/route/test_trunk.py`, `tests/gui/test_trunk_gui.py`): 2 µm supply trunks on the OTA on both PDKs, also
+on the two top metals, with the rest routed by Route all, clean in both decks; a trunk dragged with its taps; lines
+across other nets, and pins with no way out, refused or named. The buck's 34 supply pieces are tapped in about 6 s, and
+it and the LDO are clean in both sky130A decks.
+
 ## Maze routing to a destination
 
 **Maze to destination** previews two maze-routed legs around a movable waypoint. The first runs from
@@ -339,8 +424,7 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
   further (`maze.RETRY_FACTOR`), and stops after three such searches in vain (`maze.RETRY_FAILURES`; up to about
   25 s each on a small sky130A cell). A plain hover over a spot no wire can reach fails at once. A profile of what
   else grows with the design (S-17) comes next.
-* One width for every net a route or Route all touches. Next: width per net class from the constraint file
-  (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
+* Shields (RTE-7). Widths from a net's current.
 * 45° bends in the router (Ctrl, Route all), in Drag Segment and in Unroute connection.
 * Differential and paired routing, symmetric routes.
 * Long connections across big designs are slow (the buck's 66 connections take 32 s); the grid could be

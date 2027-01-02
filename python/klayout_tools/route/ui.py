@@ -23,6 +23,7 @@ The "Route" tool (toolbar) wires by hand, Altium-style
   keep their meaning);
 * Ctrl+click on a flight line: the router routes that connection (holding
   Ctrl shows it first); Shift+click: every flight line of its net;
+* Net rules... (``rules_ui``): width, spacing and cuts by net (RTE-7), which every command here that routes follows.
 * [ and ]: the wire width (RTE-11), one step down or up the ``interactive.WIDTHS``
   ladder from the layers' minimum, for the wire being drawn and for the router
   (Ctrl+click, Shift+click, Route all); "Route width..." sets it to any value.
@@ -47,6 +48,7 @@ from klayout_tools.core import actions as core_actions, colours, edits
 from klayout_tools.core.busy import working
 
 from klayout_tools.schematic.check import routing_layers
+from klayout_tools.schematic.constraints import ConstraintError
 from . import branches, maze, shade, stubs
 from . import nets as route_nets
 from .settings import (route_width, set_route_width, set_slanted_bends,  # noqa: F401 (part of this module's API)
@@ -120,6 +122,36 @@ def _context(view, quiet=False):
     return cv.layout(), cv.cell, ln["sidecar"], pdk_rules.get(ln["pdk"])
 
 
+def _how(view, sidecar, table):
+    """How the router draws in the view's cell: the route width, the nets' own rules (the constraint file's net classes,
+    RTE-7) and the layout's metals, as keywords of ``maze.Router``. ValueError when the constraint file has mistakes."""
+    from . import rules
+    cv = view.active_cellview()
+    ln = _sdl().session.link(cv.layout(), cv.filename() or None, cv.cell)
+    return dict(width=route_width(), rules=rules.of_layout(sidecar, ln.get("layout") or cv.filename() or None),
+                taper=True, layers=routing_layers(sidecar, table))
+
+
+def _narrow_text(routes):
+    """Where wires are under their rule, for the report: "VDD 3.1 of 24 um and 2 of 8 vias", or nothing."""
+    by_net = {}
+    for r in routes:
+        if r.narrow or r.single:
+            by_net.setdefault(r.net, [])
+    for r in routes:
+        if r.net in by_net:
+            by_net[r.net].append(r)
+    parts = []
+    for net, rs in sorted(by_net.items()):
+        wire, vias = sum(r.narrow for r in rs), sum(r.single for r in rs)
+        bits = (["%.1f of %.1f um" % (wire, sum(r.length for r in rs))] if wire >= 0.05 else []) + (
+            ["%d of %d vias" % (vias, sum(r.vias for r in rs))] if vias else [])
+        if bits:
+            parts.append("%s %s" % (net, " and ".join(bits)))
+    more = ", and %d nets more" % (len(parts) - 4) if len(parts) > 4 else ""
+    return "under their width, spacing or cuts for lack of room: %s%s" % (", ".join(parts[:4]), more) if parts else ""
+
+
 def _dist(p, a, b):
     """Distance from DPoint p to the segment a-b."""
     e = pya.DEdge(a, b)
@@ -138,6 +170,8 @@ def _report(view, routes, failed, note=""):
         msg += "; %d with DRC issues (%s)" % (len(bad), bad[0].violations[0][0])
     if failed:
         msg += "; %d not routed: %s" % (len(failed), "; ".join("%s: %s" % f for f in failed[:3]))
+    narrow = _narrow_text(routes)
+    msg += "; " + narrow if narrow else ""
     msg += note
     pya.Application.instance().main_window().message(msg, 10000)
     return msg
@@ -190,11 +224,20 @@ def _run(view, title, work, note=lambda: ""):
         with working(title):
             routes, failed = work(*ctx)
         show_layers(view)
+    except ConstraintError as e:
+        _bad_rules(e)
+        return None
     finally:
         view.commit()
     _sdl().check(show_browser=False)
     _report(view, routes, failed, note())
     return routes, failed
+
+
+def _bad_rules(error):
+    """Nothing is routed by rules that can't be read: a thin supply wire would go unnoticed."""
+    pya.Application.instance().main_window().message("Route: nothing routed, the constraint file has mistakes: %s" % (
+        "; ".join(error.problems)), 15000)
 
 
 def _same_geometry(a, b):
@@ -222,12 +265,10 @@ def click(view, at, whole_net=False, pick=None):
 
     def work(ly, cell, sidecar, table):
         if whole_net:
-            return maze.route_opens(ly, cell, sidecar, table, nets=[net], width=route_width(),
-                                    layers=routing_layers(sidecar, table))
+            return maze.route_opens(ly, cell, sidecar, table, nets=[net], **_how(view, sidecar, table))
         try:
-            return [maze.Router(ly, cell, table, width=route_width(),
-                                layers=routing_layers(sidecar, table)).route(a, b, net, insert=True,
-                                                                             focus=(p, q))], []
+            return [maze.router_of(ly, cell, sidecar, table, **_how(view, sidecar, table)).route(
+                a, b, net, insert=True, focus=(p, q))], []
         except maze.NoRoute as e:
             return [], [(net, str(e))]
 
@@ -241,7 +282,7 @@ def route_all(view):
     grown = []
 
     def work(ly, cell, sc, t):
-        routes, failed = maze.route_opens(ly, cell, sc, t, width=route_width(), layers=routing_layers(sc, t))
+        routes, failed = maze.route_opens(ly, cell, sc, t, **_how(view, sc, t))
         if not failed:
             fixed, left = maze.fix_min_area(maze.Router(ly, cell, t))
             grown.extend(fixed)
@@ -255,6 +296,32 @@ def route_all(view):
         return text + ("; %d small pads have no room to grow (Grow small metal lists them)" % left if left else "")
 
     return _run(view, "Route all flight lines" + (" at %g um" % route_width() if route_width() else ""), work, note)
+
+
+def net_rules(view, exec_dialog=True):
+    """The Net rules dialog (``rules_ui``): the width, spacing and via cuts of the nets, by class. Kept in
+    ``_rules_widgets``."""
+    from klayout_tools.schematic import constraints
+
+    from . import rules_ui
+    global _rules_widgets
+    ctx = _context(view)
+    if ctx is None:
+        return None
+    cv = view.active_cellview()
+    ln = _sdl().session.link(cv.layout(), cv.filename() or None, cv.cell)
+    path = constraints.place(ctx[2], ln.get("layout") or cv.filename() or None)
+    if path is None:
+        pya.Application.instance().main_window().message("Net rules: the link names no schematic file", 8000)
+        return None
+    try:
+        _rules_widgets = rules_ui.dialog(view, ctx[2], path, exec_dialog)
+    except ConstraintError as e:
+        if exec_dialog:
+            pya.MessageBox.warning("Net rules", "%s has mistakes, correct them there first:\n\n%s" % (
+                path, "\n".join(e.problems)), pya.MessageBox.Ok)
+        _rules_widgets = None
+    return _rules_widgets
 
 
 def routing_order(view, exec_dialog=True):
@@ -592,9 +659,12 @@ def reconnect_changed(view):
     try:
         view.object_selection = []
         with working(title):
-            rep = (refit.refit(*ctx, names, width=route_width()) if names else
-                   refit.refit_changed(*ctx, width=route_width()))
+            how = {k: v for k, v in _how(view, ctx[2], ctx[3]).items() if k in ("width", "rules")}
+            rep = refit.refit(*ctx, names, **how) if names else refit.refit_changed(*ctx, **how)
         show_layers(view)
+    except ConstraintError as e:
+        _bad_rules(e)
+        return None
     finally:
         view.commit()
     _recheck()
@@ -809,10 +879,12 @@ class RoutePlugin(pya.Plugin):
                   "A: 45 or 90 degree bends" % (_width_text(), _bend_text())
             pya.Application.instance().main_window().message(msg + ("  " + extra if extra else ""), 20000)
             return
+        rule = w.rule.width if w.rule is not None else None
+        wide = _width_text(w.width()) + (" (its rule: %g um)" % rule if rule and abs(rule - w.width()) > 1e-6 else "")
         msg = "Route %s on %s, %s, %s - Ctrl: maze to cursor; click: corner, on %s metal: end; V, Shift+V: via up, down; " \
               "1-3: layer (0: li); " \
               "/ or B: bend; A: 45 or 90 degrees; [ ]: width; Backspace: back; right click: end; Esc: end and Select" % (
-                  w.net or "(no net)", w.layer_name(), _width_text(w.width()), _bend_text(w), w.net or "the net's")
+                  w.net or "(no net)", w.layer_name(), wide, _bend_text(w), w.net or "the net's")
         pya.Application.instance().main_window().message(msg + ("  " + extra if extra else ""), 20000)
 
     def _wiring_valid(self):
@@ -962,8 +1034,14 @@ class RoutePlugin(pya.Plugin):
         cv = self.view.active_cellview()
         self._wiring_cell = (cv.index(), cv.cell.cell_index())
         self.last = p
+        note = ""
+        try:
+            rules = {net.upper(): rule for net, rule in _how(self.view, sidecar, table)["rules"].items()}
+            self.wiring.use_rule(rules.get((self.wiring.net or "").upper()))
+        except ConstraintError as e:                # a wire drawn by hand needs no rules
+            note = "(no net rules: the constraint file has mistakes: %s)" % "; ".join(e.problems)
         self._draw_halo()
-        self._status()
+        self._status(note)
         return True
 
     def corner(self, p):
@@ -1080,8 +1158,11 @@ class RoutePlugin(pya.Plugin):
         max_cells = maze.MAX_CELLS if commit else GHOST_MAX_CELLS
         limit = maze.MAX_EXPAND if commit else GHOST_LIMIT
         try:
-            route = maze.Router(ly, cell, table, width=route_width(), layers=routing_layers(sidecar, table)).route(
+            route = maze.router_of(ly, cell, sidecar, table, **_how(self.view, sidecar, table)).route(
                 a, b, net, focus=(fp, fq), max_cells=max_cells, limit=limit)
+        except ConstraintError as e:
+            _bad_rules(e)
+            return
         except maze.NoRoute as e:
             if not commit:
                 self.ghost_failed = (key, res, str(e))
@@ -1305,15 +1386,16 @@ _factory = None
 _unroute_factory = None
 _move_factory = None
 _drag_factory = None
+_trunk_factory = None
 # menu item name -> core.actions ID
-ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "maze_destination": "route.maze_destination",
+ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "trunk": "route.trunk", "maze_destination": "route.maze_destination",
               "unroute_branch": "route.unroute_branch", "unroute_connection": "route.unroute_connection", "unroute_shorted": "route.unroute_shorted",
               "move_routed": "route.move_routed", "drag_segment": "route.drag_segment", "remove_stubs": "route.remove_stubs",
               "reconnect_rings": "route.reconnect_rings", "reconnect_changed": "route.reconnect_changed",
               "adopt_wiring": "route.adopt_wiring",
               "route_ports": "route.label_ports", "route_area": "route.grow_small_metal",
               "fix_antennas": "route.fix_antennas",
-              "route_width": "route.width", "routing_order": "route.order"}
+              "route_width": "route.width", "routing_order": "route.order", "net_rules": "route.rules"}
 
 
 def install(schematic_ui):
@@ -1321,9 +1403,10 @@ def install(schematic_ui):
     workbench passes it, so route needs no UI module of another package."""
     from .drag_ui import TOOL as DRAG_TOOL, DragFactory
     from .move_ui import TOOL as MOVE_TOOL, MoveFactory
+    from .trunk_ui import TOOL as TRUNK_TOOL, TrunkFactory
     from . import native_ui
 
-    global _factory, _unroute_factory, _move_factory, _drag_factory, _schematic_ui
+    global _factory, _unroute_factory, _move_factory, _drag_factory, _trunk_factory, _schematic_ui
     _schematic_ui = schematic_ui
     s = _sdl()
     if s is None or _factory is not None:
@@ -1332,14 +1415,17 @@ def install(schematic_ui):
     _unroute_factory = UnrouteFactory()
     _move_factory = MoveFactory(_plugins)
     _drag_factory = DragFactory(_plugins)
+    _trunk_factory = TrunkFactory(_plugins)
     hooks = native_ui.install(s)
     shade.install(lambda: [hooks.shade_again()] +
                   [p.shade_again() for p in _plugins if p.mode == TOOL and not p.view.destroyed()])
     mw = pya.Application.instance().main_window()
     for name, title, shortcut, cb in (("route_tool", "Route tool", None, lambda view: view.switch_mode(TOOL)),
                                       ("route_all", "Route all flight lines", "Ctrl+Alt+R", route_all),
+                                      ("trunk", "Trunk with taps", None, lambda view: view.switch_mode(TRUNK_TOOL)),
                                       ("route_width", "Route width...", None, ask_route_width),
                                       ("routing_order", "Routing order...", None, routing_order),
+                                      ("net_rules", "Net rules...", None, net_rules),
                                       ("maze_destination", "Maze to destination", None, maze_to_destination),
                                       ("unroute_branch", "Unroute branch", None, lambda view: unroute_mode(view, "branch")),
                                       ("unroute_connection", "Unroute connection", None,

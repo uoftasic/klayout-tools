@@ -442,9 +442,10 @@ def _stray(layout, cell, table, metal, ports):
     return names
 
 
-def refit(layout, cell, sidecar, table, names, width=None):
+def refit(layout, cell, sidecar, table, names, width=None, rules=None):
     """Repair the wiring of the devices ``names`` after they were drawn again (the caller wraps it in an undo step).
-    ``width``: the wire width (um) for nets that had none of their own. Returns a Report."""
+    ``width``: the wire width (um) for nets that had none of their own;
+    ``rules``: the nets' rules (``rules.Rule``). Returns a Report."""
     have = instances_by_name(cell)
     names = {n for n in names if n in have and n in sidecar["instances"]}
     rep = Report(devices=sorted(names))
@@ -495,7 +496,7 @@ def refit(layout, cell, sidecar, table, names, width=None):
             by_width[widths.get(net) or width or None].add(net)
         for w, some in sorted(by_width.items(), key=lambda kv: kv[0] or 0.0):
             done, failed = route_opens(layout, cell, sidecar, table, nets=some, only=ours, width=w, quick=quick,
-                                       further=further, layers=layers, swapped=swapped)
+                                       rules=rules, taper=True, further=further, layers=layers, swapped=swapped)
             rep.routes += done
             left += failed
         return left
@@ -656,7 +657,7 @@ def _fewest(split, devices, nets, most=5000):
     return [way]
 
 
-def refit_changed(layout, cell, sidecar, table, width=None, rounds=3):
+def refit_changed(layout, cell, sidecar, table, width=None, rounds=3, rules=None):
     """``refit`` for the devices ``changed`` finds, again while the repair brings out more of them (in the caller's undo
     step). Returns one Report."""
     whole, seen = Report(), set()
@@ -665,7 +666,7 @@ def refit_changed(layout, cell, sidecar, table, width=None, rounds=3):
         if not names or seen >= set(names):
             break
         seen |= set(names)
-        rep = refit(layout, cell, sidecar, table, names, width)
+        rep = refit(layout, cell, sidecar, table, names, width, rules)
         whole = Report(sorted(set(whole.devices) | set(rep.devices)), whole.cut + rep.cut, whole.routes + rep.routes,
                        whole.stubs + rep.stubs, whole.failed + rep.failed, whole.manual + rep.manual)
     if whole.failed:                                # those a later round didn't close, each net once

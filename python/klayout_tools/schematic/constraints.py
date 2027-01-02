@@ -90,13 +90,18 @@ def path_for(schematic):
 
 def for_layout(sidecar, layout_path):
     """The constraint file of a linked layout (from its sidecar's source), or None when there is none."""
+    path = place(sidecar, layout_path)
+    return path if path and os.path.isfile(path) else None
+
+
+def place(sidecar, layout_path):
+    """Where the constraint file of a linked layout is, or would be; None when the link names no schematic."""
     src = (sidecar.get("source") or {}).get("path")
     if not src:
         return None
     if not os.path.isabs(src) and layout_path:
         src = os.path.join(os.path.dirname(os.path.abspath(layout_path)), src)
-    path = path_for(src)
-    return path if os.path.isfile(path) else None
+    return path_for(src)
 
 
 # -- checking ------------------------------------------------------------------------------------------------
@@ -227,6 +232,65 @@ def dumps(c, header=None):
     if header:
         lines += ["# " + h for h in header.splitlines()]
     return "\n".join(lines) + "\n" + text
+
+
+def with_net_classes(text, classes):
+    """The constraint file ``text`` with ``classes`` ({name: rules}) as its net classes. Everything else stays as it is
+    written, comments too, and so does each class that doesn't change. ``ConstraintError`` if the text isn't a
+    constraint file or the classes have mistakes."""
+    import yaml
+
+    def read(source):
+        try:
+            return yaml.safe_load(source) or {}
+        except yaml.YAMLError as e:
+            raise ConstraintError("constraints", ["not valid YAML: %s" % e]) from None
+    data = read(text)
+    from_dict(data)
+    have = data.get("net_classes") or {}
+    want = dict(data, net_classes=classes)
+    if not classes:
+        del want["net_classes"]
+    from_dict(want)
+    if classes == have:
+        return text
+    lines = text.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+
+    def key_lines(pattern, first, last):
+        return [i for i in range(first, last) if re.match(pattern, lines[i])]
+    tops = key_lines(r"[^\s#]", 0, len(lines))
+    at = next((i for i in tops if re.match(r"""["']?net_classes["']?\s*:""", lines[i])), None)
+    end = len(lines) if at is None else next((i for i in tops if i > at), len(lines))
+    while at is not None and end > at + 1 and re.match(r"\s*$|#", lines[end - 1]):
+        end -= 1                                    # what stands before the next key belongs to it
+    kept = {}
+    if at is not None and have and re.match(r"[^#]*:\s*(#.*)?$", lines[at]):       # one class after the other
+        indent = next((re.match(r"\s+", lines[i]).group() for i in range(at + 1, end)
+                       if re.match(r"\s+[^\s#]", lines[i])), None)
+        starts = key_lines(re.escape(indent or "") + r"[^\s#]", at + 1, end) if indent else []
+        if len(starts) == len(have):
+            begin = at + 1
+            for name, i, j in zip(have, starts, starts[1:] + [end]):
+                while j < end and re.match(r"\s*(#|$)", lines[j - 1]) and j - 1 > i:
+                    j -= 1                          # a comment above the next class is that one's
+                kept[name] = "".join(lines[begin:j])
+                begin = j
+    block = ["net_classes:\n"] if at is None or not kept else [lines[at]]
+    pad = re.match(r"\s*", kept[next(iter(kept))].split("\n")[-2]).group() if kept else "  "
+    for name, rules in classes.items():
+        if name in kept and have[name] == rules:
+            block.append(kept[name])
+        else:
+            one = yaml.safe_dump({name: rules}, default_flow_style=True, sort_keys=False, width=float("inf"))
+            block.append("%s%s\n" % (pad, one.strip()[1:-1]))      # name: {nets: [...], width: ...}
+    if not classes:
+        block = []
+    out = "".join(lines[:at] + block + lines[end:]) if at is not None else "".join(lines + block)
+    if read(out) != want:                           # written in a way this doesn't know: nothing is risked
+        raise ConstraintError("constraints", ["the net classes can't be changed here: edit the file by hand"])
+    return out
 
 
 def save(c, path, header=None):

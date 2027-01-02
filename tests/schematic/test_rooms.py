@@ -203,6 +203,7 @@ class TestRooms(unittest.TestCase):
         wholly inside it); the wire to x2 is left behind, open; Reconnect routes it again and takes the loose
         end away."""
         from klayout_tools import route
+        from klayout_tools.route import branches, rules
         from klayout_tools.schematic import check, importer, rooms
         ly, top, sc, _, _ = self.build(CHAIN)
         self.route_inside(ly, top, sc, "x1")
@@ -230,8 +231,10 @@ class TestRooms(unittest.TestCase):
         moved = check.check(ly, top, sc, self.T)
         self.assertIn("M1", [c[0] for c in crossing(moved)])
         self.assertEqual(_inner(moved, "x1"), [])
-        rep = rooms.reconnect(ly, top, sc, self.T, "x1", nets=joined)
+        rule = rules.Rule(1.0, None, 4)
+        rep = rooms.reconnect(ly, top, sc, self.T, "x1", nets=joined, rules={"M1": rule})
         self.assertEqual(rep["nets"], ["M1"])
+        self.assertIn(1.0, {branches.width_of(s) for li in ly.layer_indexes() for s in top.shapes(li).each()})
         self.assertEqual(rep["failed"], [])
         self.assertGreater(rep["removed"], 0)
         after = check.check(ly, top, sc, self.T)
