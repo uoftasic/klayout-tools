@@ -13,13 +13,16 @@ A unit joins node k to node k+1 of its string, so even nodes can all be above th
 whatever order the units stand. Nothing crosses the row, and every node has the same kind of connection: metal1 from
 the unit's contact to a metal2 track.
 
-``order``: "line" keeps the units in string order; "centroid" mixes the segments (one string) or the strings (several)
-so their centres coincide; ``pattern`` gives the order by hand (``BAB``). ``rows`` folds a string in line order.
+``order``: "line" keeps the units in string order; "foldback" sends one string to the far end of the row and back, which
+halves what a gradient does to a ladder's taps; "centroid" mixes the segments (one string) or the strings (several) so
+that gradients, straight or bowed, cancel (``balance``); ``pattern`` gives the order by hand (``BAB``). ``rows`` folds a
+string in line order.
 
 ``plan`` works all of this out without drawing.
 """
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 import math
 import re
 
@@ -28,7 +31,7 @@ import klayout.db as db
 from klayout_tools import pdk as pdk_rules
 from klayout_tools.core import props
 
-from . import rules as rules_mod
+from . import balance, rules as rules_mod
 from .pattern import PatternError, build
 
 LIBRARY = {"sky130A": "sky130_magic", "gf180mcuD": "gf180mcu_magic"}
@@ -36,7 +39,11 @@ LIBRARY = {"sky130A": "sky130_magic", "gf180mcuD": "gf180mcu_magic"}
 DEVICES = {"sky130A": ["res_%s_po_%s" % (k, w) for k in ("xhigh", "high") for w in
                        ("0p35", "0p69", "1p41", "2p85", "5p73")],
            "gf180mcuD": ["ppolyf_u_1k", "ppolyf_u_1k_6p0", "ppolyf_u", "npolyf_u", "ppolyf_s", "npolyf_s"]}
-ORDERS = ("line", "centroid")
+ORDERS = ("line", "foldback", "centroid")
+# sky130: the mismatch of a resistor's body, as a fraction times um (sigma = this / sqrt(W L)), from the PDK's models
+# (body_pelgrom). gf180mcuD's models have none.
+MISMATCH = {"res_high_po_0p35": 0.0347, "res_high_po_0p69": 0.0317, "res_high_po_1p41": 0.0354,
+            "res_high_po_2p85": 0.0388, "res_high_po_5p73": 0.037, "res_xhigh_po": 0.0347}
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 MAX_UNITS = 256
 DUMMY = None
@@ -104,6 +111,15 @@ class Plan:
     offsets: dict = field(default_factory=dict)     # {letter: centre from the row's centre, in units}
 
     @property
+    def left_over(self):
+        """(straight, bowed): what a gradient of 1 % across the row leaves, in percent (``balance.left_over``)."""
+        columns = {}
+        for row in self.rows:
+            real = [i for i, u in enumerate(row) if u is not DUMMY]
+            columns.update((u.index, i - real[0]) for i, u in enumerate(row) if u is not DUMMY)
+        return balance.left_over([columns[u.index] for u in self.units], self.strings)
+
+    @property
     def pattern(self):
         return "".join(u.group if u else "." for u in self.rows[0]) if len(self.rows) == 1 else ""
 
@@ -143,17 +159,22 @@ def _in_pattern(units, groups, text):
 
 
 def _centroid(groups):
-    """The pattern of one row that brings the groups' centres together."""
-    counts = [(letter, len(us)) for letter, us in groups.items()]
+    """The pattern of one row that brings the groups' centres together, and their spread about it."""
+    counts = tuple((letter, len(us)) for letter, us in groups.items())
     if len(counts) < 2:
         return "".join(letter * n for letter, n in counts)
     if "?" in groups:
         raise StringError("common centroid: at most %d segments" % len(LETTERS), "order")
-    n = sum(c for _, c in counts)
+    return _balanced(counts)
+
+
+@lru_cache(maxsize=64)
+def _balanced(counts):
     try:
-        return "".join(build(counts, rows=1, cols=n, style="optimized").grid[0])
+        start = build(list(counts), rows=1, cols=sum(c for _, c in counts), style="optimized").grid[0]
     except PatternError as e:
         raise StringError(str(e), "order") from e
+    return balance.order(counts, "".join(start))
 
 
 def plan(segments, order="line", rows=1, dummies=1, pattern=""):
@@ -171,17 +192,22 @@ def plan(segments, order="line", rows=1, dummies=1, pattern=""):
     mixed = bool(pattern) or order == "centroid"
     if not 0 <= rows <= len(units):
         raise StringError("rows: 1 to %d" % len(units), "rows")
-    if mixed and rows > 1:
-        raise StringError("a common-centroid order has one row", "rows")
-    if mixed:
-        placed = _in_pattern(units, groups, pattern or _centroid(groups))
+    back = order == "foldback" and not pattern
+    if back and len(strings) > 1:
+        raise StringError("out and back is for one string", "order")
+    if (mixed or back) and rows > 1:
+        raise StringError("only units in string order go over several rows", "rows")
+    if mixed or back:
+        placed = [units[i] for i in balance.fold_back(len(units))] if back else _in_pattern(
+            units, groups, pattern or _centroid(groups))
         side = {}
         for u in units:
             for s, k in u.nodes:
                 side[s, k] = 1 if k % 2 else -1
         grid, sides = [placed], [side]
         centre = (len(placed) - 1) / 2
-        offsets = {letter: sum(placed.index(u) for u in us) / len(us) - centre for letter, us in groups.items()}
+        offsets = {} if back else {
+            letter: sum(placed.index(u) for u in us) / len(us) - centre for letter, us in groups.items()}
     else:
         grid, sides = _fold(units, max(rows, 1))
         offsets = {}
@@ -403,8 +429,15 @@ def _tie_dummies(cell, p, at_x, origins, sites, ring, met1, half):
                 cell.shapes(met1).insert(db.Box(first - half, y - half, ring.right - half, y + half))
 
 
+def unit_sigma(device, w, l):
+    """The random mismatch of one unit (1 sigma, a fraction) by the PDK's model, or None where it has none."""
+    factor = MISMATCH.get(device) or (MISMATCH["res_xhigh_po"] if device.startswith("res_xhigh_po") else None)
+    return factor / math.sqrt((fixed_width(device) or w) * l) if factor else None
+
+
 def summary(p, device, w, l, box=None):
-    """The block in a line: units, taps, dummies, how well the centres coincide, and its size."""
+    """The block in a line: units, taps, dummies, how well the centres coincide, what a gradient leaves, the units' random
+    mismatch, and its size."""
     dummies = sum(u is DUMMY for row in p.rows for u in row)
     parts = ["%d units of %s %g x %g" % (len(p.units), device, fixed_width(device) or w, l), "%d taps" % len(p.taps),
              "%d dummies" % dummies]
@@ -413,6 +446,12 @@ def summary(p, device, w, l, box=None):
         parts.append("pattern %s, centres %s" % (p.pattern.strip("."), "coincide" if worst < 1e-9 else
                                                  "up to %.2g units apart" % (max(p.offsets.values())
                                                                              - min(p.offsets.values()))))
+    if len(p.strings) > 1 or len(p.strings[0]) > 1:
+        parts.append("a 1 %% gradient leaves %.2g %% (bowed: %.2g %%)" % tuple(
+            0 if v < 5e-5 else v for v in p.left_over))
+    sigma = unit_sigma(device, w, l)
+    if sigma:
+        parts.append("a unit matches to %.2g %% (1 sigma)" % (100 * sigma))
     if box is not None:
         parts.append("%.1f x %.1f um" % (box.width(), box.height()))
     return ", ".join(parts)

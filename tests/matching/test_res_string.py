@@ -9,7 +9,7 @@ import shutil
 import tempfile
 import unittest
 
-from klayout_tools.matching import res_string
+from klayout_tools.matching import balance, res_string
 from klayout_tools.matching.res_string import StringError
 from tests.route.test_width import HAVE_GF, HAVE_MAGIC
 
@@ -36,7 +36,7 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(list(res_string.plan("2/1,1").taps.values()), ["A0", "A1", "B0", "B1", "B2"])
 
     def test_centroid(self):
-        for segments, pattern in (("1,2", "BAB"), ("2/6", "BBABBABB"), ("2,2", None), ("2,4,8", None)):
+        for segments, pattern in (("1,2", "BAB"), ("2/6", "BABBBBAB"), ("4/4", "ABBABAAB"), ("2,2", None), ("2,4,8", None)):
             with self.subTest(segments=segments):
                 p = res_string.plan(segments, order="centroid", dummies=0)
                 self.sides_hold(p)
@@ -44,6 +44,46 @@ class TestPlan(unittest.TestCase):
                 if pattern:
                     self.assertEqual(p.pattern, pattern)
         self.assertEqual(res_string.plan("2,2", pattern="abba").pattern, ".ABBA.")
+
+    def test_fold_back(self):
+        """Out and back: 0, 7, 1, 6, ...; a node's units are at most two places apart, and a gradient does less."""
+        p = res_string.plan("8x1", order="foldback", dummies=0)
+        self.assertEqual([u.index for u in p.rows[0]], [0, 7, 1, 6, 2, 5, 3, 4])
+        self.assertEqual(sorted(balance.fold_back(7)), list(range(7)))
+        for n in (8, 16, 32):
+            back, line = (res_string.plan("%dx1" % n, order=o).left_over for o in ("foldback", "line"))
+            self.assertLess(back[0], 0.65 * line[0], n)
+            self.assertLess(back[1], 0.9 * line[1], n)
+            places = {u.index: i for i, u in enumerate(res_string.plan("%dx1" % n, order="foldback").rows[0]) if u}
+            self.assertLessEqual(max(abs(places[k] - places[k + 1]) for k in range(n - 1)), 2)
+
+    def test_balance(self):
+        """The order found never has worse centres than the optimized one, and a smaller difference in spread."""
+        from klayout_tools.matching.pattern import build
+        for counts in ((("A", 2), ("B", 6)), (("A", 4), ("B", 4)), (("A", 8), ("B", 8)), (("A", 2), ("B", 4), ("C", 8)),
+                       (("A", 3), ("B", 5)), (("A", 16), ("B", 48)), tuple((x, 4) for x in "ABCDEFGH")):
+            n = sum(c for _, c in counts)
+            start = "".join(build(list(counts), rows=1, cols=n, style="optimized").grid[0])
+            got = balance.order(counts, start)
+            self.assertEqual(sorted(got), sorted(start))
+            self.assertLessEqual(balance.score(got)[:2], balance.score(start)[:2], counts)
+        for n in (4, 8, 16):                # 16 and 16 are not tried one by one: nearly nothing is left
+            p = res_string.plan("%d/%d" % (n, n), order="centroid", dummies=0)
+            self.assertEqual(balance.score(p.pattern)[0], 0)
+            self.assertLess(p.left_over[1], 0.002 if n == 16 else 1e-9)
+
+    def test_left_over(self):
+        """Against the ratio worked out by hand."""
+        self.assertEqual(res_string.plan("1,2", order="centroid").left_over[0], 0)
+        straight, bowed = res_string.plan("2/6", pattern="AABBBBBB").left_over
+        x = [1 + 0.01 * (i / 7 - 0.5) for i in range(8)]
+        self.assertAlmostEqual(straight, 100 * abs(sum(x[2:]) / 6 / (sum(x[:2]) / 2) - 1))
+        self.assertLess(res_string.plan("2/6", order="centroid").left_over[1], 0.3 * bowed)
+
+    def test_mismatch(self):
+        self.assertAlmostEqual(res_string.unit_sigma("res_high_po_1p41", 0, 10), 0.0354 / 14.1 ** 0.5)
+        self.assertAlmostEqual(res_string.unit_sigma("res_xhigh_po_0p35", 0, 10), 0.0347 / 3.5 ** 0.5)
+        self.assertIsNone(res_string.unit_sigma("ppolyf_u_1k", 1, 10))
 
     def test_rows(self):
         """A folded string starts each row in the column the one below ended in, from the node that ended there."""
@@ -62,10 +102,13 @@ class TestPlan(unittest.TestCase):
     def test_refused(self):
         for kw, param in ((dict(rows=2, order="centroid"), "rows"), (dict(rows=9), "rows"), (dict(order="x"), "order"),
                           (dict(dummies=9), "dummies"), (dict(pattern="AB"), "pattern"),
-                          (dict(pattern="ABCC"), "pattern")):
+                          (dict(pattern="ABCC"), "pattern"), (dict(rows=2, order="foldback"), "rows")):
             with self.subTest(kw=kw), self.assertRaises(StringError) as e:
                 res_string.plan("1,2", **kw)
             self.assertEqual(e.exception.param, param)
+        with self.assertRaises(StringError) as e:
+            res_string.plan("2/6", order="foldback")
+        self.assertEqual(e.exception.param, "order")
 
 
 class _String:
@@ -120,7 +163,8 @@ class _String:
         chain = ["T0", "T1", "m", "T2"]
         ladder = ["T%d" % i for i in range(8)]
         for name, nodes, kw in (("divider", chain, dict(segments="1,2", order="centroid")),
-                                ("ladder", ladder, dict(segments="7x1", rows=2, dummies=2))):
+                                ("ladder", ladder, dict(segments="7x1", rows=2, dummies=2)),
+                                ("back", ladder, dict(segments="7x1", order="foldback"))):
             with self.subTest(name=name):
                 ly = db.Layout()
                 ly.dbu = 0.001

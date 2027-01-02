@@ -389,7 +389,7 @@ reference ladders, feedback dividers, trims, resistor DACs, or several matched s
 |---|---|
 | Device, W, L | the unit resistor; on sky130A the device fixes W |
 | Units between taps | `1,2`: one unit, a tap, two units. `8x1`: a ladder of eight units with a tap after each. `2/6`: two strings of 2 and 6 units |
-| Order of the units | **along the string**, or **common centroid**, which mixes the segments (one string) or the strings (several) so their centres coincide |
+| Order of the units | **along the string**; **out and back**, for one string: 0, 7, 1, 6, 2, 5, 3, 4; or **common centroid**, which mixes the segments (one string) or the strings (several) so that gradients cancel |
 | Order by hand | a pattern such as `BAB`; A, B, ... are the segments, or the strings |
 | Rows | folds a string that is in string order |
 | Dummies | at each end of every row, 1 by default; both their ends are on the substrate ring |
@@ -398,6 +398,28 @@ The taps are `T0`, `T1`, ... from one end of the string to the other (`A0`, `A1`
 metal2 (gf180mcuD: Metal2); `B` is the substrate ring. A unit always joins an even node to an odd one, so even nodes are
 all below the first row and odd ones above it, whatever the order. Nothing crosses the resistors, and every node has the
 same kind of connection.
+
+**Which order.** All units stand side by side and see a gradient along their length alike, so only what changes along the
+row matters. The Result line says what a gradient of 1 % across the row leaves, straight or bowed (highest or lowest in
+the middle), as the worst tap in percent of the string or the worst ratio between strings:
+
+| Block | Order | Straight | Bowed |
+|---|---|---|---|
+| `2/6`, two matched strings | along: AABBBBBB | 0.57 % | 0.43 % |
+| | common centroid: BABBBBAB | 0 | 0.11 % |
+| `4/4` | common centroid: ABBABAAB | 0 | 0 |
+| `16x1`, a ladder | along | 0.13 % | 0.07 % |
+| | out and back | 0.08 % | 0.05 % |
+
+* A ladder along the string has the most even steps and the least wiring; out and back halves its bow at the same area.
+* A ratio of two or more segments or strings: common centroid. An even number of units in each, two at least, lets the
+  bowed part cancel too, which a single unit in the middle (BAB) can't.
+* Gradients are often the smaller part. On sky130A the Result line also gives the random mismatch of one unit by the
+  PDK's model, about 3.5 % divided by the root of W times L in µm: 0.9 % for 1.41 x 10. Only more area helps there.
+  gf180mcuD's models have no such number.
+* Where microvolts count (bandgaps), use an even number of units per segment: current then runs up and down the same
+  number of units, and the voltages at their warm and cold contacts cancel. In a ladder over several rows one unit per
+  row is left.
 
 Each tap adds the unit's contacts and two vias. That matters for units of a few hundred ohms or less: use longer units
 there. For many parallel units, or an array in two dimensions, use CC_ARRAY as above.

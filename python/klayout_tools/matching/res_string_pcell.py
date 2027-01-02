@@ -27,7 +27,8 @@ class ResStringPCell(db.PCellDeclarationHelper):
         self.param("l", self.TypeDouble, "L of a unit", default=5.0, unit="um")
         self.param("segments", self.TypeString, "Units between taps (1,2 or 8x1; / between strings)", default="8x1")
         self.param("order", self.TypeString, "Order of the units", default="line",
-                   choices=[("along the string", "line"), ("common centroid", "centroid")])
+                   choices=[("along the string", "line"), ("out and back (one string)", "foldback"),
+                            ("common centroid", "centroid")])
         self.param("pattern", self.TypeString, "Order by hand (BAB: A, B... are the segments, or the strings)",
                    default="")
         self.param("rows", self.TypeInt, "Rows (order along the string)", default=1)

@@ -210,6 +210,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | MAT-9 | Matched arrays from the schematic: imported transistors (selection, or the constraint file's common-centroid groups; a multiplied device, m > 1, as one letter with all its copies) replaced by one routed CC_ARRAY that the check, router, Move and LVS (dummies filtered) take as one device; split back; kept through schematic updates. sky130A, where CC_ARRAY routes; left: gf180mcuD and IHP once CC_ARRAY routes there | Done | Must | — | — | [centroid.md](guide/centroid.md#in-a-schematic-driven-layout-matched-arrays) |
 | MAT-10 | CC_ARRAY connections: one common gate, diode-connected devices, and presets for a differential pair, a current mirror, a common gate and diodes; Make matched array reads them from the schematic's nets, and an update reports an array whose connections changed | Done | Should | — | MAT-9 | [centroid.md](guide/centroid.md#routing) |
 | MAT-11 | CC_ARRAY units with guard rings of their own: neighbouring rings overlapped into one rail, and metal1 with contacts over the rings (both PDKs) | Done | Could | — | — | [centroid.md](guide/centroid.md#placement-and-drc) |
+| MAT-12 | Resistor DAC blocks on RES_STRING: an R-2R ladder from equal units, and a string drawn twice in opposite directions with its taps joined, which cancels a straight gradient in a ladder of 64 steps or more | Planned | Could | 1 | MAT-7 | — |
 
 ### GEN: Structure generators
 
@@ -399,7 +400,7 @@ Summed from the item rows above (backlog and investigations not included):
 | PLC | 3 | — |
 | RTE | 2.25–4 | — |
 | VER | 3–4.5 | — |
-| MAT | 4.75 | — |
+| MAT | 5.75 | — |
 | GEN | 0.5 | — |
 | PWR | 6.75–9.25 | PWR-1 |
 | RTL | 6.75–8.75 | — |
@@ -409,7 +410,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 45.35–56.6** | **1.25–1.75** |
+| **Total** | **about 46.35–57.6** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by
