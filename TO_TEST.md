@@ -9,6 +9,10 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **A 2 µm route of the Miller OTA's VOUT** (Unroute branch on the cap's VOUT wire, Route width 2, Ctrl+click
   the flight line): KLayout DRC has no `via2.2` between the route's via arrays, and the
   Ctrl-hover preview, which stops at the hover search limit, says so in the status bar (RTE-11).
+- [ ] **Net rules…** (RTE-7, More tools > Route): give the supplies of a placed cell a 2 µm class with 4 cuts, save, and
+  Route all: the supplies should be wide and narrow only at the pins, and the status bar should say how much is under the
+  rule. Look at the steps at the pins: are they where you would put them? Then start a supply wire by hand, and move a
+  device with its wires. Lead: `maze.TAPER` and `TAPER_COST` for the steps and the way round.
 - [ ] **Reconnect changed devices** (RTE-4, More tools > Route): in a routed cell, change a transistor's W, L or fingers in
   its dialog and run it with nothing selected: the wires at that device are drawn again, the others stay, the status
   bar reads well, one Undo takes it back. Try a device moved with KLayout's own Move, one that grows into its neighbour
@@ -138,7 +142,8 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Drag Segment test on a busy machine** (RTE-10): `tests.gui.test_drag_gui` fails now and then with `16 != 2` at
   "line shown", on main too, and passes when run again. Cause: the drag's preview is drawn by a timer once the mouse
   rests, and on a slow machine it is there before the test counts the markers. The tool is right; the test should count
-  the run and the line only.
+  the run and the line only. Also found, before RTE-7 as well: KLayout now and then hangs in it until the 180 s limit
+  while other suites run beside it (3 of 12 runs). Cause not known.
 - [ ] **Generators > Via wall around selection...**: the opening and DRC work; LVS was only checked on a cell
   without devices. Found: without a top-level label the wall's VSS label is not a port (expected; worth a line
   in the guide).
