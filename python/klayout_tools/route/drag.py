@@ -139,20 +139,19 @@ def _covered(layout, table, nodes, shapes):
 
 
 def chains(layout, cell, table, key):
-    """The Chains of branch ``key``: its recorded legs, joined where one ends where the next starts; with no record that
-    fits, the wire its shapes show, if they show one."""
+    """The Chains of branch ``key``: its recorded legs, joined where one ends where the next of the same width starts;
+    with no record that fits, the wire its shapes show, if they show one."""
     out = []
     fold = int(round(PITCH / layout.dbu))
     for _, _, nodes, shapes in _legs(layout, cell, table, key):
         if not _covered(layout, table, nodes, shapes):
             continue
-        if out and out[-1].nodes[-1] == nodes[0]:
+        width = max((w for _, s in shapes if (w := width_of(s))), default=None)
+        if out and out[-1].nodes[-1] == nodes[0] and out[-1].width == width:
             out[-1].nodes = _simplify(out[-1].nodes + nodes, fold)
             out[-1].shapes += shapes
         else:
-            out.append(Chain(key, _simplify(nodes, fold), list(shapes)))
-    for chain in out:
-        chain.width = max((w for _, s in chain.shapes if (w := width_of(s))), default=None)
+            out.append(Chain(key, _simplify(nodes, fold), list(shapes), width))
     if not out:
         try:
             out.append(_read(layout, cell, table, key))

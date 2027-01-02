@@ -167,6 +167,55 @@ the width on the branch and in hand wiring. Routes at 0.6, 1 and 2.5 µm through
 the PDK's KLayout deck and in Magic on sky130A and gf180mcuD (the 2.5 µm one on gf180mcuD broke `V1.2b` and
 `V2.2b` until the array spacing was in the rule table).
 
+A wire routed at a width (Route all, Ctrl+click, Shift+click, a room or device connected again) is narrower where it
+does not fit, mostly at device pins, as described next; a wire drawn by hand keeps its width until you change it.
+
+## Net rules
+
+Supplies and other power nets can be wide, and a high-voltage net far from its neighbours, without setting the route
+width each time (RTE-7). **klayout-tools > More tools > Route > Net rules…** lists the net classes of the schematic's
+[constraint file](constraints.md): select nets on the left, press **New class with the selected nets** and fill in what
+the class needs; an empty field is the PDK's minimum.
+
+| Field | The router |
+|---|---|
+| Width | draws the net's wires this wide |
+| Spacing | keeps them this far from other nets, and other nets' wires this far from them |
+| Cuts per via | uses at least so many (in a square array: 2 to 4 give 2 × 2) |
+
+**Save** writes the net classes into `<design>.constraints.yaml` next to the schematic and leaves the rest of the file
+as it is. You can also write them there by hand.
+
+* **Where there is no room** the wire steps down, in up to four widths, to the layer's minimum, and its spacing and vias
+  to the PDK's rules. Device pins are often narrower, or closer together, than such a wire, so this is usual for the
+  last stretch. The router goes some way round to avoid it elsewhere. A rule never costs a connection: what routes
+  without one routes with it. The status bar says how much of each net is under its rule, and
+  [Check connectivity](constraints.md#the-checker-mat-2) lists where.
+* **With a route width set**, a net gets the wider of the two.
+* **Followed by** Route all flight lines, Ctrl+click and Shift+click on a flight line, Reconnect room and Reconnect
+  changed devices. **Move with routing** joins a net at the width its wires have, and steps down the same way.
+* **Wires drawn by hand** start at the class's width where it fits under the click, else at the minimum with the rule in
+  the status bar; `[` and `]` stop at it. Spacing and cuts are up to you there.
+* **A constraint file with mistakes** stops the router, and the status bar says what is wrong: a supply drawn thin for a
+  typing error would be easy to miss.
+* A wire that changes its width is several legs of one branch, each with its own width, so Drag Segment, Unroute and the
+  other tools work on it.
+
+```python
+from klayout_tools.route.rules import Rule
+rules = {"VDD": Rule(width=2.0, vias=4), "SW": Rule(spacing=0.6)}                # or rules.of_layout(sidecar, gds)
+done, failed = route.route_opens(layout, cell, sidecar, table, rules=rules, taper=True)
+sum(r.narrow for r in done if r.net == "VDD")                                    # um of VDD under its rule
+```
+
+`taper=True` also lets a wire at the plain `width` step down; without it such a wire has to fit all the way.
+
+Checked (`tests/route/test_rules.py`, `tests/gui/test_rules_gui.py`): wires through random metal with random rules
+clean in both decks on both PDKs, and connected wherever the plain router connects; the OTA on both PDKs with 2 µm
+supplies clean in both decks, every run and corner of it dragged and its devices moved with the net still whole. The
+buck routes all 66 connections with 2 µm supplies in about 20 s instead of 14 s, clean in both sky130A decks. Before,
+such a width left 8 of the LDO's 9 supply connections open.
+
 ## Maze routing to a destination
 
 **Maze to destination** previews two maze-routed legs around a movable waypoint. The first runs from
@@ -339,8 +388,7 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
   further (`maze.RETRY_FACTOR`), and stops after three such searches in vain (`maze.RETRY_FAILURES`; up to about
   25 s each on a small sky130A cell). A plain hover over a spot no wire can reach fails at once. A profile of what
   else grows with the design (S-17) comes next.
-* One width for every net a route or Route all touches. Next: width per net class from the constraint file
-  (power nets wider; the rule table's EM data would give it), with spacing and via count per net (RTE-7).
+* A trunk drawn by hand with every pin of its net tapped onto it, and shields (RTE-7). Widths from a net's current.
 * 45° bends in the router (Ctrl, Route all), in Drag Segment and in Unroute connection.
 * Differential and paired routing, symmetric routes.
 * Long connections across big designs are slow (the buck's 66 connections take 32 s); the grid could be

@@ -15,6 +15,7 @@ this registry. A package registers its handler when it is imported; ``get`` impo
     "reconnect_room"  klayout_tools.route.rooms: reconnect(layout, top, sidecar, table, path, width, nets), the
                     nets crossing a moved room's edge routed again (SCH-5)
     "route_width"   klayout_tools.route.settings: route_width(), the wire width the Route tool draws at (RTE-11)
+    "net_rules"     klayout_tools.route.rules: of_layout(sidecar, layout path), the nets' routing rules (RTE-7)
     "guard_ring"    klayout_tools.gen.guard_ring: body tap geometry and layers for shared well groups
     "device_kinds"  klayout_tools.power.choice: the module (device_rows, preview, suggested_kind, suggest_shape,
                     shape_for, overrides_for, many_copies), the cells a FET or a decoupling capacitor can be drawn as
@@ -29,6 +30,7 @@ PROVIDERS = {"rtl": "klayout_tools.rtl.blocks", "label_ports": "klayout_tools.ro
              "constraints": "klayout_tools.matching.checker", "arrays": "klayout_tools.matching.arrays",
              "route_nets": "klayout_tools.route.nets",
              "reconnect_room": "klayout_tools.route.rooms", "route_width": "klayout_tools.route.settings",
+             "net_rules": "klayout_tools.route.rules",
              "guard_ring": "klayout_tools.gen.guard_ring",
              "device_kinds": "klayout_tools.power.choice", "decap_fill": "klayout_tools.power.fill"}
 

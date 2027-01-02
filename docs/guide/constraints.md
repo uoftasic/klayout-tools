@@ -3,7 +3,8 @@
 What must match, what is symmetric, and how nets are routed live in one file next to the schematic:
 `<design>.constraints.yaml` (`ota5t.sch` → `ota5t.constraints.yaml`). You write it by hand, or start from what
 `detect` finds in the netlist. The constraint checker (MAT-2) reads it with every connectivity check; the power
-ERC (PWR-5) and the router's per-net rules (RTE-7) will. This is roadmap item MAT-1.
+ERC (PWR-5) reads the voltages, and the router the widths, spacings and vias
+([Net rules](routing.md#net-rules), a dialog for them). This is roadmap item MAT-1.
 
 Names are the schematic's own, compared without case as in SPICE: devices as in the netlist (`XM1`), nets as
 wired. In a hierarchical design each schematic has its own file, in its own names: `miller_input.sch` has

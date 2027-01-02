@@ -116,6 +116,7 @@ class Wiring:
         self.flipped = False                             # the bend the other way round, with right angles
         self.slanted, self.slant_first = slanted, False  # 45 degree bends; that stretch before the straight run
         self.legs = []                                   # [(start (z, Point), [(layer name, Shape)])]
+        self.rule = None                                 # its net's rules.Rule (``use_rule``)
         self.builds = 0                                  # how often the grid was built: ``halo`` changes with it
         self.branch = None
         self.done = False
@@ -401,14 +402,29 @@ class Wiring:
         self._build(self.point[1], self.window)
         return set_to
 
+    def use_rule(self, rule):
+        """The net's own rule (``rules.Rule`` or None; RTE-7): the wire starts at its width where there is room here,
+        and ``wider`` and ``narrower`` stop at it."""
+        self.rule = rule
+        if rule is None or not rule.width or rule.width <= self.width() + 1e-9:
+            return
+        kept = self.r.width
+        self.set_width(rule.width)
+        at = self._start()
+        if not self._inside(*at) or not self.wire_free[(self.z, *at)]:
+            self.set_width(kept)
+
+    def _ladder(self):
+        return sorted({*WIDTHS, *([self.rule.width] if self.rule is not None and self.rule.width else [])})
+
     def wider(self):
         now = self.width()
-        nxt = next((w for w in WIDTHS if w > now + 1e-9), None)
+        nxt = next((w for w in self._ladder() if w > now + 1e-9), None)
         return self.set_width(nxt) if nxt is not None else self.r.width
 
     def narrower(self):
         now = self.width()
-        smaller = [w for w in WIDTHS if w < now - 1e-9]
+        smaller = [w for w in self._ladder() if w < now - 1e-9]
         minimum = self.r.layers[self.z].w_min * self.dbu
         return self.set_width(smaller[-1] if smaller and smaller[-1] > minimum + 1e-9 else None)
 
