@@ -153,6 +153,9 @@ Names must match the netlist's exactly, upper and lower case included. An overri
 a device the schematic renamed since) changes nothing, and the report says so: "device choices not used (no device of that
 name in the schematic): xmp (did you mean XMP?)", `overrides_unused` in the report's dict.
 
+An override whose cell has one pin where the schematic now has two nets (a decap rewired since, or a waffle whose body is
+no longer on its source) is not drawn: the report names the device and both nets, and Device setup changes it back.
+
 ## Device setup: groups and power cells
 
 **klayout-tools > More tools > Schematic > Device setup…** edits two things for the linked cell:
@@ -163,13 +166,17 @@ name in the schematic): xmp (did you mean XMP?)", `overrides_unused` in the repo
   devices. OK writes them to the schematic's constraint file (`<design>.constraints.yaml`, next to it), which
   the import and **Place again** read: each group goes side by side in one row. Without a file the import uses
   the detected pairs. **Show in layout** selects the devices of the row you are on and zooms to them.
-* **Device types.** Each FET a power cell can draw (sky130A): standard (the map's Magic MOS, its m copies),
-  finger (one PWR_FINGER) or waffle (one HW_FET). A finger cell has three more columns: the length of a finger
+* **Device types.** Each device another cell can draw. A FET (sky130A): standard (the map's Magic MOS, its m copies),
+  finger (one PWR_FINGER) or waffle (one HW_FET). A decoupling capacitor (both PDKs), which is a MIM capacitor or a
+  FET with its source, drain and body on one net and its gate on another: standard, or decap (one
+  [DECAP](generators.md#decap) with the m copies and their supply straps). A finger cell has three more columns: the length of a finger
   (empty: the schematic's W / nf), the rows of fingers on top of each other, and the width of a
   [met3/met4 grid](pwr-finger.md#long-fingers-rows-and-the-met3met4-grid) over them (0: none). **Suggest a shape** fills them in for
   the row you are on so that the cell is about square: fingers of 5 to 20 µm, as many rows as that takes, and a 2 µm
-  grid once a whole finger is longer than 20 µm. It doesn't know where the pads are, so edit it to suit. Another
-  shape changes the cell where it is. The last column shows what is drawn, a finger cell's size included, and warns when the drawn
+  grid once a whole finger is longer than 20 µm. It doesn't know where the pads are, so edit it to suit. For a
+  decap it chooses the block, about square. A decap's columns are the finger length (empty: about 10 µm; a MIM
+  capacitor has none), the rows, and the block's width over its height (W : H), which sets the rows when those are
+  empty. Another shape changes the cell where it is. The last column shows what is drawn, a finger cell's size and a decap's size and capacitance included, and warns when the drawn
   W differs from the schematic's: a waffle draws whole squares, and KLayout's LVS compares W exactly. The waffle
   size and its W come from its diffusion and poly alone, so the column answers at once even for a 2000 µm switch;
   OK builds the full cell (about 30 s for 14 × 22 squares, under the "Working..." popup), stores

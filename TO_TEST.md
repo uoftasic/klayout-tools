@@ -135,12 +135,19 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   there after the second undo, and passes when run again. Lead: the live check after an edit records its own
   undo step, so the second undo takes that step instead of the mesh.
 
+- [ ] **Drag Segment test on a busy machine** (RTE-10): `tests.gui.test_drag_gui` fails now and then with `16 != 2` at
+  "line shown", on main too, and passes when run again. Cause: the drag's preview is drawn by a timer once the mouse
+  rests, and on a slow machine it is there before the test counts the markers. The tool is right; the test should count
+  the run and the line only.
 - [ ] **Generators > Via wall around selection...**: the opening and DRC work; LVS was only checked on a cell
   without devices. Found: without a top-level label the wall's VSS label is not a port (expected; worth a line
   in the guide).
 - [ ] **DECAP** (GEN-3): place `DECAP` with Place cell…, change the device to a MIM capacitor and back, set rows, and
   type an L under the device's minimum: the result line gives the size and the capacitance, or the reason, with the
   error icon on the parameter to blame.
+- [ ] **Device setup… with decaps** (GEN-3): pick a MIM capacitor or a transistor wired as a decap, press Suggest a
+  shape, then change Rows and W : H and read the last column; OK draws it where the copies were. The dialog's columns
+  should all be readable without widening it.
 - [ ] **PWR_FINGER rows and grid** (PWR-14): drawing, redraw and the grid error are right. The form's result
   line names the rows and the grid ("20 fingers of 20.000 um and 4 rows, met3/met4 grid of 2 um, …"); check
   it in the form.

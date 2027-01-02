@@ -24,8 +24,12 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   RustDRC markers appear in the Live DRC database and the sidebar. [Live DRC guide](docs/guide/live-drc.md#experimental-rust-checks)
 - **DECAP** draws a decoupling capacitor of the schematic, `m` transistors or MIM capacitors, as one block with its
   supply straps and two pins, in the shape asked for, on sky130A and gf180mcuD (GEN-3). It matches the schematic as it
-  is, a MIM block can go over a transistor block, and the form shows the capacitance.
+  is, a MIM block can go over a transistor block, and the form shows the capacitance. **Device setup… > Device types**
+  offers it for MIM capacitors and for transistors wired as decaps, with the block's rows and shape.
   ([guide](docs/guide/generators.md#decap))
+- A device drawn as a cell with one pin where the schematic has two nets (a decap rewired since, a waffle whose body is
+  not its source) is reported and not drawn; before, one of the nets was dropped without a word (SCH-2).
+  ([guide](docs/guide/schematic.md#device-setup-groups-and-power-cells))
 - **Flatten selected instances** in Manual mode flattens all levels as one undo step, without a dialog.
 - A testbench config whose cell binding is reached only inside an extracted parent (as `sim.config.compare` does
   with a cell kept on its schematic) assembles again instead of failing with "cell bindings not used".

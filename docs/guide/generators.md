@@ -188,18 +188,20 @@ with the schematic as it is.
 - **Result line.** Rows, size and typical capacitance, e.g. *5 rows of 10 fingers, 10 x 4 um each, 44.5 x 56.7 um,
   15.8 pF (6.28 fF/um2)*.
 
-In a linked layout, a device becomes a DECAP through an [override](schematic.md#overrides-another-cell-for-one-device),
-which a script makes:
+In a linked layout, choose **decap** for the device in
+[**Schematic > Device setup… > Device types**](schematic.md#device-setup-groups-and-power-cells); the import report
+points there when it drew 20 or more separate copies. From a script:
 
 ```python
-from klayout_tools.power import decap
-from klayout_tools.schematic.devmap import DeviceMap
-entry = DeviceMap.load("sky130A").entry(device.model)                  # device: of netlist.read_file(...).devices
-overrides[device.name] = decap.override(entry, device.nodes, "sky130A")     # DecapError says why it can't be one
+from klayout_tools.schematic.device_setup import Setup
+setup = Setup(session, layout, cell, path)
+setup.kinds["XCD"] = "decap"                    # setup.shapes["XCD"] = {"rows": 2} or {"aspect": 4}
+setup.apply()
 ```
 
-An update from the schematic draws the block again with the new W, L or m; the rows, shape and straps set on the
-block stay. Choosing it in **Device setup…** is not there yet.
+An update from the schematic draws the block again with the new W, L or m; the straps set on the block stay, and its
+rows and shape unless Device setup has set them. A device the schematic no longer wires as a decap is reported, not
+drawn.
 
 What to choose, 2000 µm² of each (`decap.esr(layout, cell, block, pdk)` estimates the series resistance, without
 the wires to the block):

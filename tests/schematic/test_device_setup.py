@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import unittest
 
+from tests.gen.test_metal_mesh import HAVE_GF
 from tests.power._util import HAVE_MAGIC, REPO
 
 OTA = os.path.join(REPO, "designs", "ota5t", "sky130A", "ota5t.spice")
@@ -152,3 +153,109 @@ class TestSetup(unittest.TestCase):
         again.shapes["XM1"] = {"w_finger": 2000.0}
         with self.assertRaisesRegex(ValueError, "less than one finger"):
             again.preview("XM1", "finger")
+
+
+@unittest.skipUnless(HAVE_MAGIC, "needs klayout, Magic and sky130A")
+class TestDecaps(unittest.TestCase):
+    """Device setup draws decoupling capacitors as one DECAP each (GEN-3)."""
+    SKY = (".subckt decaps VDD VSS OUT\nXMD VSS VDD %s VSS sky130_fd_pr__nfet_01v8 W=5 L=4 nf=1 m=24\n"
+           "XMS OUT VDD VSS VSS sky130_fd_pr__nfet_01v8 W=5 L=0.15 nf=1 m=2\n"
+           "XCD VDD VSS sky130_fd_pr__cap_mim_m3_1 W=10 L=10 MF=1 m=6\n.ends\n")
+    GF = (".subckt decaps VDD VSS OUT\nMD VSS VDD VSS VSS nfet_06v0 W=5u L=4u nf=1 m=12\n"
+          "MS OUT VDD VSS VSS nfet_06v0 W=5u L=0.7u nf=1 m=2\n"
+          "XCD VDD VSS cap_mim_2f0fF c_width=10e-6 c_length=10e-6 m=4\n.ends\n")
+
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="setup_")
+
+    def tearDown(self):
+        shutil.rmtree(self.work, ignore_errors=True)
+
+    def _write(self, text):
+        src = os.path.join(self.work, "decaps.spice")
+        with open(src, "w") as f:
+            f.write(text)
+        return src
+
+    def _import(self, text, pdk):
+        import klayout.db as db
+        import klayout_magic_pcells as kmp
+        from klayout_tools import libraries
+        from klayout_tools.schematic.session import Session
+        kmp.register(pdk)
+        libraries.register([pdk])
+        ly = db.Layout()
+        ly.dbu = 0.001
+        top, s, path = ly.create_cell("decaps"), Session(), os.path.join(self.work, "decaps.gds")
+        return s, ly, top, path, s.import_netlist(ly, top, self._write(text), path, pdk=pdk)
+
+    def test_sky130(self):
+        from klayout_tools.schematic import device_setup, importer
+        from klayout_tools.schematic.session import report_text
+        s, ly, top, path, rep = self._import(self.SKY % "VSS", "sky130A")
+        self.assertEqual(rep["many_copies"], {"XMD": 24})
+        setup = device_setup.Setup(s, ly, top, path)
+        rows = {r["name"]: r for r in setup.rows}
+        self.assertEqual(rows["XMD"]["allowed"], ["standard", "finger", "waffle", "decap"])
+        self.assertEqual(rows["XMS"]["allowed"], ["standard", "finger", "waffle"])          # a switch, not a decap
+        self.assertEqual(rows["XCD"]["allowed"], ["standard", "decap"])
+        self.assertEqual((rows["XCD"]["W"], rows["XCD"]["L"], rows["XCD"]["m"]), (10.0, 10.0, 6))
+        self.assertEqual([setup.suggested_kind(n) for n in ("XMD", "XMS", "XCD")], ["decap", "finger", "decap"])
+        with self.assertRaisesRegex(ValueError, "cannot be drawn as a decap"):
+            setup.preview("XMS", "decap")
+        setup.suggest("XMD", "decap")
+        setup.kinds.update(XMD="decap", XCD="decap")
+        setup.shapes["XCD"] = {"rows": 2, "grid_w": 2.0}              # a finger cell's shape doesn't carry over
+        self.assertIsNone(setup.shape("XCD", "decap"))
+        setup.shapes["XCD"] = {"w_finger": 5}
+        with self.assertRaisesRegex(ValueError, "no fingers"):
+            setup.preview("XCD", "decap")
+        setup.shapes["XCD"] = {"rows": 4}
+        with self.assertRaisesRegex(ValueError, "3 rows of 2"):
+            setup.preview("XCD", "decap")
+        setup.shapes["XCD"] = {"rows": 2}
+        self.assertEqual(setup.width_warnings(), [])
+        p = setup.preview("XCD", "decap")
+        self.assertRegex(p["text"], r"^[\d.]+ × [\d.]+ µm, 1\.25 pF, 6 units in 2 rows$")
+        out = setup.apply()["update"]
+        self.assertEqual((sorted(out["replaced"]), out["many_copies"], out["unmapped"]), (["XCD", "XMD"], {}, []))
+        insts = importer.instances_by_name(top)
+        self.assertEqual({n: i.cell.basic_name() for n, i in insts.items() if n in ("XCD", "XMD")},
+                         {"XCD": "DECAP", "XMD": "DECAP"})
+        self.assertAlmostEqual(insts["XCD"].dbbox().width(), p["bbox_um"][0], places=3)
+
+        # opened again: as chosen; another shape redraws the block where it is
+        again = device_setup.Setup(s, ly, top, path)
+        self.assertEqual((again.kinds["XMD"], again.changed_kinds()), ("decap", {}))
+        self.assertEqual(again.shapes["XCD"]["rows"], 2)
+        again.shapes["XMD"] = {"aspect": 5.0}
+        self.assertEqual(again.changed_kinds(), {"XMD": "decap"})
+        out = again.apply()["update"]
+        self.assertEqual((out["updated"], out["replaced"]), (["XMD"], []))
+        box = importer.instances_by_name(top)["XMD"].dbbox()
+        self.assertGreater(box.width(), 2 * box.height())
+
+        # rewired in the schematic: no longer a decap. The update says so, Device setup changes it back
+        self._write(self.SKY % "OUT")
+        out = s.update(ly, top, path=path)
+        self.assertRegex(" ".join(out["unmapped"]), "XMD .*DECAP, whose S is one net, not VSS and OUT")
+        self.assertIn("choose another in Device setup", report_text(out))
+        last = device_setup.Setup(s, ly, top, path)
+        self.assertEqual(last.changed_kinds(), {"XMD": "standard"})
+        out = last.apply()["update"]
+        self.assertEqual(out["unmapped"], [])
+        self.assertNotIn("XMD", s.overrides(ly, top, path))
+
+    @unittest.skipUnless(HAVE_GF, "needs gf180mcuD")
+    def test_gf180(self):
+        from klayout_tools.schematic import device_setup, importer
+        s, ly, top, path, _ = self._import(self.GF, "gf180mcuD")
+        setup = device_setup.Setup(s, ly, top, path)
+        names = [r["name"] for r in setup.rows]
+        self.assertEqual([r["allowed"] for r in setup.rows], [["standard", "decap"]] * 2)     # not the switch
+        for n in names:
+            setup.kinds[n] = setup.suggested_kind(n)
+            self.assertIn(" pF", setup.preview(n, "decap")["text"])
+        self.assertEqual(sorted(setup.apply()["update"]["replaced"]), sorted(names))
+        cells = importer.instances_by_name(top)
+        self.assertEqual({cells[n].cell.basic_name() for n in names}, {"DECAP"})

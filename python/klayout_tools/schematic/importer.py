@@ -93,7 +93,7 @@ def plan(circuit, pdk, devmap=None, overrides=None, blocks=None, source=None):
             unmapped.append(dev.name + " (" + dev.model + ")")
             continue
         e, params, copies = r
-        problem = dm.size_problem(e, params, copies, grid)
+        problem = dm.size_problem(e, params, copies, grid) or (_joined(dev, e) if dev.name in overrides else "")
         if problem:
             unmapped.append("%s (%s: %s)" % (dev.name, dev.model, problem))
             continue
@@ -104,6 +104,17 @@ def plan(circuit, pdk, devmap=None, overrides=None, blocks=None, source=None):
                 if k in e:
                     out[name][k] = e[k]
     return out, unmapped
+
+
+def _joined(dev, e):
+    """Why an override's cell can't be ``dev``: it has one terminal for pins the schematic has on different nets (a
+    decap rewired since, a waffle whose body is not its source), else ""."""
+    nets = {}
+    for term, net in zip(e["terminals"], dev.nodes):
+        if nets.setdefault(term, net).lower() != net.lower():
+            return "chosen as %s, whose %s is one net, not %s and %s; choose another in Device setup" % (
+                e["cell"], term, nets[term], net)
+    return ""
 
 
 def unused_overrides(circuit, overrides):
