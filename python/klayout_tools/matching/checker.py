@@ -1,6 +1,7 @@
 """The constraint checker (roadmap MAT-2): the layout against its constraint file (``schematic.constraints``).
 
-Every device is measured by its gates (diffusion under poly) in top coordinates: their area-weighted centroid,
+Every device is measured by its gates (diffusion under poly; a poly resistor by its body) in top coordinates:
+their area-weighted centroid,
 their total area, their bounding box and the direction of their stripes. Then:
 
 * **match** groups: the devices' gate stripes run the same way; ``ratio`` (or equal sizes, without one) holds
@@ -29,16 +30,21 @@ import klayout.db as db
 from klayout_tools.schematic import extensions
 from klayout_tools.schematic.terminals import gates_run_in_y
 
+from . import res_arrays, res_string
+
 TOL = 0.05              # um: centroids that coincide
 GAP = 2.0               # um: "adjacent"
 RATIO_TOL = 0.01
 SHIELD_BAND = 0.6       # um around the shielded net
 SHIELD_COVER = 0.6
 MOS_KINDS = ("mos", "labels")
+RESISTOR_KIND = "res"
 
 
 class Device:
     """A placed device seen by its gates, in top coordinates."""
+
+    part = "gate"           # what was measured, for messages
 
     def __init__(self, name, inst, layout, table, gates=None):
         """``gates``: the device's gate region in top coordinates, when it is not all of ``inst`` (a letter of a
@@ -79,18 +85,35 @@ class Device:
 def devices(layout, top, sidecar, table):
     """{instance name (upper case): Device} of the linked devices in ``top``."""
     from klayout_tools.schematic.importer import instances_by_name
-    out = {}
+    out, resistors = {}, {}         # a resistor: [(its instance, its body in top, its own outline unless in a block)]
     for name, inst in instances_by_name(top).items():
         spec = sidecar["instances"].get(name)
         if spec and spec.get("kind") in MOS_KINDS:
             out[name.upper()] = Device(name, inst, layout, table)
+        elif spec and spec.get("kind") == RESISTOR_KIND:
+            body = res_string.resistor_body(layout, layout.cell(inst.cell_index), table)
+            if not body.is_empty():
+                resistors.setdefault(name.split("#")[0], []).append(
+                    (inst, body.transformed(inst.cplx_trans), inst.dbbox()))
         elif spec and spec.get("kind") == "array":
             # each device of a matched array is its letter's units (matching.arrays)
+            if res_arrays.is_string(spec):
+                for member, body in res_arrays.unit_bodies(layout, inst, table, spec["units"]).items():
+                    resistors.setdefault(member.split("#")[0], []).append((inst, body, None))
+                continue
             from .arrays import unit_devices
             for letter, gates in unit_devices(layout, inst, table).items():
                 member = spec["devices"].get(letter)
                 if member:
                     out[member.upper()] = Device(member, inst, layout, table, gates)
+    for name, copies in resistors.items():          # all copies of a resistor are one device
+        bodies = db.Region()
+        for _, body, _ in copies:
+            bodies.insert(body)
+        dev = out[name.upper()] = Device(name, copies[0][0], layout, table, bodies.merged())
+        dev.part = "body"
+        for _, _, outline in copies:
+            dev.box += outline or dev.box
     return out
 
 
@@ -120,16 +143,17 @@ def _check_match(m, devs, findings, tol, gap):
     box = _box_of(ds)
     dirs = {d.vertical for d in ds if d.vertical is not None}
     if len(dirs) > 1:
-        findings.append((group, "gate stripes run both ways: %s" % ", ".join(
-            "%s %s" % (d.name, "vertical" if d.vertical else "horizontal") for d in ds), box))
+        findings.append((group, "%s run both ways: %s" % (
+            "gate stripes" if ds[0].part == "gate" else "resistors",
+            ", ".join("%s %s" % (d.name, "vertical" if d.vertical else "horizontal") for d in ds)), box))
     ratio = m.get("ratio") or [1] * len(ds)
     if len(ratio) == len(ds) and all(d.area for d in ds):
         base = ds[0].area / ratio[0]
         off = [(d, d.area / r / base - 1) for d, r in zip(ds, ratio)]
         bad = [(d, e) for d, e in off if abs(e) > RATIO_TOL]
         if bad:
-            findings.append((group, "gate area off the ratio %s: %s" % (
-                ":".join("%g" % r for r in ratio), ", ".join("%s %+.1f%%" % (d.name, 100 * e) for d, e in bad)),
+            findings.append((group, "%s area off the ratio %s: %s" % (
+                ds[0].part, ":".join("%g" % r for r in ratio), ", ".join("%s %+.1f%%" % (d.name, 100 * e) for d, e in bad)),
                 box))
     style = m.get("style", "adjacent")
     if style == "common_centroid":

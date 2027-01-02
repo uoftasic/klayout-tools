@@ -34,7 +34,10 @@ class TestDrop(unittest.TestCase):
     def test_a_transistor_goes(self):
         for line, gone in (("M1 A A A B nfet_03v3 L=0.5u W=4u", 1), ("XM1 A A A B sky130_fd_pr__pfet_01v8 L=0.5 W=4", 1),
                            ("M1 D A A B nfet_03v3 L=0.5u W=4u", 0), ("XM1 A G A B sky130_fd_pr__nfet_01v8 L=1 W=4", 0),
-                           ("XC1 A A cap_mim_2f0fF c_width=5e-6 c_length=5e-6", 0), ("R1 A A A res", 0)):
+                           ("XC1 A A cap_mim_2f0fF c_width=5e-6 c_length=5e-6", 0), ("R1 A A A res", 0),
+                           ("XR1 A A B sky130_fd_pr__res_xhigh_po_0p35 L=5 mult=1", 1),
+                           ("XR1 A D B ppolyf_u_1k r_width=1e-6 r_length=5e-6", 0),
+                           ("XR1 A A B ppolyf_u_1k r_width=1e-6 r_length=5e-6", 1)):
             with self.subTest(line):
                 self.assertEqual(dummies.drop(".subckt top A B D G\n%s\n.ends\n" % line)[1], gone)
 

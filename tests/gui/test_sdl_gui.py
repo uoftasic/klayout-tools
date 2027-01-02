@@ -83,7 +83,7 @@ class TestSdlGui(unittest.TestCase):
                             "Run LVS (KLayout deck)", "Sign off (Magic DRC, netgen LVS)", "Power ERC",
                             "Power ERC with a simulation...", "Tapeout checks (density, antenna)",
                             "Draw fill keepout", "Layout limits...", "Check against template...", ["Experimental Rust", ["Run RustDRC", "Live RustDRC", "Run RustLVS..."]]]],
-                ["Generators", ["Place cell (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER...)...", "Metal mesh over selection (or edit selected mesh)...", "Via wall around selection..."]],
+                ["Generators", ["Place cell (CC_ARRAY, RES_STRING, GUARD_RING, VIA_STACK...)...", "Metal mesh over selection (or edit selected mesh)...", "Via wall around selection..."]],
                 ["Extract and save", ["Extract parasitics (kpex)...", "Save tapeout GDS...",
                                       "Save tapeout GDS with fill..."]],
             ]

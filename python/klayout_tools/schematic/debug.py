@@ -55,7 +55,8 @@ def open_pieces(layout, top, sidecar, table, net):
     return sorted(out, key=lambda p: (-len(p[1]), p[0]))
 
 
-ARRAY_PINS = ("devices", "source", "gate", "diode", "dummy_tie", "array_ring", "route")
+ARRAY_PINS = ("devices", "source", "gate", "diode", "dummy_tie", "array_ring", "route",     # CC_ARRAY
+              "device", "w", "l", "segments")                                               # RES_STRING
 
 
 def parameter_differences(layout, top, sidecar):

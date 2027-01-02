@@ -32,7 +32,9 @@ its guard ring; when the array is too narrow for one trunk pitch per net, they g
 
 Units are sized so each device's total width is a whole number of units (``propose``): the fewest units with at
 least two per device whose fingers are wide enough for the array's routing tracks. Routing is drawn on sky130A
-only (``matching.rules``), so arrays are made on sky130A.
+only (``matching.rules``), so transistor arrays are made on sky130A.
+
+Resistors become one RES_STRING instead, on both PDKs (``res_arrays``): same link entry, same ``split``.
 """
 
 import math
@@ -41,9 +43,11 @@ import klayout.db as db
 
 from klayout_tools.core import props
 
+from . import res_arrays
 from . import rules as rules_mod
 from .pattern import PatternError, parse_devices
 from .pcell import apply_connection, diode_names
+from .res_string import StringError
 
 KIND = "array"
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -114,8 +118,6 @@ def _members(sidecar, names, top=None):
     names = sorted(devices, key=_natural)
     if len(names) < 2:
         raise ArrayError("Pick two or more devices for a matched array (copies of one device, m > 1, are one).")
-    if len(names) > len(LETTERS):
-        raise ArrayError("An array holds %d devices at most." % len(LETTERS))
     for n in names:
         spec = specs.get(n)
         if spec is not None and is_array(spec):
@@ -126,11 +128,17 @@ def _members(sidecar, names, top=None):
         held = next((taken[c] for c in cs if c in taken), None)
         if held:
             raise ArrayError("%s is already in matched array %s." % (n, held))
-        if specs[cs[0]].get("kind") != "mos":
-            raise ArrayError("%s is not a transistor: arrays are made of MOS devices." % n)
     one = {n: specs[copies(specs, n)[0]] for n in names}
+    kinds = {n: spec.get("kind") for n, spec in one.items()}
+    resistors = all(kind == "res" for kind in kinds.values())
+    if not resistors:
+        other = next((n for n in names if kinds[n] != "mos"), None)
+        if other:
+            raise ArrayError("%s is not a transistor: an array is made of transistors, or of resistors only." % other)
+        if len(names) > len(LETTERS):
+            raise ArrayError("An array holds %d devices at most." % len(LETTERS))
     first = one[names[0]]
-    for n in names[1:]:
+    for n in names[1:] if not resistors else ():
         s = one[n]
         if (s["library"], s["cell"]) != (first["library"], first["cell"]):
             raise ArrayError("%s is %s and %s is %s: an array's devices are one device type."
@@ -240,6 +248,12 @@ def propose(sidecar, names, layout=None, top=None):
     specs = sidecar["instances"]
     first = _spec(specs, names[0])
     pdk = rules_mod.LIBRARY_PDK.get(first["library"])
+    if first["kind"] == "res":
+        try:
+            return dict(res_arrays.propose(sidecar, names, {n: _spec(specs, n) for n in names}, copies, layout),
+                        library=libraries.NAMES.get(pdk))
+        except StringError as e:
+            raise ArrayError("No resistor string of %s: %s" % (", ".join(names), e)) from e
     rules = rules_mod.for_library(first["library"])
     if not (rules and "route" in rules):
         raise ArrayError("Matched arrays are routed on sky130A only so far (%s is on %s)."
@@ -302,7 +316,13 @@ def make(layout, top, sidecar, names, params=None, at=None):
     from klayout_tools.schematic.importer import GAP as GAP_UM, PREFIX, instance_name as importer_name, \
         instances_by_name
     proposal = propose(sidecar, names, layout, top)
-    if params:
+    cell_name = proposal.get("cell", "CC_ARRAY")
+    if params and cell_name == res_arrays.CELL:
+        try:
+            proposal["params"] = res_arrays.checked(layout, proposal, params)
+        except StringError as e:
+            raise ArrayError("The string can't be drawn: %s" % e) from e
+    elif params:
         expected = proposal["params"]
         values = dict(expected, **params)
         preset = values.pop("connection", "custom")
@@ -330,9 +350,9 @@ def make(layout, top, sidecar, names, params=None, at=None):
     for n in members_:
         if n in have:
             box += have[n].dbbox()
-    cell = layout.create_cell("CC_ARRAY", proposal["library"], proposal["params"])
+    cell = layout.create_cell(cell_name, proposal["library"], proposal["params"])
     if cell is None:
-        raise ArrayError("Library %s has no CC_ARRAY: is klayout-tools registered?" % proposal["library"])
+        raise ArrayError("Library %s has no %s: is klayout-tools registered?" % (proposal["library"], cell_name))
     err = _error_cell(layout, cell)
     if err:
         raise ArrayError(err)
@@ -362,8 +382,9 @@ def make(layout, top, sidecar, names, params=None, at=None):
                 and other not in have:
             del sidecar["instances"][other]
     sidecar["instances"][proposal["name"]] = {
-        "kind": KIND, "model": "CC_ARRAY", "library": proposal["library"], "cell": "CC_ARRAY",
-        "params": proposal["params"], "devices": proposal["devices"], "terminals": proposal["terminals"]}
+        "kind": KIND, "model": cell_name, "library": proposal["library"], "cell": cell_name,
+        "params": proposal["params"], "devices": proposal["devices"], "terminals": proposal["terminals"],
+        **({"units": proposal["units"]} if "units" in proposal else {})}
     return proposal["name"], inst
 
 
@@ -399,11 +420,11 @@ def split(layout, top, sidecar, name):
     return names
 
 
-def carry(old, want, placed_names=None):
+def carry(old, want, placed_names=None, ports=()):
     """Keep the arrays of ``old`` (a link's instances before a schematic update) in ``want`` (after it), their
     pins on the members' new nets. Returns {array: reason} for placed arrays (``placed_names``; default: all)
     the update broke (a member gone, or one whose size, length or body changed): they stay placed, and the
-    report asks to split and make them again."""
+    report asks to split and make them again. ``ports``: the schematic's, which a resistor string needs a tap for."""
     broken = {}
     for name, spec in old.items():
         if not is_array(spec):
@@ -428,7 +449,11 @@ def carry(old, want, placed_names=None):
                 broken[name] = "the bodies are now on %s" % ", ".join(sorted(str(b) for b in bodies))
         kept = dict(spec)
         present = {letter: n for letter, n in spec["devices"].items() if copies(want, n)}
-        if not gone:
+        if not gone and res_arrays.is_string(spec):
+            kept["terminals"], why = res_arrays.reconnect(spec, want, devices, copies, ports)
+            if why:
+                broken.setdefault(name, why)
+        elif not gone:
             now = connections({"instances": want}, present)
             params = spec["params"]
             saved = (params.get("source", "common"), params.get("gate", "separate"),

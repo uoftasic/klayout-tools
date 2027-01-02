@@ -166,7 +166,7 @@ def _matched(cell, sidecar, layout_path, out):
         for name, inst in placed.items():
             if name.split("#")[0].upper() in devices:
                 box += inst.dbbox()
-        out.append(("template: %s matched but not in one CC_ARRAY" % ", ".join(group["devices"]),
+        out.append(("template: %s matched but not in one array" % ", ".join(group["devices"]),
                     cell.dbbox() if box.empty() else box))
 
 

@@ -56,7 +56,7 @@ without the overlay layers.
 
 | Library | Cells |
 |---|---|
-| `sky130_tools`, `gf180mcu_tools` | **CC_ARRAY**, common-centroid arrays of the PDK's `*_magic` unit cells, with a balanced router ([centroid.md](docs/guide/centroid.md)); **GUARD_RING** along any Manhattan outline, **VIA_STACK** sized by area or current ([generators.md](docs/guide/generators.md)); **PWR_FINGER**, the metallised multi-finger power FET (buses on metal 2/3, gate pad; on sky130A also body tie and tiles sharing tap runners for latch-up) ([pwr-finger.md](docs/guide/pwr-finger.md)) |
+| `sky130_tools`, `gf180mcu_tools` | **CC_ARRAY**, common-centroid arrays of the PDK's `*_magic` unit cells, with a balanced router ([centroid.md](docs/guide/centroid.md)); **RES_STRING**, resistor ladders and dividers with taps; **GUARD_RING** along any Manhattan outline, **VIA_STACK** sized by area or current ([generators.md](docs/guide/generators.md)); **PWR_FINGER**, the metallised multi-finger power FET (buses on metal 2/3, gate pad; on sky130A also body tie and tiles sharing tap runners for latch-up) ([pwr-finger.md](docs/guide/pwr-finger.md)) |
 | `sky130_tools` only | **HW_FET**, a hybrid-waffle power MOSFET (1.8 V, 5 V, 16 V LDMOS) ([hw-fet.md](docs/guide/hw-fet.md), [power-library.md](docs/guide/power-library.md)) |
 | `sky130_magic`, `gf180mcu_magic`, ... | Every device of the PDK, drawn by Magic (from klayout-magic-pcells, with its Magic menu: DRC, extraction, netgen LVS) |
 

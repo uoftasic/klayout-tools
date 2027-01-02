@@ -16,6 +16,9 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Trunk with taps** (RTE-7, More tools > Route): in a placed cell, draw a VDD trunk above and a VSS trunk below, one
   of them on metal 4 or 5, then Route all. Is the metal it picks by direction the one you want, are the taps where you
   would put them, and does the preview keep up in a large cell? Lead: `trunk.Trunk.layer_for`, `trunk_ui.preview`.
+- [ ] **RES_STRING from a schematic** (MAT-7): in the LDO, select XRT, XRB1 and XRB2 and choose **Make matched array from
+  selection**. Does the dialog say what you expect (one unit against two, taps VOUT, FB and VSS)? Open the block with
+  `Q`, try an order by hand and more dummies, then Route all. Lead: `matching/res_arrays.py`.
 - [ ] **Reconnect changed devices** (RTE-4, More tools > Route): in a routed cell, change a transistor's W, L or fingers in
   its dialog and run it with nothing selected: the wires at that device are drawn again, the others stay, the status
   bar reads well, one Undo takes it back. Try a device moved with KLayout's own Move, one that grows into its neighbour

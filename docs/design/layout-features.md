@@ -17,7 +17,7 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 | VIA_WALL | Planned | GEN-2 |
 | DECAP_FILL | Done: a schematic decap as one block ([DECAP](../guide/generators.md#decap)), and an empty area [filled](../guide/generators.md#filling-an-empty-area) with decaps that go to the schematic too | GEN-3 |
 | Bandgap BJT array | Planned | MAT-6 |
-| Tapped resistor string | Planned | MAT-7 |
+| Tapped resistor string | Done ([RES_STRING](../guide/centroid.md#tapped-resistor-strings-res_string-mat-7)) | MAT-7 |
 | Other preliminary generators | Backlog | — |
 
 Open decisions: none. This note covers custom layout editor features that are not in the roadmap's feature tables, or appear there only as

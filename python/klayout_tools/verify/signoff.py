@@ -442,7 +442,8 @@ def _gf180_mim_marker(gds, work):
 
 def _poly_resistors(text, pdk):
     """xschem's ``XR1 P M B ppolyf_u_1k r_width=1e-6 r_length=20e-6`` as the KLayout deck extracts the resistor:
-    ``RXR1 P M B <ohm> ppolyf_u_1k L=20u W=1u``, the value from the rule table's sheet resistance (``RESISTORS``)."""
+    ``RXR1 P M B <ohm> ppolyf_u_1k L=20u W=1u``, the value from the rule table's sheet resistance (``RESISTORS``).
+    Copies (``m=2``) are ``PAR=2``, which the deck's reader knows."""
     from klayout_tools import pdk as pdk_rules
     rs = {k.lower(): v for k, v in pdk_rules.get(pdk).resistors.items()}
     if not rs:
@@ -452,10 +453,11 @@ def _poly_resistors(text, pdk):
         name, nets, model, params = m.groups()
         p = {k.lower(): v for k, v in re.findall(r"\b(\w+)\s*=\s*(\S+)", params)}
         try:
-            w, l = float(p["r_width"]), float(p["r_length"])
+            w, l, copies = float(p["r_width"]), float(p["r_length"]), float(p.get("m", 1))
         except (KeyError, ValueError):
             return m.group(0)
-        return "R%s %s %.12g %s L=%.12gu W=%.12gu" % (name, nets, rs[model.lower()] * l / w, model, l * 1e6, w * 1e6)
+        out = "R%s %s %.12g %s L=%.12gu W=%.12gu" % (name, nets, rs[model.lower()] * l / w, model, l * 1e6, w * 1e6)
+        return out + (" PAR=%g" % copies if copies != 1 else "")
     models = "|".join(re.escape(k) for k in sorted(rs))
     return re.sub(r"^[xX](\S+)\s+(\S+\s+\S+\s+\S+)\s+(%s)\s+(.*)$" % models, fix, text, flags=re.M | re.I)
 
@@ -569,7 +571,7 @@ def _sky130_lvs_deck(deck, work, top, blackboxes, mim_classes):
 
 
 # Dummy transistors (source, gate and drain on one net: off, only load on that net), such as a CC_ARRAY's
-# dummy units, are left out of both netlists before they are compared, as Calibre's shorted-device filter does:
+# dummy units, and resistors with both ends on one net (a RES_STRING's dummies) are left out of both netlists before they are compared, as Calibre's shorted-device filter does:
 # a schematic doesn't draw a matched array's dummies.
 DROP_DUMMIES = """
 [netlist, schematic].each do |nl|
@@ -577,8 +579,9 @@ DROP_DUMMIES = """
     c.each_device.to_a.each do |d|
       dc = d.device_class
       names = dc.terminal_definitions.collect { |t| t.name }
-      next unless (["S", "G", "D"] - names).empty?
-      nets = ["S", "G", "D"].collect { |t| d.net_for_terminal(dc.terminal_id(t)) }
+      ends = [["S", "G", "D"], ["A", "B"]].find { |t| (t - names).empty? }
+      next unless ends && (ends.size == 3 || dc.is_a?(RBA::DeviceClassResistor))
+      nets = ends.collect { |t| d.net_for_terminal(dc.terminal_id(t)) }
       next if nets.any? { |n| n.nil? }
       c.remove_device(d) if nets.collect { |n| n.expanded_name }.uniq.size == 1
     end

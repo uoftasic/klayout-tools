@@ -1,8 +1,8 @@
 """Generators in the GUI (roadmap GEN): "Place cell...", "Metal mesh over selection..." and "Via wall around
 selection..." (More tools > Generators).
 
-Place cell: pick one of the PDK library's generator cells (CC_ARRAY, GUARD_RING, VIA_STACK, METAL_MESH, VIA_WALL,
-DECAP, PWR_FINGER, HW_FET); KLayout's Instance tool is armed with it at its default parameters, so the next click
+Place cell: pick one of the PDK library's generator cells (CC_ARRAY, RES_STRING, GUARD_RING, VIA_STACK, METAL_MESH,
+VIA_WALL, DECAP, PWR_FINGER, HW_FET); KLayout's Instance tool is armed with it at its default parameters, so the next click
 places it and **Q** edits it.
 
 Via wall: around the selected box or polygon (removed; else the selected instances' outline), a VIA_WALL
@@ -445,7 +445,7 @@ def install():
     b.on_triggered = lambda: ask_wall(mw.current_view()) if mw.current_view() else mw.message("Via wall: open a layout first", 5000)
     core_actions.register(WALL_ACTION, b)
     c = pya.Action()
-    c.title = "Place cell (CC_ARRAY, GUARD_RING, VIA_STACK, PWR_FINGER...)..."
+    c.title = "Place cell (CC_ARRAY, RES_STRING, GUARD_RING, VIA_STACK...)..."
     c.on_triggered = lambda: place_cell(mw.current_view())
     core_actions.register(PLACE_ACTION, c)
     return a

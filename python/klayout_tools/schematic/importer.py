@@ -703,7 +703,7 @@ def import_file(layout, top, netlist_path, pdk, devmap=None, subckt=None, overri
     broken = {}
     if previous:            # the cell's instances before: its matched arrays stay (matching.arrays)
         arrays = extensions.get("arrays")
-        broken = arrays.carry(previous, planned[0], set(instances_by_name(top)))
+        broken = arrays.carry(previous, planned[0], set(instances_by_name(top)), circuit.ports)
     groups = match_groups(netlist_path, getattr(circuit, "hierarchy", None), circuit) if placement != "park" else ()
     report, want = apply(layout, top, circuit, pdk, devmap, overrides, found, netlist_path, planned=planned,
                          symbol_positions=symbol_positions, placement=placement, groups=groups)
@@ -803,7 +803,7 @@ def eco(layout, top, old_sidecar, netlist_path, pdk, devmap=None, subckt=None, o
     # their placement and routing
     planned = plan(circuit, pdk, devmap, overrides, found, netlist_path)
     arrays = extensions.get("arrays")
-    arrays_broken = arrays.carry(old, planned[0], set(instances_by_name(top)))
+    arrays_broken = arrays.carry(old, planned[0], set(instances_by_name(top)), circuit.ports)
     renames = instance_renames(old, planned[0])
     # what apply would raise, checked on the layout as it will be after the renames, before anything is renamed
     # or deleted: a failed update leaves the layout as it was

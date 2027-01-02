@@ -66,7 +66,7 @@ pattern and pins. Each make is one undo step.
 ![Make matched array: the proposal for the 5T OTA's input pair](../img/designs/arrays-dialog.png)
 
 The matched 5T OTA in [designs/README.md](../../designs/README.md#5t-ota-with-matched-arrays-ota5t_cc) walks
-through it with pictures.
+through it with pictures. Selected resistors become one [RES_STRING](#tapped-resistor-strings-res_string-mat-7) the same way.
 
 What gets drawn (`matching.arrays.propose`):
 - **Unit size.** Every device's total width is a whole number of units. The tool picks the fewest units with at
@@ -378,6 +378,40 @@ buses, and metal4 trunks to the left carry the array ports and the internal seri
 extracted circuits against independent netlists with Netgen. The standalone GF180 test excludes the
 chip-level dummy active fill rule DCF.1a.
 
+## Tapped resistor strings: RES_STRING (MAT-7)
+
+`RES_STRING` (**Place cell...**, both PDKs) draws equal poly resistors in series with a tap wherever one is wanted:
+reference ladders, feedback dividers, trims, resistor DACs, or several matched strings in one block.
+
+![BAB divider, two matched strings of 2 and 6 units, a 17-unit ladder in three rows](../img/res_string.png)
+
+| Parameter | What to enter |
+|---|---|
+| Device, W, L | the unit resistor; on sky130A the device fixes W |
+| Units between taps | `1,2`: one unit, a tap, two units. `8x1`: a ladder of eight units with a tap after each. `2/6`: two strings of 2 and 6 units |
+| Order of the units | **along the string**, or **common centroid**, which mixes the segments (one string) or the strings (several) so their centres coincide |
+| Order by hand | a pattern such as `BAB`; A, B, ... are the segments, or the strings |
+| Rows | folds a string that is in string order |
+| Dummies | at each end of every row, 1 by default; both their ends are on the substrate ring |
+
+The taps are `T0`, `T1`, ... from one end of the string to the other (`A0`, `A1`, ..., `B0`, ... with several strings), on
+metal2 (gf180mcuD: Metal2); `B` is the substrate ring. A unit always joins an even node to an odd one, so even nodes are
+all below the first row and odd ones above it, whatever the order. Nothing crosses the resistors, and every node has the
+same kind of connection.
+
+Each tap adds the unit's contacts and two vias. That matters for units of a few hundred ohms or less: use longer units
+there. For many parallel units, or an array in two dimensions, use CC_ARRAY as above.
+
+**From a schematic:** select the resistors and choose **Make matched array from selection**. Their nets decide the
+strings. A net between two of them that nothing else uses gets no tap, so the units on both sides of it are one segment:
+the LDO's divider XRT, XRB1, XRB2 becomes one unit against two, in the order A B A. Copies (`m`) become parallel units.
+The resistors need one device and one size, because LVS compares them unit by unit; draw a longer resistor as several
+units in series. **Split matched array** puts them back, and a schematic update moves the pins to the new nets or says
+that the connections changed. LVS leaves the dummies out on both sides.
+
+`tests/matching/test_res_string.py` checks dividers and ladders in both DRC decks and both LVS tools on both PDKs, and a
+schematic's resistors from import to signoff. Every offered device was checked in both decks.
+
 ## Routing MIM capacitor arrays (MAT-3)
 
 CC_ARRAY wires arrays of MIM units (`matching/cap_router.py`) in one of two ways, set by **Routing**. The
@@ -458,7 +492,7 @@ COMP fill rule DCF.1a, which the tapeout fill meets) and Magic, and netgen LVS m
 
 ## Limits and next steps
 
-- **Routing is MOS and MIM.** Resistor arrays are placed but not routed. MIM routing covers sky130A
+- **MIM routing** covers sky130A
   `cap_mim_m3_1` and `cap_mim_m3_2` and gf180mcuD `cap_mim_2p0fF`; the last two with a common top plate only.
   Same-device neighbours are joined through their column trunk, not by
   branches between them (a met3 branch across a channel would pass under the common top-plate trunk).

@@ -1,4 +1,5 @@
-"""Off transistors in SPICE netlists: those with source, gate and drain on one net, such as a CC_ARRAY's dummy units.
+"""Dummy devices in SPICE netlists: transistors with source, gate and drain on one net, such as a CC_ARRAY's dummy
+units, and resistors with both ends on one net, such as a RES_STRING's.
 
 A schematic does not draw a matched array's dummies, so they are left out of both netlists before netgen compares them.
 KLayout's decks do the same on their side (``signoff.DROP_DUMMIES``), as does Calibre's shorted-device filter.
@@ -6,12 +7,14 @@ KLayout's decks do the same on their side (``signoff.DROP_DUMMIES``), as does Ca
     text, dropped = dummies.drop(open("layout.spice").read())
 
 Magic writes each PCell as a subcircuit whose pins the array ties together, so a subcircuit call goes when every
-transistor inside it is off with the nets the call connects. A call with anything else in it stays whole.
+device inside it is a dummy with the nets the call connects. A call with anything else in it stays whole.
 """
 
 import re
 
 _CONTINUED = re.compile(r"\r?\n[ \t]*\+")
+# the PDKs' poly and diffusion resistor models (sky130_fd_pr__res_high_po_0p35, ppolyf_u_1k, nplus_u)
+_RESISTOR = re.compile(r"__res_(generic|x?high)_|^[np](polyf|plus)_[us]", re.I)
 _PARAMETERS = re.compile(r"\s(?:params:|\S+\s*=)", re.I)
 
 
@@ -31,8 +34,19 @@ def _mos_nets(words):
     return words[1:4]
 
 
+def _ends(words):
+    """The nets of a dummy's terminals that must be one net, or None for a device of another kind: a transistor's, or
+    the two ends of a PDK resistor (``X1 a b body model``)."""
+    mos = _mos_nets(words)
+    if mos is not None:
+        return mos
+    if words[0][0] in "Xx" and len(words) == 5 and _RESISTOR.search(words[4]):
+        return words[1:3]
+    return None
+
+
 def _off(name, nets, subckts, inside=()):
-    """Whether subcircuit ``name``, its ports on ``nets``, holds transistors and all of them are off."""
+    """Whether subcircuit ``name``, its ports on ``nets``, holds devices and all of them are dummies."""
     ports, body = subckts[name]
     if name in inside or len(ports) != len(nets):
         return False
@@ -48,7 +62,8 @@ def _off(name, nets, subckts, inside=()):
         if words[0][0] in "Xx" and called in subckts:
             off = _off(called, here[1:-1], subckts, inside + (name,))
         else:
-            off = _mos_nets(words) is not None and len(set(here[1:4])) == 1
+            ends = _ends(words)
+            off = ends is not None and len(set(here[1:1 + len(ends)])) == 1
         if not off:
             return False
         found = True
@@ -56,7 +71,7 @@ def _off(name, nets, subckts, inside=()):
 
 
 def drop(text):
-    """(``text`` without its off transistors, how many elements and calls were left out). ``text`` itself, continued lines
+    """(``text`` without its dummy devices, how many elements and calls were left out). ``text`` itself, continued lines
     included, when there are none."""
     lines = _CONTINUED.sub(" ", text).splitlines()
     subckts, current = {}, None
@@ -74,8 +89,8 @@ def drop(text):
         if not _is_comment(line) and line.lstrip()[0] in "MmXx":
             words = _plain(line)
             nets, called = [w.lower() for w in words[1:-1]], words[-1].lower()
-            mos = _mos_nets(words) if called not in subckts else None
-            if _off(called, nets, subckts) if called in subckts else mos and len({n.lower() for n in mos}) == 1:
+            ends = _ends(words) if called not in subckts else None
+            if _off(called, nets, subckts) if called in subckts else ends and len({n.lower() for n in ends}) == 1:
                 dropped += 1
                 continue
         out.append(line)

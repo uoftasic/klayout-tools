@@ -1,7 +1,7 @@
 """One KLayout library per PDK with every cell klayout-tools draws (roadmap PLT-2).
 
-    sky130_tools     GUARD_RING, VIA_STACK, CC_ARRAY, METAL_MESH, VIA_WALL, DECAP, HW_FET, PWR_FINGER
-    gf180mcu_tools   GUARD_RING, VIA_STACK, CC_ARRAY, METAL_MESH, VIA_WALL, DECAP, PWR_FINGER
+    sky130_tools     GUARD_RING, VIA_STACK, CC_ARRAY, RES_STRING, METAL_MESH, VIA_WALL, DECAP, HW_FET, PWR_FINGER
+    gf180mcu_tools   GUARD_RING, VIA_STACK, CC_ARRAY, RES_STRING, METAL_MESH, VIA_WALL, DECAP, PWR_FINGER
 
 The names follow the device libraries' (``sky130_magic``, ``gf180mcu_magic``). CC_ARRAY offers the unit cells of
 its own PDK's ``*_magic`` library only. ``register()`` is idempotent: a library is made again only when its
@@ -35,8 +35,10 @@ def cells(pdk):
     their disk cache) is left out with one logged error."""
     from .gen.pcell import GuardRingPCell, MetalMeshPCell, ViaStackPCell, ViaWallPCell
     from .matching.pcell import CCArrayPCell
+    from .matching.res_string_pcell import ResStringPCell
     out = [("GUARD_RING", GuardRingPCell(pdk)), ("VIA_STACK", ViaStackPCell(pdk)), ("CC_ARRAY", CCArrayPCell(pdk)),
-           ("METAL_MESH", MetalMeshPCell(pdk)), ("VIA_WALL", ViaWallPCell(pdk))]
+           ("RES_STRING", ResStringPCell(pdk)), ("METAL_MESH", MetalMeshPCell(pdk)),
+           ("VIA_WALL", ViaWallPCell(pdk))]
     from .power import decap_pcell
     out.append((decap_pcell.PCELL_NAME, decap_pcell.DecapPCell(pdk)))
     if pdk == "sky130A":

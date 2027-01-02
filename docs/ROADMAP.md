@@ -60,6 +60,7 @@ the pinned iic-osic-tools 2026.11 image.
 | HW_FET | Hybrid-waffle power FET: 1.8 V, 5 V, 16 V LDMOS, three runner styles | sky130A | [hw-fet.md](guide/hw-fet.md) |
 | Power analysis | `ron` (metal network, current density), `gate` (gate RC → SPICE), `sweep`; HW_FET vs PWR_FINGER comparison (provisional, see PWR-1) | sky130A | [power-analysis.md](guide/power-analysis.md) |
 | CC_ARRAY | Common-centroid arrays of any Magic device, dummies, report with mismatch estimate, balanced MOS router | sky130A; gf180mcuD spacing | [centroid.md](guide/centroid.md) |
+| RES_STRING | Resistor ladders, dividers and matched strings with taps, by hand or from the schematic | sky130A, gf180mcuD | [centroid.md](guide/centroid.md#tapped-resistor-strings-res_string-mat-7) |
 | GUARD_RING, VIA_STACK | Ring along any Manhattan outline; via stack sized by area or current | sky130A, gf180mcuD | [generators.md](guide/generators.md) |
 | Reference designs | 5T OTA (both PDKs), LDO, buck stage, Miller OTA, bandgap, mixed-signal top (sky130A); all DRC-clean and LVS-matched in both engines | sky130A, gf180mcuD | [designs/README.md](../designs/README.md) |
 | Shared core | `klayout_tools.core`: PDK lookup, overlay-layer and property-key registries, menu actions by ID, sidecar paths and I/O; every package uses it (PLT-1) | — | [unification.md](archive/unification.md#core) |
@@ -84,7 +85,7 @@ the pinned iic-osic-tools 2026.11 image.
   per-net router rules and updating the schematic's device parameters from the layout (SCH-8) are planned. Live
   R and C while routing and a native multi-gate MOS row are in the backlog. PDK migration and stretch handles are
   not planned.
-- **New generators:** VIA_WALL, DECAP_FILL, the tapped resistor string and the bandgap BJT array.
+- **New generators:** VIA_WALL, DECAP_FILL, the tapped resistor string (done) and the bandgap BJT array.
 - **Initial placement aims at a good first draft** ([design/placement.md](design/placement.md)).
 - **Upstream findings stay on hold:** they are recorded with repros, not filed.
 
@@ -204,7 +205,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | MAT-4 | Analog building blocks (diff pair, ratioed mirror, cascode, cross-coupled pair) with their own constraint entries; shielding and isolation structures | Planned | Should | 2 | MAT-2 | — |
 | MAT-5 | Mismatch estimates in the constraint checker, with variation statistics: tolerance factors, yield confidence intervals, RSS budgets, and a Pelgrom fit from a CACE Monte Carlo run where a PDK publishes no coefficients (S-11) | Partial | Should | 0.75 | MAT-2 | [centroid.md](guide/centroid.md#local-process-mismatch) |
 | MAT-6 | Bandgap BJT array: 1:N PNPs in common centroid with dummies and balanced routing | Planned | Should | 2 | — | [layout-features.md](design/layout-features.md#preliminary-to-check) |
-| MAT-7 | Tapped resistor string: unit resistors, end dummies, a tap per unit, optionally common centroid | Planned | Should | 2 | MAT-3 | [layout-features.md](design/layout-features.md#preliminary-to-check) |
+| MAT-7 | Tapped resistor string (RES_STRING): equal units with a tap between any of them, dummies, a ring, in string order over several rows or in common centroid, one or several matched strings; a schematic's resistors made into one from their nets | Done | Should | — | MAT-3 | [centroid.md](guide/centroid.md#tapped-resistor-strings-res_string-mat-7) |
 | MAT-8 | CC_ARRAY polish: trunks over the FET area as an option, readable multi-line errors, labels on every PDK | Done | Could | — | PLT-4 | [centroid.md](guide/centroid.md#routing) |
 | MAT-9 | Matched arrays from the schematic: imported transistors (selection, or the constraint file's common-centroid groups; a multiplied device, m > 1, as one letter with all its copies) replaced by one routed CC_ARRAY that the check, router, Move and LVS (dummies filtered) take as one device; split back; kept through schematic updates. sky130A, where CC_ARRAY routes; left: gf180mcuD and IHP once CC_ARRAY routes there | Done | Must | — | — | [centroid.md](guide/centroid.md#in-a-schematic-driven-layout-matched-arrays) |
 | MAT-10 | CC_ARRAY connections: one common gate, diode-connected devices, and presets for a differential pair, a current mirror, a common gate and diodes; Make matched array reads them from the schematic's nets, and an update reports an array whose connections changed | Done | Should | — | MAT-9 | [centroid.md](guide/centroid.md#routing) |
@@ -398,7 +399,7 @@ Summed from the item rows above (backlog and investigations not included):
 | PLC | 3 | — |
 | RTE | 4.25–7 | — |
 | VER | 3–4.5 | — |
-| MAT | 6.75 | — |
+| MAT | 4.75 | — |
 | GEN | 0.5 | — |
 | PWR | 6.75–9.25 | PWR-1 |
 | RTL | 6.75–8.75 | — |
@@ -408,7 +409,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 49.35–61.6** | **1.25–1.75** |
+| **Total** | **about 47.35–59.6** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

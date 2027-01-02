@@ -170,7 +170,7 @@ class TestCheck(unittest.TestCase):
             sch = os.path.join(work, "c.sch")
             constraints.save(constraints.Constraints(match=[{"devices": ["XM1", "XM2"]}]), constraints.path_for(sch))
             sidecar = {"source": {"path": sch}, "instances": {"XM1": {"kind": "mos"}, "XM2": {"kind": "mos"}}}
-            rule = "template: XM1, XM2 matched but not in one CC_ARRAY"
+            rule = "template: XM1, XM2 matched but not in one array"
             self.assertEqual(c.rules(sidecar=sidecar), {rule: 1})
             sidecar["instances"]["XM1+XM2"] = {"kind": "array", "devices": {"A": "XM1", "B": "XM2"}}
             self.assertEqual(c.rules(sidecar=sidecar), {rule: 1})        # split again: in the link, not placed

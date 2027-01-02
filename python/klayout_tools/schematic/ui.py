@@ -1317,11 +1317,14 @@ class SdlUI:
     @staticmethod
     def _describe(proposal):
         pins = ", ".join("%s %s" % kv for kv in proposal["terminals"].items())
-        return "%s\n  %s, pattern %s, %s\n  pins: %s" % (
-            proposal["name"], proposal["note"], proposal["grid"], proposal["params"]["unit_params"], pins)
+        drawn = ""              # a resistor string's note has its pattern and unit size already
+        if "unit_params" in proposal["params"]:
+            drawn = ", pattern %s, %s" % (proposal["grid"], proposal["params"]["unit_params"])
+        return "%s\n  %s%s\n  pins: %s" % (proposal["name"], proposal["note"], drawn, pins)
 
     def make_array(self, names=None, ask=True):
-        """The selected transistors (or ``names``) replaced by one matched CC_ARRAY, after showing what it will be."""
+        """The selected transistors (or ``names``) replaced by one matched CC_ARRAY, or the selected resistors by one
+        RES_STRING, after showing what it will be."""
         from . import extensions
         arrays = extensions.get("arrays")
         v, cv, ln = self._array_link()
@@ -1329,8 +1332,8 @@ class SdlUI:
             return None
         names = names or self.selected_names(v, cv)
         if len(names) < 2:
-            self.mw.message("Matched array: select two or more transistors (Shift+click), or use Make matched "
-                            "arrays from constraints", 8000)
+            self.mw.message("Matched array: select two or more transistors or resistors (Shift+click), or use "
+                            "Make matched arrays from constraints", 8000)
             return None
         try:
             proposal = arrays.propose(ln["sidecar"], names, cv.layout(), cv.cell)
@@ -1339,9 +1342,9 @@ class SdlUI:
             return None
         if ask and pya.MessageBox.question(
                 "Make matched array",
-                "Replace these devices by one routed common-centroid array?\n\n%s\n\nThe devices stay in the "
-                "schematic link; Split matched array puts them back. Edit the array with Q (pattern, unit fingers, "
-                "gaps)." % self._describe(proposal), pya.MessageBox.Yes | pya.MessageBox.No) != pya.MessageBox.Yes:
+                "Replace these devices by one routed block?\n\n%s\n\nThe devices stay in the "
+                "schematic link; Split matched array puts them back. Edit the block with Q (pattern, gaps, "
+                "dummies)." % self._describe(proposal), pya.MessageBox.Yes | pya.MessageBox.No) != pya.MessageBox.Yes:
             return None
         made = self._make_arrays(v, cv, [names], "Make matched array")
         return made[0] if made else None
