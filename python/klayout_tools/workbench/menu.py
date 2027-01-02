@@ -45,7 +45,7 @@ MANUAL_CONFIG = "klayout-tools-manual-mode"
 FOLDERS = [
     ("schematic", "Schematic", ["schematic.template", "schematic.import", "schematic.eco", "schematic.check", "schematic.live",
                                 "schematic.show", "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup",
-                                "schematic.names"]),
+                                "schematic.decap_fill", "schematic.names"]),
     ("matching", "Matched arrays", ["matching.make_array", "matching.from_constraints", "matching.split_array"]),
     ("rooms", "Rooms", ["rooms.select", "rooms.reconnect", "rooms.outlines", "rooms.copy", "rooms.make_block", "rooms.well_group",
                           "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.fold", "rooms.place_in_row"]),

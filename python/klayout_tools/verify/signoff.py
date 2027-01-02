@@ -400,13 +400,14 @@ def _for_deck(text, pdk):
 def _gf180_mim(text):
     """xschem's ``XC1 P M cap_mim_2f0fF c_width=5e-6 c_length=5e-6 m=2`` as the gf180mcuD deck reads a MIM
     capacitor: ``CC1 P M cap_mim_2f0fF W=5e-06 L=5e-06 M=2``, a C element whose plate area and perimeter the
-    deck's reader computes from W, L (metres) and M."""
+    deck's reader computes from W, L (metres) and M. Sizes may have a suffix (``17.6u``), which ngspice reads too."""
+    from klayout_tools.schematic.netlist import si
+
     def fix(m):
         name, nets, model, params = m.groups()
         p = {k.lower(): v for k, v in re.findall(r"\b(\w+)\s*=\s*(\S+)", params)}
         try:
-            w, l = float(p["c_width"]), float(p["c_length"])
-            n = float(p.get("m", "1"))
+            w, l, n = (si(v) for v in (p["c_width"], p["c_length"], p.get("m", "1")))
         except (KeyError, ValueError):
             return m.group(0)
         return "C%s %s %s W=%.12g L=%.12g M=%.12g" % (name, nets, model, w, l, n)

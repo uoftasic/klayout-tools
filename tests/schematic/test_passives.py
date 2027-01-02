@@ -50,6 +50,17 @@ class TestMaps(unittest.TestCase):
                          "cap_mim_2p0fF")
 
 
+class TestReference(unittest.TestCase):
+    def test_gf180_mim_sizes(self):
+        """The deck's MIM element from either way to write a size."""
+        from klayout_tools.verify.signoff import _for_deck
+        for w, l in (("17.6u", "5u"), ("17.6e-6", "5e-06")):
+            got = _for_deck("XC1 P M cap_mim_2f0fF c_width=%s c_length=%s m=6\n" % (w, l), "gf180mcuD")
+            self.assertEqual(got.split()[:4] + got.split()[-1:], ["CC1", "P", "M", "cap_mim_2f0fF", "M=6"])
+            self.assertAlmostEqual(float(got.split("W=")[1].split()[0]), 17.6e-6, 12)
+            self.assertAlmostEqual(float(got.split("L=")[1].split()[0]), 5e-6, 12)
+
+
 class _Placed(unittest.TestCase):
     PDK = None
 

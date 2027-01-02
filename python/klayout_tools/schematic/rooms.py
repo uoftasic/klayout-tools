@@ -206,7 +206,8 @@ def fit(layout, top, sidecar, paths=None, margin=MARGIN):
 
 
 def placement(layout, top, sidecar):
-    """[(device, message, DBox)]: devices not inside their own room, and devices inside a room not theirs."""
+    """[(device, message, DBox)]: devices not inside their own room, and devices inside a room not theirs (but for the
+    top's own decap blocks, which may fill a room's free space: ``power.fill``)."""
     from .importer import instances_by_name
     rooms = read(layout, top)
     if not rooms:
@@ -220,6 +221,8 @@ def placement(layout, top, sidecar):
         own = name if name in rooms else next((p for p in rooms if name.startswith(p + "/")), None)
         if own is not None and not (rooms[own]["box"].contains(b.p1) and rooms[own]["box"].contains(b.p2)):
             out.append((name, "outside its room %s" % own, b))
+        if own is None and sidecar["instances"].get(name, {}).get("cell") == "DECAP":
+            continue
         for p, r in rooms.items():
             if p != own and (r["box"] & b).area() > 1e-6:
                 out.append((name, "inside room %s" % p, b))

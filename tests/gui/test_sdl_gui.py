@@ -66,7 +66,7 @@ class TestSdlGui(unittest.TestCase):
                 ["Schematic", ["New layout from template...", "Import schematic...",
                                "Update from schematic (ECO)...", "Check connectivity",
                                "Live connectivity", "Show connectivity", "Clear flight lines", "Show selection in xschem", "Follow xschem selection",
-                               "Device setup…", "Show device names"]],
+                               "Device setup…", "Fill area with decaps…", "Show device names"]],
                 ["Matched arrays", ["Make matched array from selection", "Make matched arrays from constraints",
                                     "Split matched array"]],
                 ["Rooms", ["Select room", "Reconnect room after a move", "Show room outlines", "Copy room...", "Make block from room",
@@ -103,7 +103,7 @@ class TestSdlGui(unittest.TestCase):
             # every menu action is registered by ID (core.actions); the sidebar and this test use the IDs
             self.assertEqual(notes["actions"], sorted([
                 "schematic.template", "schematic.import", "schematic.check", "schematic.locate_short", "schematic.locate_open", "schematic.live", "schematic.eco",
-                "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup", "schematic.names", "schematic.show", "rooms.outlines", "rooms.select", "rooms.reconnect", "rooms.copy", "rooms.make_block",
+                "schematic.clear", "schematic.xprobe", "schematic.xfollow", "schematic.device_setup", "schematic.decap_fill", "schematic.names", "schematic.show", "rooms.outlines", "rooms.select", "rooms.reconnect", "rooms.copy", "rooms.make_block",
                 "rooms.well_group", "rooms.place_again", "rooms.fit", "rooms.abut", "rooms.chain", "rooms.fold", "rooms.place_in_row",
                 "matching.make_array", "matching.from_constraints", "matching.split_array",
                 "rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",

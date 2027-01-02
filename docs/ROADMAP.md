@@ -216,7 +216,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 |---|---|---|---|---|---|---|
 | GEN-1 | METAL_MESH: staggered slits inside a single metal polygon with edge and via connections preserved, or strips joined by vias across metals. The selection tool saves editable settings in the GDS. KLayout and Magic metal checks and net extraction cover both PDKs | Done | Should | — | — | [generators.md](guide/generators.md#metal_mesh) |
 | GEN-2 | VIA_WALL along an outline (done: the PCell in both libraries on a p-tap or n-tap ring or none, one or two rows, openings per metal, Generators > Via wall around selection; DRC-clean in both decks on both PDKs; left: measuring the coupling it removes with kpex, and openings offered by the Route tool) | Partial | Should | 0.5 | — | [layout-features.md](design/layout-features.md#via-wall-via_wall) |
-| GEN-3 | DECAP_FILL as one block, with its equivalent device written back to the schematic (done: DECAP, a transistor or MIM decap of the schematic with its m copies and straps as one block on both PDKs, clean in both decks, matching in both LVS engines, chosen in Schematic > Device setup; left: filling an area or a room's free space, the write-back through xschem) | Partial | Should | 3 | — | [generators.md](guide/generators.md#decap), [layout-features.md](design/layout-features.md#decoupling-capacitor-filler-decap_fill) |
+| GEN-3 | DECAP_FILL as one block, with its equivalent device written back to the schematic: DECAP, a transistor or MIM decap of the schematic with its m copies and straps as one block on both PDKs, clean in both decks, matching in both LVS engines, chosen in Schematic > Device setup; Schematic > Fill area with decaps fills the free part of an area or a room and adds the devices to the xschem sheet, proven by xschem's netlist before it is written | Done | Should | — | — | [generators.md](guide/generators.md#filling-an-empty-area), [layout-features.md](design/layout-features.md#decoupling-capacitor-filler-decap_fill) |
 
 ### PWR: Power devices and analysis
 
@@ -379,7 +379,7 @@ Not scheduled. An item moves into a workstream when it is needed.
   ([§4](design/layout-features.md#4-moving-a-layout-to-another-pdk)). Re-placing and re-routing on another PDK is
   covered by PDK-2 and the generators.
 - **PCell stretch handles and layout-to-schematic parameter sync** ([§8](design/layout-features.md#8-smaller-items)).
-  DECAP_FILL's write-back of its equivalent device (GEN-3) is the one exception.
+  The decap filler, which adds its devices to the schematic (GEN-3), is the one exception.
 - **Foundry-grade EM signoff:** the open PDKs publish no EM limits. PWR-4 reports against limits given as
   inputs.
 - **Field-solver extraction while editing:** live figures stay estimates, and accurate C comes from kpex.
@@ -399,7 +399,7 @@ Summed from the item rows above (backlog and investigations not included):
 | RTE | 7.5–10.25 | — |
 | VER | 3–4.5 | — |
 | MAT | 6.75 | — |
-| GEN | 4.5 | — |
+| GEN | 0.5 | — |
 | PWR | 6.75–9.25 | PWR-1 |
 | RTL | 6.75–8.75 | — |
 | SIM | 2 | — |
@@ -408,7 +408,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 56.6–68.85** | **1.25–1.75** |
+| **Total** | **about 52.6–64.85** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

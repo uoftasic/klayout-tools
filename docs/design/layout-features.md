@@ -15,7 +15,7 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 | 8 | Update schematic from layout planned (SCH-8); stretch handles not planned | — |
 | 9 | Done ([schematic.md](../guide/schematic.md#standard-cells)) | SCH-4 |
 | VIA_WALL | Planned | GEN-2 |
-| DECAP_FILL | Partial: a schematic decap as one block ([DECAP](../guide/generators.md#decap)), chosen in Device setup; filling free space and the write-back planned | GEN-3 |
+| DECAP_FILL | Done: a schematic decap as one block ([DECAP](../guide/generators.md#decap)), and an empty area [filled](../guide/generators.md#filling-an-empty-area) with decaps that go to the schematic too | GEN-3 |
 | Bandgap BJT array | Planned | MAT-6 |
 | Tapped resistor string | Planned | MAT-7 |
 | Other preliminary generators | Backlog | — |
@@ -448,6 +448,13 @@ base (and its type: p-tap, or n-tap with optional deep n-well, as GUARD_RING alr
 **Realistic:** yes, about 2 weeks. It is GUARD_RING plus VIA_STACK's stack table along an outline.
 
 ### Decoupling-capacitor filler (`DECAP_FILL`)
+
+**As built** ([guide](../guide/generators.md#filling-an-empty-area)): simpler than the plan below. Each block is one
+ordinary device of the PDK in the schematic (`m` fingers or units) instead of a generated subcircuit and symbol, so
+nothing new has to be netlisted or compared. The devices are added to the `.sch` file, not through a running xschem:
+xschem need not be open, the file is proven by a netlist first, and a running xschem is asked for unsaved changes and
+told to reload. Not built: filling again in place after a change, MOS and MIM in one step (run it twice), and the
+series resistance in the dialog (`decap.esr` gives it from a script). The plan, kept for its reasons:
 
 #### In use
 

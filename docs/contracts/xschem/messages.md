@@ -60,6 +60,20 @@ The answer is the hierarchy path (`.` at the top, `.x1.` inside `x1`), a line `#
 highlighted nets, then one line `<instance><TAB><lab>` per selected instance (`lab` is empty for a device).
 `selected_set` gives a vector instance as drawn (`{M5[1:0]}`, checked in xschem 3.4.8RC).
 
+Before klayout-tools adds devices to a sheet's file (`schematic.sheet`, the decap filler), it asks whether the sheet is
+open with unsaved changes, in one line:
+
+```tcl
+set o "[xschem get schname]\n[xschem get modified]";
+for {set i 0} {$i < [xschem get currsch]} {incr i} {append o "\n#up\t" [xschem get schname $i]};
+append o "\n" [xschem tab_list]; set o
+```
+
+The answer is the path of the sheet shown, `0` or `1` for unsaved changes in it, a line `#up<TAB><path>` per sheet above
+it in the hierarchy, and one line `<window> {<path>}` per tab. klayout-tools writes the file only when the sheet is not
+open, or is the one shown with `0`; then it sends `xschem reload` (answer ignored) after writing. Checked with xschem
+3.4.8RC.
+
 ### What xschem-tools must keep working
 
 * The server stays on the port KLayout uses, and the subcommands above keep the answers shown. xschem-tools

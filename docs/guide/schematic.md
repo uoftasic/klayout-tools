@@ -188,6 +188,10 @@ could draw (`many_copies`).
 
 `schematic.device_setup.Setup` is the same without the dialog.
 
+**Schematic > Fill area with decaps…** fills an empty part of the layout with decoupling capacitors and adds them to the
+xschem sheet: [Filling an empty area](generators.md#filling-an-empty-area). It is the one tool that writes to a
+schematic.
+
 **Schematic > Show device names** (a toggle) writes each linked device's schematic name (`x1/XM3`) on it, sized
 to the device, and keeps it there as devices move. It is a marker, not a shape: nothing goes in the layout.
 

@@ -148,6 +148,10 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Device setup… with decaps** (GEN-3): pick a MIM capacitor or a transistor wired as a decap, press Suggest a
   shape, then change Rows and W : H and read the last column; OK draws it where the copies were. The dialog's columns
   should all be readable without widening it.
+- [ ] **Fill area with decaps…** (GEN-3): with the sheet open in xschem, draw a ruler over an empty area of its layout
+  and open the dialog; change the capacitor and the capacitance and watch the green boxes. Add: xschem should show the
+  new symbols below the drawing by itself, and the layout the blocks with flight lines to the supplies. Then move a
+  symbol in xschem without saving and try again: it should refuse and say why.
 - [ ] **PWR_FINGER rows and grid** (PWR-14): drawing, redraw and the grid error are right. The form's result
   line names the rows and the grid ("20 fingers of 20.000 um and 4 rows, met3/met4 grid of 2 um, …"); check
   it in the form.
