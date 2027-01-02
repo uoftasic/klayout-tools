@@ -216,6 +216,42 @@ supplies clean in both decks, every run and corner of it dragged and its devices
 buck routes all 66 connections with 2 µm supplies in about 20 s instead of 14 s, clean in both sky130A decks. Before,
 such a width left 8 of the LDO's 9 supply connections open.
 
+## Trunks
+
+**klayout-tools > More tools > Route > Trunk with taps** draws a supply line in two clicks and joins every pin of its net
+to it (RTE-7, `route/trunk.py`).
+
+| Do | What happens |
+|---|---|
+| Click | The line starts there. The first time, the net is that of the metal under the cursor; on empty space you are asked, with the nets that have a width first. `N` chooses another net |
+| Move | The line follows straight across or up, in its metal's colour, with a dashed line from each piece of the net that will be joined. Red: something is in the way, and the status bar says what |
+| Click again | Draws the line and its taps, in one undo step. On red nothing is drawn |
+| Shift+click a wire | Joins the pins of its net to that wire, which can have corners. A wire on no pin yet gets the chosen net |
+| `1` to `6` | The line on that metal, also one the router leaves out by itself (met4 and met5, metal4 and metal5), up to the layout's highest. The same key again: by direction (across on met3, up on met2) |
+| `[` `]` | The line narrower or wider; the taps keep the net's width |
+| Right click, Esc | Cancel the line; then back to Select |
+
+The line and the taps are as wide as the net's [rule](#net-rules) or the route width, whichever is more, and a tap gets
+narrower where it does not fit. Every piece of the net (pins that are joined already count as one) gets a tap of its own,
+the nearest first, and each ends on the trunk itself and not on another tap, so that one pin's current does not run
+through another's wire. A piece with no such way is joined to the nearest wire of the net; one with no way at all stays
+open, and the status bar names its pin and the reason.
+
+Trunks can be drawn before or after **Route all**; a line can't cross wires of other nets on its own metal. The trunk
+and its taps are ordinary wires: **Drag Segment** moves the trunk with the taps on it, and **Unroute** takes either
+out. Guard rings that no pin is on are not joined; **Reconnect floating rings** does that.
+
+```python
+from klayout_tools.route import trunk
+t = trunk.Trunk(layout, cell, sidecar, table, "VDD", rules=rules)
+result = t.draw(t.line("met3", db.DPoint(0, 30), db.DPoint(60, 30)))          # .taps, .others, .failed
+```
+
+Checked (`tests/route/test_trunk.py`, `tests/gui/test_trunk_gui.py`): 2 µm supply trunks on the OTA on both PDKs, also
+on the two top metals, with the rest routed by Route all, clean in both decks; a trunk dragged with its taps; lines
+across other nets, and pins with no way out, refused or named. The buck's 34 supply pieces are tapped in about 6 s, and
+it and the LDO are clean in both sky130A decks.
+
 ## Maze routing to a destination
 
 **Maze to destination** previews two maze-routed legs around a movable waypoint. The first runs from
@@ -388,7 +424,7 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
   further (`maze.RETRY_FACTOR`), and stops after three such searches in vain (`maze.RETRY_FAILURES`; up to about
   25 s each on a small sky130A cell). A plain hover over a spot no wire can reach fails at once. A profile of what
   else grows with the design (S-17) comes next.
-* A trunk drawn by hand with every pin of its net tapped onto it, and shields (RTE-7). Widths from a net's current.
+* Shields (RTE-7). Widths from a net's current.
 * 45° bends in the router (Ctrl, Route all), in Drag Segment and in Unroute connection.
 * Differential and paired routing, symmetric routes.
 * Long connections across big designs are slow (the buck's 66 connections take 32 s); the grid could be

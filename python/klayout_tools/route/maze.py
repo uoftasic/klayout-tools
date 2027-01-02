@@ -94,6 +94,7 @@ class _Layer:
     cost: tuple
     w_min: int = 0      # the layer's minimum width (width checks)
     hole: float = 0.0   # the minimum area of a hole in the metal, um2 (0: no rule)
+    near: bool = False  # ``s_wide`` also between metal that is no farther than it from wide metal
 
     @property
     def wide_wire(self):
@@ -161,7 +162,8 @@ def layer_rules(table, name, dbu):
     wide, area, hole = (table.rules.get(name + key) for key in ("_s_wide", "_area", "_hole_area"))
     return _Layer(name, int(round(w / dbu)), int(round(s / dbu)), int(round((wide.value if wide else s) / dbu)),
                   int(round(wide.wide / dbu)) if wide else 1 << 40, area.value if area else 0.0,
-                  COST.get(name, (1.0, 1.0)), int(round(w / dbu)), hole.value if hole else 0.0)
+                  COST.get(name, (1.0, 1.0)), int(round(w / dbu)), hole.value if hole else 0.0,
+                  bool(wide and wide.near))
 
 
 def mim_rules(table, dbu):
@@ -216,6 +218,7 @@ class Router:
         self._net_plates = []
         self._plates_off = True            # keep the net's wires off its own plates too (``route_to``)
         self._cut_names = {c for _, c, _ in table.connect if c in table.layers}
+        self._onto = None            # {layer name: Region}: where the route being searched may end (``route_to``)
         self.crowding = 0            # what wire next to another net's contact costs more per um (``_near_contacts``)
         self.extract()
 
@@ -452,12 +455,13 @@ class Router:
         return self.route_to(a, [b], net_name, insert, focus=focus, max_cells=max_cells, width=width, limit=limit)
 
     def route_to(self, a, targets, net_name="", insert=False, focus=None, max_cells=MAX_CELLS, width=None,
-                 limit=MAX_EXPAND):
+                 limit=MAX_EXPAND, onto=None):
         """A Route from terminal ``a``'s piece of the net to the nearest piece holding one of ``targets``
         (terminals of the same net) other than ``a``'s own. A flight line's ``focus`` points seed the
         first search window. Each search can land anywhere on the pieces within that window. ``width``: this
         route's wire width (um), else the router's (``set_width``). ``max_cells`` and ``limit`` bound grid
-        memory and total A* expansions across window escalations and retries."""
+        memory and total A* expansions across window escalations and retries. ``onto`` ({layer name: Region}): end
+        only on this metal of the targets, such as a trunk (``trunk``)."""
         if max_cells is None:
             max_cells = MAX_CELLS
         if limit is None:
@@ -466,7 +470,7 @@ class Router:
             kept = self.width
             self.set_width(width)
             try:
-                return self.route_to(a, targets, net_name, insert, focus, max_cells, limit=limit)
+                return self.route_to(a, targets, net_name, insert, focus, max_cells, limit=limit, onto=onto)
             finally:
                 self.set_width(kept)
         na = self._net(a)
@@ -489,6 +493,7 @@ class Router:
         # A net reaches its own MIM bottom plate by the capacitor cell's contacts, on another layer, where a landing
         # cannot leave a jog at the plate; on the plate's own metal only when there is no such route.
         passes = [True] if self.no_capacitors() else [True, False]
+        self._onto = onto
         for plates_off, (span, k) in ((off, s) for off in passes for s in spans):
             if best is not None and not plates_off:
                 break
@@ -570,7 +575,8 @@ class Router:
             return [Rule(self.width)]
         rule = rule or Rule()
         width = max(rule.width or 0.0, self.width or 0.0)
-        least = max(layer.w_min for layer in self.layers) * self.ly.dbu
+        mins = [layer.w_min for layer in self.layers]           # a thick top metal's leaves the others their steps
+        least = max(w for w in mins if w <= 3 * min(mins)) * self.ly.dbu
         out = [Rule(width * part, rule.spacing, rule.vias) for part in TAPER if width * part > least * 1.1]
         if apart or rule.vias > 1:
             out.append(Rule(None, rule.spacing, rule.vias))
@@ -777,6 +783,12 @@ class Router:
     def _route_in(self, na, nbs, window, net_name, budget, levels):
         L, V = self.layers, self.vias
         wire, via, start, goal, own, others = self._prepare([na], nbs, window)
+        if self._onto is not None:
+            goal[:] = False
+            for z, layer in enumerate(L):
+                there = self._onto.get(layer.name)
+                if there is not None:
+                    self._ends(goal[z], there & db.Region(window), layer.w // 2)
         self.own_plates = db.Region()
         if self._plates_off:
             for z, mim, caps in self._net_plates:
@@ -1219,7 +1231,8 @@ class Router:
 
     def _near_wide(self, layer, metal, new):
         """[EdgePair]: where wide parts of the Region ``metal`` have other metal closer than their spacing, at
-        the shapes ``new``. One net's metal counts too: the decks measure notches the same way."""
+        the shapes ``new``. One net's metal counts too: the decks measure notches the same way. With the layer's
+        ``near`` rule, also where the metal round a wide part is closer to itself (sky130A's met2.3a)."""
         if layer.s_wide <= layer.s or new.is_empty():
             return []
         reach = layer.s_wide + layer.wide           # so far out, a part that is wide near ``new`` still is
@@ -1232,6 +1245,9 @@ class Router:
         wide = edges & broad.edges()
         pairs = list(wide.separation_check(edges - wide, layer.s_wide, False, metric).each())
         pairs += wide.space_check(layer.s_wide, False, metric).each()
+        if layer.near:
+            beside = (near & broad.sized(layer.s_wide)) - broad
+            pairs += (edges & beside.edges()).space_check(layer.s_wide, False, metric).each()
         return [ep for ep in pairs if not new.interacting(db.Region(ep.bbox().enlarged(1, 1))).is_empty()]
 
     def _small_holes(self, layer, metal, new):

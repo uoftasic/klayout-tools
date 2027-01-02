@@ -30,6 +30,7 @@ class Rule:
     kind: str = None
     on: tuple = ()
     wide: float = None           # space probes: width of the two shapes (wide-metal rules)
+    near: bool = False           # wide-metal rules: also between metal no farther than this from a wide shape (Magic)
     size: float = None           # enc probes: size of the inner square
     note: str = ""
     probe_ids: tuple = field(default=())   # deck categories that report it, when they differ from ``rule``

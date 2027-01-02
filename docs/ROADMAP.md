@@ -160,7 +160,7 @@ At least one end-to-end tutorial ships with each milestone (DOC-1).
 | RTE-4 | Keep routing after a PCell's contacts change: reconnect affected branches to valid contacts on the same net, flag what needs manual repair | Done | Should | — | — | [routing.md](guide/routing.md#reconnect-changed-devices) |
 | RTE-5 | Whole-net unroute and ECO rip-up | Done | Should | — | — | [routing.md](guide/routing.md#unroute-a-whole-net-and-the-rip-up-after-an-eco) |
 | RTE-6 | VIA_STACK arrays for wide wires; a faster grid for long connections | Planned | Should | 1–2 | — | — |
-| RTE-7 | Per-net router rules: width, spacing, via count, pin-to-trunk; shields partly (done: width, spacing to other nets and cuts per via from the constraint file's net classes, edited in Route > Net rules, followed by Route all and every other routed connection; a wire steps down to the minimum only where it does not fit, such as at device pins; clean in both decks on both PDKs; left: a trunk with every pin tapped onto it, shields) | Partial | Should | 2.5 | — | [routing.md](guide/routing.md#net-rules), [layout-features.md §6](design/layout-features.md#6-router-rules-per-net-and-pin-to-trunk-routing) |
+| RTE-7 | Per-net router rules: width, spacing, via count, pin-to-trunk; shields partly (done: width, spacing to other nets and cuts per via from the constraint file's net classes, edited in Route > Net rules, followed by Route all and every other routed connection; a wire steps down to the minimum only where it does not fit, such as at device pins; clean in both decks on both PDKs; Trunk with taps draws a supply line in two clicks, on any metal, and joins every pin of its net to it; left: shields) | Partial | Should | 1 | — | [routing.md](guide/routing.md#net-rules), [layout-features.md §6](design/layout-features.md#6-router-rules-per-net-and-pin-to-trunk-routing) |
 | RTE-8 | Minimum area on unrouted gate pads | Done | Should | — | — | [routing.md](guide/routing.md#small-metal) |
 | RTE-9 | Paired and differential routing with length matching | Planned | Could | 1–2 | RTE-7 | — |
 | RTE-10 | Drag route segments: move a straight run of a routed wire across itself with its neighbours stretching, end jogs, lining up and merging with a parallel run, corner flip, splitting a run; the wires that land on it and the port labels go along; redrawn through the router's clean-up and checks from the centreline recorded with each leg, or read from the shapes of a wire without a record | Done | Should | — | — | [routing.md](guide/routing.md#drag-segment) |
@@ -396,7 +396,7 @@ Summed from the item rows above (backlog and investigations not included):
 |---|---|---|
 | SCH | 3–3.5 | — |
 | PLC | 3 | — |
-| RTE | 5.75–8.5 | — |
+| RTE | 4.25–7 | — |
 | VER | 3–4.5 | — |
 | MAT | 6.75 | — |
 | GEN | 0.5 | — |
@@ -408,7 +408,7 @@ Summed from the item rows above (backlog and investigations not included):
 | REF | 3.75 | REF-1 |
 | TPO | 0.1 | — |
 | DOC | 2 | — |
-| **Total** | **about 50.85–63.1** | **1.25–1.75** |
+| **Total** | **about 49.35–61.6** | **1.25–1.75** |
 
 The total includes the scope decisions above (IHP SG13G2 as a third PDK, HW_FET on every PDK, the RTL
 workstream, the layout-editor features, the new generators and the TPO workstream). Besides the coding, the pace is set by

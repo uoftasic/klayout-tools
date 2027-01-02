@@ -1386,8 +1386,9 @@ _factory = None
 _unroute_factory = None
 _move_factory = None
 _drag_factory = None
+_trunk_factory = None
 # menu item name -> core.actions ID
-ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "maze_destination": "route.maze_destination",
+ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "trunk": "route.trunk", "maze_destination": "route.maze_destination",
               "unroute_branch": "route.unroute_branch", "unroute_connection": "route.unroute_connection", "unroute_shorted": "route.unroute_shorted",
               "move_routed": "route.move_routed", "drag_segment": "route.drag_segment", "remove_stubs": "route.remove_stubs",
               "reconnect_rings": "route.reconnect_rings", "reconnect_changed": "route.reconnect_changed",
@@ -1402,9 +1403,10 @@ def install(schematic_ui):
     workbench passes it, so route needs no UI module of another package."""
     from .drag_ui import TOOL as DRAG_TOOL, DragFactory
     from .move_ui import TOOL as MOVE_TOOL, MoveFactory
+    from .trunk_ui import TOOL as TRUNK_TOOL, TrunkFactory
     from . import native_ui
 
-    global _factory, _unroute_factory, _move_factory, _drag_factory, _schematic_ui
+    global _factory, _unroute_factory, _move_factory, _drag_factory, _trunk_factory, _schematic_ui
     _schematic_ui = schematic_ui
     s = _sdl()
     if s is None or _factory is not None:
@@ -1413,12 +1415,14 @@ def install(schematic_ui):
     _unroute_factory = UnrouteFactory()
     _move_factory = MoveFactory(_plugins)
     _drag_factory = DragFactory(_plugins)
+    _trunk_factory = TrunkFactory(_plugins)
     hooks = native_ui.install(s)
     shade.install(lambda: [hooks.shade_again()] +
                   [p.shade_again() for p in _plugins if p.mode == TOOL and not p.view.destroyed()])
     mw = pya.Application.instance().main_window()
     for name, title, shortcut, cb in (("route_tool", "Route tool", None, lambda view: view.switch_mode(TOOL)),
                                       ("route_all", "Route all flight lines", "Ctrl+Alt+R", route_all),
+                                      ("trunk", "Trunk with taps", None, lambda view: view.switch_mode(TRUNK_TOOL)),
                                       ("route_width", "Route width...", None, ask_route_width),
                                       ("routing_order", "Routing order...", None, routing_order),
                                       ("net_rules", "Net rules...", None, net_rules),

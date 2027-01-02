@@ -13,6 +13,9 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
   Route all: the supplies should be wide and narrow only at the pins, and the status bar should say how much is under the
   rule. Look at the steps at the pins: are they where you would put them? Then start a supply wire by hand, and move a
   device with its wires. Lead: `maze.TAPER` and `TAPER_COST` for the steps and the way round.
+- [ ] **Trunk with taps** (RTE-7, More tools > Route): in a placed cell, draw a VDD trunk above and a VSS trunk below, one
+  of them on metal 4 or 5, then Route all. Is the metal it picks by direction the one you want, are the taps where you
+  would put them, and does the preview keep up in a large cell? Lead: `trunk.Trunk.layer_for`, `trunk_ui.preview`.
 - [ ] **Reconnect changed devices** (RTE-4, More tools > Route): in a routed cell, change a transistor's W, L or fingers in
   its dialog and run it with nothing selected: the wires at that device are drawn again, the others stay, the status
   bar reads well, one Undo takes it back. Try a device moved with KLayout's own Move, one that grows into its neighbour
