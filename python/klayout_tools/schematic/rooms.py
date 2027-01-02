@@ -424,14 +424,14 @@ def joined_across(layout, top, sidecar, table, path):
     return sorted(both - open_across)
 
 
-def reconnect(layout, top, sidecar, table, path, width=None, nets=None):
+def reconnect(layout, top, sidecar, table, path, width=None, nets=None, rules=None):
     """After room ``path`` was moved with its wires (Select room, then KLayout's Move): the nets that cross its
     edge joined again: each flight line between a terminal of the room and one outside it is routed, as Route all
     does, then the router's wires left hanging near the room are removed (``stubs.remove``). Flight lines with both
     ends inside or both outside are left alone. ``nets``: only these (``joined_across`` before the move), so a net
-    that never crossed the edge is not routed now.
+    that never crossed the edge is not routed now. ``width`` (um) and ``rules`` (the nets' own) as in Route all.
     Returns {"nets": [...], "routes": n, "failed": [(net, why)], "removed": n}."""
-    return extensions.get("reconnect_room")(layout, top, sidecar, table, path, width=width, nets=nets)
+    return extensions.get("reconnect_room")(layout, top, sidecar, table, path, width=width, nets=nets, rules=rules)
 
 
 # -- a room made into a block cell ---------------------------------------------------------------------------

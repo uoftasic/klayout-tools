@@ -12,7 +12,7 @@ from klayout_tools.schematic.check import check
 from . import maze, stubs
 
 
-def reconnect(layout, top, sidecar, table, path, width=None, nets=None):
+def reconnect(layout, top, sidecar, table, path, width=None, nets=None, rules=None):
     """``schematic.rooms.reconnect``: route each flight line between room ``path`` and the rest of the cell,
     shortest first, then remove the router's wires left hanging near the room.
     Returns {"nets": [...], "routes": n, "failed": [(net, why)], "removed": n}."""
@@ -28,7 +28,7 @@ def reconnect(layout, top, sidecar, table, path, width=None, nets=None):
     if not todo:
         return out
     # the flight lines between the room and the rest of the cell, shortest first, checking again after each
-    router = maze.Router(layout, top, table, width=width)
+    router = maze.router_of(layout, top, sidecar, table, width=width, rules=rules, taper=True)
     routes, tried = [], set()
     while todo:
         _, net, a, b, p, q = todo[0]

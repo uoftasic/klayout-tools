@@ -644,11 +644,16 @@ class SdlUI:
         from klayout_tools import pdk as pdk_rules
         table = pdk_rules.get(ln["pdk"])
         nets = self._room_joined.get((id(ly), cell.cell_index(), path))
+        try:
+            rules = extensions.get("net_rules")(ln["sidecar"], ln.get("layout") or self._path(cv))
+        except ValueError as e:                 # a constraint file with mistakes
+            self._error("Reconnect room", str(e))
+            return None
         v.transaction("Reconnect room %s" % path)
         try:
             with working("Reconnecting room %s" % path):
                 width = extensions.get("route_width")()
-                rep = rooms.reconnect(ly, cell, ln["sidecar"], table, path, width=width, nets=nets)
+                rep = rooms.reconnect(ly, cell, ln["sidecar"], table, path, width=width, nets=nets, rules=rules)
         finally:
             v.commit()
         res = self.check(show_browser=False)

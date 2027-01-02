@@ -22,6 +22,11 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   [Rust verification guide](docs/guide/live-drc.md#experimental-rust-checks)
 - **Live RustDRC** rechecks the active cell in the background after edits settle.
   RustDRC markers appear in the Live DRC database and the sidebar. [Live DRC guide](docs/guide/live-drc.md#experimental-rust-checks)
+- **Net rules…** gives nets a width, a spacing to other nets and a number of cuts per via, by class, kept in the
+  schematic's constraint file; Route all, Ctrl+click, Shift+click and the reconnect commands follow them (RTE-7). A wide
+  wire now gets narrower where it does not fit, mostly at device pins, instead of failing: 2 µm supplies route on the
+  reference OTA, LDO and buck. ([guide](docs/guide/routing.md#net-rules))
+- **Move with routing** moves devices on wide wires, which it mostly refused (RTE-11).
 - **DECAP** draws a decoupling capacitor of the schematic, `m` transistors or MIM capacitors, as one block with its
   supply straps and two pins, in the shape asked for, on sky130A and gf180mcuD (GEN-3). It matches the schematic as it
   is, a MIM block can go over a transistor block, and the form shows the capacitance. **Device setup… > Device types**

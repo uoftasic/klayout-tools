@@ -29,6 +29,14 @@ clean-up are sized from it, a wire as wide as a layer's wide-metal threshold kee
 everything, and a layer change gets the largest via array that fits the narrower of the two wires (VIA_STACK's
 fit, and the array spacing where the PDK has one). Width checks keep the layer's minimum.
 
+Rules by net (RTE-7): ``Router(rules={net: rules.Rule})`` gives a net its width, its spacing to other nets and its cuts
+per via. Device pins are often narrower, or closer together, than such a wire, so it is drawn to the rule where there
+is room and steps down to the minimum where there is not (``_levels``): the search runs on the nodes the thinnest wire
+may use and pays more where the full one does not fit, and each stretch is drawn at the widest level that is free
+along it. ``Router(taper=True)`` does the same for ``width``, which otherwise is kept all the way or refused.
+``Route.narrow`` says how much of the wire is under its rule. Each stretch is a leg of the route's branch with its own
+width.
+
 After the search: gaps narrower than the spacing between the new metal and
 the net's own (notches, also corner to corner) are filled. A route starts and ends where its wire
 fits inside the metal it lands on; on metal narrower than the wire it may
@@ -51,6 +59,7 @@ from klayout_tools.pdk import ROUTING_LAYERS as DEFAULT_LAYERS
 
 from . import halo, slant
 from .branches import Branch, ownership
+from .rules import Rule
 
 # cost per um along x and along y
 COST = {"li": (4.0, 4.0), "met1": (1.5, 1.5), "met2": (3.0, 1.0), "met3": (1.0, 3.0), "met4": (3.0, 1.0),
@@ -66,6 +75,8 @@ RIP_ROUNDS = 8         # Route all takes the wires around a failed flight line o
 RIP_EXPAND = 60_000    # with short searches: another order finds more than a longer search
 RIP_CROWDING = 1.0     # and a step that closes in another net's contact costing this much more per um
 RIP_FAILURES = 3       # and stops after this many flight lines it could not help so
+TAPER = (1.0, 0.7, 0.45, 0.25)  # the widths a wire steps down through to the minimum, as parts of its own
+TAPER_COST = 3.0       # what a wire narrower than its rule costs more per um, at most (``Router._taper_cost``)
 
 
 class NoRoute(RuntimeError):
@@ -130,13 +141,17 @@ class Route:
 
     landings: tuple = ()  # actual first and last grid points (um)
     width: float = None   # um, when routed wider than the minimum (RTE-11)
+    narrow: float = 0.0   # um of wire under the net's rule: narrower, or closer to other nets
+    single: int = 0       # vias with fewer cuts than the rule asks for
+    legs: list = None     # [(shapes, width, centreline)] of a wire that changes its width
     centreline: list = field(default_factory=list)   # [(layer name, x, y)] dbu: corners and vias (RTE-10)
 
     branch: tuple = None  # (order, uid) of the shapes inserted last (``branches``)
 
     def insert(self, layout, cell, table):
         branch = Branch(layout, cell, table)
-        branch.insert(self.shapes, self.width, self.centreline)
+        for leg in self.legs or [(self.shapes, self.width, self.centreline)]:
+            branch.insert(*leg)
         self.branch = (branch.order, branch.uid)
 
 
@@ -167,7 +182,8 @@ def _closer(a, b, space):
 class Router:
     """Routes connections in ``top`` (a cell of ``layout``) with the rules of ``table``."""
 
-    def __init__(self, layout, top, table, layers=None, pitch=0.05, margin=3.0, square_metals=(), width=None):
+    def __init__(self, layout, top, table, layers=None, pitch=0.05, margin=3.0, square_metals=(), width=None,
+                 rules=None, taper=False):
         self.ly, self.top, self.T = layout, top, table
         dbu = layout.dbu
         self.p = int(round(pitch / dbu))
@@ -189,6 +205,10 @@ class Router:
                                   (int(arr.wide), int(round(arr.value / dbu))) if arr else None))
         self.width = None
         self.set_width(width)
+        self.rules = {net.upper(): rule for net, rule in (rules or {}).items()}
+        self.taper = taper
+        self._terms = {}             # {NET: [Terminal]}: where the nets with a spacing of their own are (``know``)
+        self._spaced = []            # [([Region per layer], um)]: their metal (``_nets_with_spacing``)
         self.mims = mim_rules(table, dbu)
         # The capacitors whose bottom plate is on the net being wired: a wire in progress may pass them, as it can
         # still join the plate. Empty for finished wiring, which has to touch the plate or keep away.
@@ -199,9 +219,10 @@ class Router:
         self.crowding = 0            # what wire next to another net's contact costs more per um (``_near_contacts``)
         self.extract()
 
-    def set_width(self, width=None):
+    def set_width(self, width=None, cuts=1):
         """Draw wires ``width`` um wide (None: each layer's minimum). Snapped up to twice the manufacturing grid
-        so the wire's edges stay on it; a layer whose minimum is wider keeps its minimum. Returns the width set."""
+        so the wire's edges stay on it; a layer whose minimum is wider keeps its minimum. ``cuts``: at least so many
+        in a via. Returns the width set."""
         dbu, g = self.ly.dbu, self.grid
         w = None
         if width:
@@ -217,6 +238,8 @@ class Router:
                 v.n = max(1, _fit(span, v.size, v.space, max(v.enc)))
                 if v.array and v.n >= v.array[0]:         # the array spacing, then as many as fit with it
                     v.n = max(min(v.n, v.array[0] - 1), _fit(span, v.size, v.array[1], max(v.enc)))
+            while v.n * v.n < cuts:
+                v.n += 1
             v.half = (v.n * v.size + (v.n - 1) * v.pitch_space()) // 2
             v.pad = (max(v.base_pad[0], lo.w // 2, v.half + v.enc[0]),
                      max(v.base_pad[1], hi.w // 2, v.half + v.enc[1]))
@@ -233,6 +256,10 @@ class Router:
         self.l2n, self.regions = abstract.extract(self.ly, self.top, self.T)
         self._cuts = {}
         self._caps = {}
+
+    def know(self, terms):
+        """Where the nets are ({net: [Terminal]}), so that other wires keep the spacing of those that have their own."""
+        self._terms = {net.upper(): list(ts) for net, ts in terms.items()}
 
     def reach(self):
         """How far around a contact the wires count that can close it in, dbu: two wires and their spacings beside a
@@ -516,16 +543,126 @@ class Router:
             rest = (self._region(layer.name) & clip) - mine
             own.append(mine)
             others.append(rest)
-            self._obstacles(layer, rest, layer.w // 2, wire[z])
             self._ends(start[z], o_a, layer.w // 2)
             self._ends(goal[z], o_b, layer.w // 2)
+        self._mark_others(wire, via, own, others, window, clip)
+        return wire, via, start, goal, own, others
+
+    def _mark_others(self, wire, via, own, others, window, clip):
+        """Set the nodes of ``wire`` and ``via`` where the wires and vias, as wide as they are set, may not go."""
+        L, V = self.layers, self.vias
+        for z, layer in enumerate(L):
+            self._obstacles(layer, others[z], layer.w // 2, wire[z])
         for k, v in enumerate(V):
             self._obstacles(L[k], others[k], v.pad[0], via[k])
             self._obstacles(L[k + 1], others[k + 1], v.pad[1], via[k])
             for bx in self._boxes(self._region(v.cut) & clip):
                 self._keep_away(via[k], bx, v.half, v.space)
         self._mim_obstacles(window, own, wire, via)
-        return wire, via, start, goal, own, others
+
+    # ------------------------------------------------------------------ rules by net
+    def _levels(self, net_name):
+        """[Rule] a wire of net ``net_name`` is drawn with, from all its rule asks for down to the least: the last has
+        no width, spacing or cuts of its own. Just one where there is nothing to step down."""
+        rule = self.rules.get((net_name or "").upper())
+        apart = any(r.spacing for r in self.rules.values())         # its own, or that of a net it passes
+        if rule is None and not apart and not (self.taper and self.width):
+            return [Rule(self.width)]
+        rule = rule or Rule()
+        width = max(rule.width or 0.0, self.width or 0.0)
+        least = max(layer.w_min for layer in self.layers) * self.ly.dbu
+        out = [Rule(width * part, rule.spacing, rule.vias) for part in TAPER if width * part > least * 1.1]
+        if apart or rule.vias > 1:
+            out.append(Rule(None, rule.spacing, rule.vias))
+        return out + [Rule()]
+
+    def _taper_cost(self, levels):
+        """What a um of wire under the rule costs more: as much as its resistance says, up to ``TAPER_COST``."""
+        least = min(layer.w_min for layer in self.layers) * self.ly.dbu
+        return min(TAPER_COST, max(1.0, (levels[0].width or 0.0) / least - 1))
+
+    def _nets_with_spacing(self, own, net_name):
+        """[([Region per layer], um)]: the metal of the other nets that have a spacing of their own."""
+        out = []
+        for net, rule in self.rules.items():
+            if not rule.spacing or net == (net_name or "").upper():
+                continue
+            pieces = {n.cluster_id: n for t in self._terms.get(net, ()) for n in [_net_or_none(self, t)] if n}
+            metal = [self._own(list(pieces.values()), layer.name) for layer in self.layers]
+            if any(not m.is_empty() for m in metal):
+                out.append((metal, rule.spacing))
+        return out
+
+    def _free_levels(self, levels, wire, via, own, others, window):
+        """(level of each wire node, level of each via node): the index in ``levels`` of the first that is free there.
+        ``wire`` and ``via`` are the last level's nodes, set for it."""
+        L = self.layers
+        dbu = self.ly.dbu
+        last = len(levels) - 1
+        wires, vias = np.full(wire.shape, last, np.uint8), np.full(via.shape, last, np.uint8)
+        kept, crowding = self.width, self._net_plates
+        plates = self.own_plates
+        reach = max(max(l_.s_wide for l_ in L), *(int(round((r.spacing or 0) / dbu)) for r in levels))
+        for k in range(last - 1, -1, -1):
+            rule = levels[k]
+            self.set_width(rule.width, rule.vias)
+            far = reach + max([max(v.pad) for v in self.vias] + [l_.w for l_ in L]) + self.p
+            clip = db.Region(window.enlarged(far, far))
+            w, v = np.zeros(wire.shape, bool), np.zeros(via.shape, bool)
+            self._mark_others(w, v, own, others, window, clip)
+            self._mark_spacing(w, v, [others], rule.spacing)
+            for metal, um in self._spaced:
+                self._mark_spacing(w, v, [metal], um)
+            for z, mim, caps in self._net_plates if self._plates_off else ():
+                self._off_plate(z, mim, caps, w, v)
+            wires[~w & ~wire] = k
+            vias[~v & ~via] = k
+        self.set_width(kept)
+        self._net_plates, self.own_plates = crowding, plates
+        return wires, vias
+
+    def _mark_spacing(self, wire, via, metals, um):
+        """Keep wires and via pads ``um`` from ``metals`` ([[Region per layer]]), where that is more than the layer's
+        spacing."""
+        space = int(round((um or 0) / self.ly.dbu))
+        for metal in metals if space else ():
+            for z, layer in enumerate(self.layers):
+                if space <= layer.s:
+                    continue
+                for box in self._boxes(metal[z]):
+                    self._keep_away(wire[z], box, layer.w // 2, space)
+                    if z < len(self.vias):
+                        self._keep_away(via[z], box, self.vias[z].pad[0], space)
+                    if z > 0:
+                        self._keep_away(via[z - 1], box, self.vias[z - 1].pad[1], space)
+
+    def _legs(self, path, levels, wires, vias):
+        """[(level, [(z, y, x)])]: ``path`` in stretches of one level, each from the last node of the one before. A
+        stretch of wire shorter than it is wide, between narrower ones, is drawn as narrow as the wider of them."""
+        steps = [[int(vias[min(a[0], b[0]), a[1], a[2]]) if a[0] != b[0] else int(max(wires[a], wires[b])),
+                  a[0] != b[0]] for a, b in zip(path, path[1:])]
+        if not steps:
+            return [(int(wires[path[0]]), list(path))]
+        runs = []                                   # [level, is a via, first step, last step]
+        for k, (level, change) in enumerate(steps):
+            if runs and not change and not runs[-1][1] and runs[-1][0] == level:
+                runs[-1][3] = k
+            else:
+                runs.append([level, change, k, k])
+        pitch = self.p * self.ly.dbu
+        for level in range(len(levels)):            # the widest first: what it becomes may be too short as well
+            for i, run in enumerate(runs):
+                beside = [runs[j][0] for j in (i - 1, i + 1) if 0 <= j < len(runs)]
+                if (run[0] == level and not run[1] and beside and min(beside) > level
+                        and (run[3] - run[2] + 1) * pitch < (levels[level].width or 0)):
+                    run[0] = min(beside)
+        out = []
+        for level, _, first, last in runs:
+            if out and out[-1][0] == level:
+                out[-1][1].extend(path[first + 1:last + 2])
+            else:
+                out.append((level, list(path[first:last + 2])))
+        return out
 
     def _mim_obstacles(self, window, own, wire, via):
         """Keep the bottom-plate metal away from the capacitors of other nets, and cuts away from every capacitor."""
@@ -617,6 +754,27 @@ class Router:
         return out
 
     def _route(self, na, nbs, window, net_name, budget=None):
+        """The best Route in ``window``, drawn with the net's rules (``_levels``)."""
+        levels = self._levels(net_name)
+        if len(levels) == 1:
+            return self._route_in(na, nbs, window, net_name, budget, levels)
+        kept, steps = self.width, budget[0] if budget is not None else MAX_EXPAND
+        self.set_width(None)
+        try:
+            best = self._route_in(na, nbs, window, net_name, budget, levels)
+            if best.violations:                     # a clean thin wire is better than a wide one with an error
+                try:
+                    thin = self._route_in(na, nbs, window, net_name, [steps], levels[-1:])
+                except NoRoute:
+                    return best
+                if len(thin.violations) < len(best.violations):
+                    thin.narrow, thin.single = thin.length, thin.vias
+                    best = thin
+            return best
+        finally:
+            self.set_width(kept)
+
+    def _route_in(self, na, nbs, window, net_name, budget, levels):
         L, V = self.layers, self.vias
         wire, via, start, goal, own, others = self._prepare([na], nbs, window)
         self.own_plates = db.Region()
@@ -626,7 +784,11 @@ class Router:
         best = None
         index = {l_.name: z for z, l_ in enumerate(L)}
         near = self._near_contacts(others, wire.shape) if self.crowding else None
-        for _ in range(RETRIES + 1):
+        wires = vias = None
+        if len(levels) > 1:
+            self._spaced = self._nets_with_spacing(own, net_name)
+            wires, vias = self._free_levels(levels, wire, via, own, others, window)
+        for attempt in range(RETRIES + 1):
             start &= ~wire
             goal &= ~wire
             if not start.any() or not goal.any():
@@ -638,13 +800,19 @@ class Router:
                     return best
                 raise NoRoute(LIMIT_REACHED)
             try:
-                path = self._search(wire, via, start, goal,
-                                    limit=budget[0] if budget is not None else MAX_EXPAND, _budget=budget, near=near)
+                if wires is None:
+                    path = self._search(wire, via, start, goal, limit=budget[0] if budget is not None else MAX_EXPAND,
+                                        _budget=budget, near=near)
+                else:
+                    path = self._search_levels(levels, wires, vias, wire, via, start, goal, budget, near)
             except NoRoute:
                 if best is not None:
                     return best
                 raise
-            r = self._geometry(path, own, others, net_name, window)
+            if wires is None:
+                r = self._geometry(path, own, others, net_name, window)
+            else:
+                r = self._tapered(path, levels, wires, vias, own, others, net_name)
             if best is None or len(r.violations) < len(best.violations):
                 best = r
             if not r.violations:
@@ -652,6 +820,11 @@ class Router:
             # what went wrong (a corner gap to the net's own metal the fill could not close): keep the wire
             # and the vias out of there and search again
             cut_index = {v.cut: k for k, v in enumerate(V)}
+            if wires is not None:                       # the thin wire there first; not at all when that did not help
+                for rule, where in r.violations:
+                    self._thin_at(where.bbox().to_itype(self.ly.dbu), levels, wires, vias)
+                if attempt == 0:
+                    continue
             for rule, where in r.violations:
                 box = where.bbox().to_itype(self.ly.dbu)
                 if rule.split()[0] in cut_index:           # cuts too close: no via there
@@ -666,7 +839,36 @@ class Router:
                     self._mark(via[z - 1], box, L[z].s + V[z - 1].pad[1])
         return best
 
-    def _search(self, wire, via, start, goal, limit=MAX_EXPAND, _budget=None, near=None):
+    def _search_levels(self, levels, wires, vias, wire, via, start, goal, budget, near):
+        """A path that keeps to the nodes where the full rule fits, as far as ``_taper_cost`` makes that worth it; one
+        that does not look for them when the search reaches its limit. The first search is not taken off the budget, so
+        that a rule never costs a connection."""
+        limit = budget[0] if budget is not None else MAX_EXPAND
+        crowding = self.crowding
+        self.crowding = max(crowding, self._taper_cost(levels))
+        thin = wires > 0
+        try:
+            return self._search(wire, via, start, goal, limit=limit, near=thin if near is None else thin | near,
+                                thin_vias=vias > 0)
+        except NoRoute as e:
+            if str(e) != LIMIT_REACHED:
+                raise
+        finally:
+            self.crowding = crowding
+        return self._search(wire, via, start, goal, limit=limit, _budget=budget, near=near)
+
+    def _thin_at(self, box, levels, wires, vias):
+        """Only the last level where a wire or via of a wider one would touch ``box``."""
+        last = len(levels) - 1
+        half = int(round((levels[0].width or 0) / self.ly.dbu)) // 2
+        for z, layer in enumerate(self.layers):
+            mask = np.zeros(wires.shape[1:], bool)
+            self._mark(mask, box, max(half, layer.w) + layer.s)
+            wires[z][mask] = last
+            if z < len(self.vias):
+                vias[z][mask] = last
+
+    def _search(self, wire, via, start, goal, limit=MAX_EXPAND, _budget=None, near=None, thin_vias=None):
         if limit is None:
             limit = MAX_EXPAND
         nz, ny, nx = wire.shape
@@ -682,7 +884,9 @@ class Router:
         crowd = round(self.crowding * pu * scale)
         free = np.ascontiguousarray(~wire * np.uint8(1) if near is None else ~wire * (np.uint8(1) + near),
                                     dtype=np.uint8).tobytes()
-        novia = np.ascontiguousarray(via, dtype=np.uint8).tobytes()
+        # 0: a via fits here, 1: none, 2: one, but with fewer cuts than the net's rule
+        novia = np.ascontiguousarray(via if thin_vias is None else np.where(via, np.uint8(1), thin_vias * np.uint8(2)),
+                                     dtype=np.uint8).tobytes()
         isgoal = np.ascontiguousarray(goal, dtype=np.uint8).tobytes()
         gz, gy, gx = np.nonzero(goal)
         if not len(gx):
@@ -796,18 +1000,18 @@ class Router:
                             yy = y + 1
                             dy = gy0 - yy if yy < gy0 else (yy - gy1 if yy > gy1 else 0)
                             heappush(heap, (gj + hf(dx0, dy), -gj, j))
-                if z < nz - 1 and not novia[z * plane + r]:
+                if z < nz - 1 and (cut := novia[z * plane + r]) != 1:
                     j = i + plane
                     if free[j]:
-                        gj = gi + via_cost
+                        gj = gi + via_cost if not cut else gi + 2 * via_cost
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
                             heappush(heap, (gj + h_fn[z + 1](dx0, dy0), -gj, j))
-                if z > 0 and not novia[(z - 1) * plane + r]:
+                if z > 0 and (cut := novia[(z - 1) * plane + r]) != 1:
                     j = i - plane
                     if free[j]:
-                        gj = gi + via_cost
+                        gj = gi + via_cost if not cut else gi + 2 * via_cost
                         if gj < g.get(j, inf):
                             g[j] = gj
                             came[j] = i
@@ -826,9 +1030,48 @@ class Router:
         out.violations = self._new_violations(shapes)
         return out
 
-    def _draw(self, corners, net_name=""):
+    def _tapered(self, path, levels, wires, vias, own, others, net_name):
+        """The Route along ``path`` with each stretch at its level (``_legs``), cleaned up and checked."""
+        kept, legs, placed = self.width, [], {}
+        out = Route(net_name)
+        for level, nodes in self._legs(path, levels, wires, vias):
+            rule = levels[level]
+            self.set_width(rule.width, rule.vias)
+            shapes, leg = self._draw(self.corners(nodes), net_name, placed)
+            for name in shapes:
+                shapes[name].merge()
+            legs.append((shapes, leg.width, leg.centreline))
+            out.length += leg.length
+            out.vias += leg.vias
+            if level:
+                out.narrow += leg.length
+                out.single += leg.vias
+        out.width = max((w for _, w, _ in legs if w), default=None)
+        out.landings = tuple(db.DPoint(at[1], at[2]) * self.ly.dbu for at in (legs[0][2][0], legs[-1][2][-1]))
+        out.centreline = [at for _, _, line in legs for at in line]
+        self.set_width(out.width)                   # the clean-up keeps the spacing of the widest stretch
+        for shapes, _, _ in legs:
+            for name, region in shapes.items():
+                out.shapes.setdefault(name, db.Region()).insert(region)
+        for region in out.shapes.values():
+            region.merge()
+        drawn = {name: region.dup() for name, region in out.shapes.items()}
+        self._clean(out.shapes, own, others)
+        self.set_width(kept)
+        for name, region in out.shapes.items():     # what the clean-up added goes with the stretch it touches
+            for extra in (region - drawn[name]).merged().each():
+                extra = db.Region(extra)
+                touched = [shapes for shapes, _, _ in legs if name in shapes
+                           and not shapes[name].interacting(extra).is_empty()]
+                where = touched[0] if touched else next(shapes for shapes, _, _ in legs if name in shapes)
+                where[name] = (where[name] + extra).merged()
+        out.legs = legs
+        out.violations = self._new_violations(out.shapes)
+        return out
+
+    def _draw(self, corners, net_name="", placed=None):
         """({layer name: Region}, Route without shapes) of a wire along ``corners`` ([(layer index, Point)]), as drawn:
-        wires and vias, no clean-up."""
+        wires and vias, no clean-up. ``placed``: {cut: [Box]} of the legs drawn before."""
         L, V = self.layers, self.vias
         dbu = self.ly.dbu
         shapes = {}
@@ -864,7 +1107,7 @@ class Router:
                     box = db.Box(a if leans[k] else a - along, b if leans[k + 2] else b + along).enlarged(
                         abs(along.y), abs(along.x))
                 add(L[z].name, box)
-        placed = {}
+        placed = {} if placed is None else placed
         for q0, q1 in changes:                       # a via between the two layers
             lo = min(q0[0], q1[0])
             v = V[lo]
@@ -1085,11 +1328,12 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
     ``only(net, a, b)`` says which flight lines (between the Terminals ``a`` and ``b``) to route; the others are left
     alone. ``quick`` tries each line once, without the second orders and the longer search; ``further=False`` leaves
     out only the longer search. ``swapped``: as in ``schematic.check.check``. ``width=`` (um) routes them all at that
-    wire width (``Router``). Returns ([Route], [(net, reason)]), the reasons of the nets still open."""
+    wire width (``Router``), ``rules=`` and ``taper=`` with the nets' own rules. Returns ([Route], [(net, reason)]),
+    the reasons of the nets still open."""
     from klayout_tools.schematic import check
     from . import priority as prio
     order = prio.rank(prio.groups(sidecar) if priority is None else priority)
-    router = Router(layout, top, table, **kw)
+    router = router_of(layout, top, sidecar, table, swapped, **kw)
     limit = MAX_EXPAND if limit is None else limit
 
     def lines(res, some):
@@ -1168,6 +1412,15 @@ def route_opens(layout, top, sidecar, table, nets=None, max_cells=MAX_CELLS, lim
         done += got
         failed = {**others, **again, **missed}
     return done, [(line[0], why) for line, why in failed.items() if line[0] in res.pairs]
+
+
+def router_of(layout, top, sidecar, table, swapped=None, **kw):
+    """A Router of a linked cell (``kw`` as for ``Router``) that knows where the nets with a spacing of their own
+    are."""
+    router = Router(layout, top, table, **kw)
+    if any(rule.spacing for rule in router.rules.values()):
+        router.know(net_terminals(layout, top, sidecar, table, (router.l2n, router.regions), swapped))
+    return router
 
 
 def _take_out(layout, top, routes):
