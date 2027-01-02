@@ -128,6 +128,11 @@ class TestTable(unittest.TestCase):
                 self.assertIn(sd["inject"], [m for m, _ in tc["metals"]])
         self.assertEqual(ron.SKY130A["licon"], {"n": 185.0, "p": 585.0, "size": 0.17})
 
+    def test_array_rules_name_their_size(self):
+        """The router needs the cuts on a side from which a cut's array spacing holds."""
+        for name, t in pdk_rules.tables().items():
+            self.assertEqual([k for k, r in t.rules.items() if k.endswith("_s_array") and not r.wide], [], name)
+
     def test_stack_keys_exist(self):
         for name, t in pdk_rules.tables().items():
             for metal, cut, lo, hi in t.stack:

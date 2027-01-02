@@ -27,6 +27,8 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
   is, a MIM block can go over a transistor block, and the form shows the capacitance. **Device setup… > Device types**
   offers it for MIM capacitors and for transistors wired as decaps, with the block's rows and shape.
   ([guide](docs/guide/generators.md#decap))
+- Routing on gf180mcuD up to the top metal works again: since DECAP was added, the Route tool, Route all flight lines and
+  Maze to destination failed there with an error.
 - A device drawn as a cell with one pin where the schematic has two nets (a decap rewired since, a waffle whose body is
   not its source) is reported and not drawn; before, one of the nets was dropped without a word (SCH-2).
   ([guide](docs/guide/schematic.md#device-setup-groups-and-power-cells))

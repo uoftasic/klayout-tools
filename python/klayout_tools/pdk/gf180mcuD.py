@@ -141,7 +141,7 @@ RULES = {
     "metal4_w_max_unslotted": R(30.0, "MSLOT.1", "drm", note="maximum width without slot markers"),
     "via4": R(0.26, "V4.1", "drm"),
     "via4_s": R(0.26, "V4.2a", "drm"),
-    "via4_s_array": R(0.36, "V4.2b", "drm", note="arrays of 4 x 4 cuts or more"),
+    "via4_s_array": R(0.36, "V4.2b", "drm", wide=4, note="arrays of 4 x 4 cuts or more (wide: cuts on a side)"),
     "via4_enc": R(0.06, "V4.4a", "drm"),
     "metal5_w": R(0.44, "MT.1", "drm", note="top metal 9K and 11K; 0.36 at 6K"),
     "metal5_s": R(0.46, "MT.2a", "drm", note="top metal 9K and 11K; 0.38 at 6K"),
