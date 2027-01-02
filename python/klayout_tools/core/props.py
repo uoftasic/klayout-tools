@@ -34,6 +34,7 @@ REGISTRY = (
         "the number of fingers a device is drawn with when it is not the schematic's (PLC-3)"),
     Key("ROUTE_BRANCH", 126, "shapes", "route.branches", '"klayout-tools:route:" + branch id'),
     Key("ROUTE_WIDTH", 127, "shapes", "route.branches", "the wire width a branch was routed at, um (RTE-11)"),
+    Key("ROUTE_SHIELD", 129, "shapes", "route.shield", "the net a shield and its ties were drawn for (RTE-7)"),
     Key("ROUTE_PATH", 128, "the first shape of a routed leg", "route.branches",
         '"<first>-<last> member;<layer>,<x>,<y>;...": the centreline the leg was drawn from, dbu (RTE-10)'),
 )
@@ -59,6 +60,7 @@ FOLD = BY_NAME["FOLD"].key
 ROUTE_BRANCH = BY_NAME["ROUTE_BRANCH"].key
 ROUTE_WIDTH = BY_NAME["ROUTE_WIDTH"].key
 ROUTE_PATH = BY_NAME["ROUTE_PATH"].key
+ROUTE_SHIELD = BY_NAME["ROUTE_SHIELD"].key
 
 # The value of ROUTE_BRANCH: "<prefix><creation order>:<32-hex UUID>:<member number>". route.branches writes it;
 # anything that copies or reads routed shapes (schematic.rooms) uses these rather than importing route.

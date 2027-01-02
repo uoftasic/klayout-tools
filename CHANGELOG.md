@@ -29,9 +29,14 @@ Item IDs (RTE-10, PWR-7) are the roadmap's. `git log --grep RTE-10` finds the wo
 - **Trunk with taps** draws a supply line in two clicks, on any metal up to the top one, and joins every pin of its net to
   it in the same undo step; Shift+click does that for a wire that is there (RTE-7).
   ([guide](docs/guide/routing.md#trunks))
+- **Shield a net…** fills the free space beside a sensitive net's wires with metal of a quiet net and ties it, for one net
+  or every `shield` entry of the constraint file, and says how much of the wire is covered (RTE-7).
+  ([guide](docs/guide/routing.md#shields))
 - **RES_STRING** draws resistor ladders, dividers and matched resistor strings with a tap wherever one is wanted, in string
-  order or common centroid, on sky130A and gf180mcuD (MAT-7). **Make matched array from selection** now takes resistors
+  order, out and back or common centroid, on sky130A and gf180mcuD (MAT-7). **Make matched array from selection** now takes resistors
   too and reads the strings and taps from their nets. The constraint checker measures resistors in matching groups.
+  The common-centroid order also cancels bowed gradients where the counts allow (ABBABAAB), and the form says what a
+  gradient leaves and, on sky130A, how well one unit matches.
   ([guide](docs/guide/centroid.md#tapped-resistor-strings-res_string-mat-7))
 - **Route all** is about four times faster on larger cells: the reference buck's 66 connections take 7 s instead of 30 s
   (RTE-6).

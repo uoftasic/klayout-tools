@@ -16,7 +16,7 @@ their total area, their bounding box and the direction of their stripes. Then:
   ``vias`` cuts in every via; ``match_length``: the routed lengths of the class's nets within that fraction of
   each other; ``max_resistance``: pad to devices (``power.analysis.net``), when the net has a port;
 * **shield**: the net's routing on the given layers flanked by the shield net: the share of a band around it
-  (``shield_band`` um wide) that the shield net covers, at least ``shield_cover``.
+  (``band`` um wide, from the net's spacing rule when it has one) that the shield net covers, at least ``shield_cover``.
 
 Each finding is (group, message, DBox); ``schematic.check`` adds them to its result (``constraints``) and to
 its marker database, so the Verify tab and live check show them.
@@ -331,7 +331,15 @@ def _check_class(name, rules, layout, top, table, sidecar, l2n, regions, terms_o
                 100 * rules["match_length"]), None))
 
 
-def _check_shield(s, layout, top, table, sidecar, l2n, regions, terms_of, findings, metals, band, cover):
+def shield_band(wires, shield, band, spacing, dbu):
+    """The share of the band beside ``wires`` (Region) that ``shield`` (Region) covers: ``band`` um from the wires, or from
+    the ``spacing`` (um) other nets keep to them by rule, where no shield can be. None without a band."""
+    gap = wires.sized(int(round(spacing / dbu))) if spacing else wires
+    ring = wires.sized(int(round((spacing + band) / dbu))) - gap
+    return None if ring.is_empty() else (ring & shield).area() / ring.area()
+
+
+def _check_shield(s, layout, top, table, sidecar, l2n, regions, terms_of, findings, metals, band, cover, spacing=0.0):
     group = "shield %s" % s["net"]
     net = _routing(layout, top, table, l2n, regions, s["net"], (), terms_of(s["net"]))
     shield = _routing(layout, top, table, l2n, regions, s["with"], (), terms_of(s["with"]))
@@ -339,22 +347,18 @@ def _check_shield(s, layout, top, table, sidecar, l2n, regions, terms_of, findin
         findings.append((group, "%s or %s is not in the layout" % (s["net"], s["with"]), None))
         return
     dbu = layout.dbu
-    b = int(round(band / dbu))
     for layer in s.get("layers") or metals:
         r = net.get(layer)
         if r is None or r.is_empty():
             continue
-        ring = r.sized(b) - r
-        if ring.is_empty():
-            continue
-        got = (ring & shield.get(layer, db.Region())).area() / ring.area()
-        if got < cover:
+        got = shield_band(r, shield.get(layer, db.Region()), band, spacing, dbu)
+        if got is not None and got < cover:
             findings.append((group, "%s on %s: %.0f%% of a %.2f um band around it is %s" % (
                 s["net"], layer, 100 * got, band, s["with"]), r.bbox().to_dtype(dbu)))
 
 
 def check(layout, top, sidecar, table, constraints, l2n=None, regions=None, tol=TOL, gap=GAP,
-          shield_band=SHIELD_BAND, shield_cover=SHIELD_COVER):
+          band=SHIELD_BAND, shield_cover=SHIELD_COVER):
     """[(group, message, DBox or None)]: where the layout breaks ``constraints``."""
     findings = []
     devs = devices(layout, top, sidecar, table)
@@ -394,8 +398,9 @@ def check(layout, top, sidecar, table, constraints, l2n=None, regions=None, tol=
                     findings.append(("net class %s" % name, "%s: %.3f ohm from its pad, the class allows %.3f" % (
                         n, r["R"], rules["max_resistance"]), None))
     for s in constraints.shield:
-        _check_shield(s, layout, top, table, sidecar, l2n, regions, terms_of, findings, metals, shield_band,
-                      shield_cover)
+        _check_shield(s, layout, top, table, sidecar, l2n, regions, terms_of, findings, metals, band,
+                      shield_cover, max([0.0] + [float(c.get("spacing") or 0) for c in constraints.net_classes.values()
+                                                 if s["net"].upper() in {n.upper() for n in c["nets"]}]))
     return findings
 
 

@@ -252,6 +252,37 @@ on the two top metals, with the rest routed by Route all, clean in both decks; a
 across other nets, and pins with no way out, refused or named. The buck's 34 supply pieces are tapped in about 6 s, and
 it and the LDO are clean in both sky130A decks.
 
+## Shields
+
+**klayout-tools > More tools > Route > Shield a net…** fills the free space beside a sensitive net's wires with metal of a
+quiet net, on the same layer and on both sides, and joins each piece to that net (RTE-7, `route/shield.py`). Use it after
+**Route all**.
+
+Choose the net (the selected wire's is offered) and what to shield it with (the net of the bodies, VSS mostly). **All in
+the constraint file** draws every [`shield`](constraints.md) entry, on the layers it names. One undo step each. The status
+bar says how much of a 0.6 µm band beside the wires is now shield, by layer: the measure the constraint checker uses, which
+asks for 60 %.
+
+* The shield is drawn where there is room: it keeps the spacing of every rule to other nets, and the net's own
+  [spacing rule](#net-rules) to the net itself. Wires packed between others, pins and the metal inside devices stay
+  unshielded. To leave room, give the net a spacing rule before routing.
+* A piece that no wire can reach is left out, because floating metal would couple the net to what lies behind it. The
+  status bar counts those.
+* The shield is ordinary metal of the quiet net and adds capacitance to the net it guards.
+* It does not move with the wires. After a change, run it again: the old shield of that net is replaced. **Remove its
+  shield** takes it out.
+* Shields lie beside the wire, not above or below it.
+
+```python
+from klayout_tools.route import shield
+result = shield.shield(layout, cell, sidecar, table, "VOUT", "VSS", rules=rules)      # .coverage, .left
+```
+
+Checked (`tests/route/test_shield.py`, `tests/gui/test_shield_gui.py`): VOUT of the OTA on both PDKs, also with a spacing
+rule; and, one after another in one layout, the signal nets of the OTA, seven nets of the LDO and five driver nets of the
+buck. No opens or shorts, clean in the PDK's KLayout deck and in Magic. Metal 2 reaches 42 to 80 % and metal 1, among the
+pins, from nothing at the OTA's gates on gf180mcuD to 68 %.
+
 ## Maze routing to a destination
 
 **Maze to destination** previews two maze-routed legs around a movable waypoint. The first runs from
@@ -432,7 +463,7 @@ These are RTE-6 to RTE-11 in the [roadmap](../ROADMAP.md).
   further (`maze.RETRY_FACTOR`), and stops after three such searches in vain (`maze.RETRY_FAILURES`; up to about
   25 s each on a small sky130A cell). A plain hover over a spot no wire can reach fails at once. A profile of what
   else grows with the design (S-17) comes next.
-* Shields (RTE-7). Widths from a net's current.
+* Shields above and below a wire. Widths from a net's current.
 * 45° bends in the router (Ctrl, Route all), in Drag Segment and in Unroute connection.
 * Differential and paired routing, symmetric routes.
 

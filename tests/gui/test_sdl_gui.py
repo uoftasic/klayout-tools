@@ -57,7 +57,7 @@ class TestSdlGui(unittest.TestCase):
             with open(out) as f:
                 notes = json.load(f)
             self.assertNotIn("error", notes, notes.get("error"))
-            route = ["Route tool", "Route all flight lines", "Trunk with taps", "Route width...", "Routing order...", "Net rules...", "Maze to destination", "Unroute branch", "Unroute connection",
+            route = ["Route tool", "Route all flight lines", "Trunk with taps", "Route width...", "Routing order...", "Net rules...", "Shield a net...", "Maze to destination", "Unroute branch", "Unroute connection",
                      "Unroute shorted nets", "Remove stubs", "Reconnect floating rings", "Reconnect changed devices", "Make wiring editable",
                      "Move with routing", "Drag route segment", "Show spacing while editing", "See-through shading",
                      "Label ports",
@@ -109,7 +109,7 @@ class TestSdlGui(unittest.TestCase):
                 "rtl.resize", "rtl.settings", "rtl.pdn_setup", "rtl.estimate", "rtl.compare_libraries",
                 "rtl.preview_pdn", "rtl.suggest", "rtl.search_size", "rtl.shrink",
                 "rtl.apply_size", "rtl.place_pins", "rtl.check_pins", "rtl.harden", "rtl.status", "rtl.history", "rtl.open_openroad",
-                "route.show_spacing", "route.see_through", "route.tool", "route.all", "route.trunk", "route.width", "route.order", "route.rules", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.reconnect_changed", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
+                "route.show_spacing", "route.see_through", "route.tool", "route.all", "route.trunk", "route.width", "route.order", "route.rules", "route.shield", "route.maze_destination", "route.unroute_branch", "route.unroute_connection", "route.unroute_shorted", "route.remove_stubs", "route.reconnect_rings", "route.reconnect_changed", "route.adopt_wiring", "route.move_routed", "route.drag_segment",
                 "route.label_ports", "route.grow_small_metal", "route.fix_antennas",
                 "verify.drc_visible", "verify.drc_live", "verify.drc_clear", "verify.save_tapeout", "verify.lvs",
                 "verify.rust_drc", "verify.rust_lvs", "verify.drc_live_rust",

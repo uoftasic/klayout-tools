@@ -24,6 +24,7 @@ The "Route" tool (toolbar) wires by hand, Altium-style
 * Ctrl+click on a flight line: the router routes that connection (holding
   Ctrl shows it first); Shift+click: every flight line of its net;
 * Net rules... (``rules_ui``): width, spacing and cuts by net (RTE-7), which every command here that routes follows.
+* Shield a net... (``shield_ui``): metal of a quiet net on both sides of a net's wires (RTE-7).
 * [ and ]: the wire width (RTE-11), one step down or up the ``interactive.WIDTHS``
   ladder from the layers' minimum, for the wire being drawn and for the router
   (Ctrl+click, Shift+click, Route all); "Route width..." sets it to any value.
@@ -721,6 +722,43 @@ def fix_antennas(view):
     return done, failed
 
 
+def shield_net(view, exec_dialog=True):
+    """The "Shield a net" dialog (``shield_ui``): metal of a quiet net beside a net's wires. Kept in ``_shield_widgets``."""
+    from klayout_tools.schematic import constraints
+
+    from . import shield, shield_ui
+    global _shield_widgets
+    mw = pya.Application.instance().main_window()
+    ctx = _context(view)
+    if ctx is None:
+        return None
+    cv = view.active_cellview()
+    ln = _sdl().session.link(cv.layout(), cv.filename() or None, cv.cell)
+    try:
+        how = _how(view, ctx[2], ctx[3])
+        path = constraints.for_layout(ctx[2], ln.get("layout") or cv.filename() or None)
+        entries = shield.of_constraints(constraints.load(path)) if path else []
+    except ConstraintError as e:
+        _bad_rules(e)
+        return None
+
+    def apply(what, value):
+        if what == "remove":
+            n = shield_ui.take_out(view, ctx, value)
+            _recheck()
+            mw.message("Shield: %d shapes of %s's shield removed" % (n, value), 8000)
+            return n
+        with working(shield_ui.TITLE):
+            done, failed = shield_ui.draw(view, ctx, value, how)
+        show_layers(view)
+        _recheck()
+        mw.message(shield_ui.report(done, failed), 15000)
+        return done, failed
+
+    _shield_widgets = shield_ui.dialog(view, ctx, entries, apply, exec_dialog)
+    return _shield_widgets
+
+
 def grow_small(view):
     """Metal pieces under the minimum area grown to it (``maze.fix_min_area``), one undo step."""
     ctx = _context(view)
@@ -1395,7 +1433,8 @@ ACTION_IDS = {"route_tool": "route.tool", "route_all": "route.all", "trunk": "ro
               "adopt_wiring": "route.adopt_wiring",
               "route_ports": "route.label_ports", "route_area": "route.grow_small_metal",
               "fix_antennas": "route.fix_antennas",
-              "route_width": "route.width", "routing_order": "route.order", "net_rules": "route.rules"}
+              "route_width": "route.width", "routing_order": "route.order", "net_rules": "route.rules",
+              "shield": "route.shield"}
 
 
 def install(schematic_ui):
@@ -1426,6 +1465,7 @@ def install(schematic_ui):
                                       ("route_width", "Route width...", None, ask_route_width),
                                       ("routing_order", "Routing order...", None, routing_order),
                                       ("net_rules", "Net rules...", None, net_rules),
+                                      ("shield", "Shield a net...", None, shield_net),
                                       ("maze_destination", "Maze to destination", None, maze_to_destination),
                                       ("unroute_branch", "Unroute branch", None, lambda view: unroute_mode(view, "branch")),
                                       ("unroute_connection", "Unroute connection", None,

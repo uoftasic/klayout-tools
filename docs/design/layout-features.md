@@ -10,7 +10,7 @@ Each gap, and what the [roadmap](../ROADMAP.md) decided for it:
 | 3 | Backlog (the latch-up view joins PWR-5) | — |
 | 4 | Not planned | — |
 | 5 | Not planned | — |
-| 6 | Width, spacing and cuts per net done ([Net rules](../guide/routing.md#net-rules)); trunks done ([Trunks](../guide/routing.md#trunks)); shields planned | RTE-7 |
+| 6 | Width, spacing and cuts per net done ([Net rules](../guide/routing.md#net-rules)); trunks done ([Trunks](../guide/routing.md#trunks)); shields beside a wire done ([Shields](../guide/routing.md#shields)) | RTE-7 |
 | 7 | Done: dragging route segments ([routing.md](../guide/routing.md#drag-segment)) and routed moves | RTE-10, RTE-3 |
 | 8 | Update schematic from layout planned (SCH-8); stretch handles not planned | — |
 | 9 | Done ([schematic.md](../guide/schematic.md#standard-cells)) | SCH-4 |

@@ -16,6 +16,9 @@ what went wrong next to it; remove it once its findings are fixed. Ideas for new
 - [ ] **Trunk with taps** (RTE-7, More tools > Route): in a placed cell, draw a VDD trunk above and a VSS trunk below, one
   of them on metal 4 or 5, then Route all. Is the metal it picks by direction the one you want, are the taps where you
   would put them, and does the preview keep up in a large cell? Lead: `trunk.Trunk.layer_for`, `trunk_ui.preview`.
+- [ ] **Shield a net…** (RTE-7, More tools > Route): in a routed cell, select a wire of a sensitive net and shield it with
+  VSS. Is the metal where you would put it, are the ties sensible, and is the coverage in the status bar believable? Then
+  move a wire and run it again. Lead: `shield._pieces` for the shapes, `shield.LEAST` for how short a piece may be.
 - [ ] **RES_STRING from a schematic** (MAT-7): in the LDO, select XRT, XRB1 and XRB2 and choose **Make matched array from
   selection**. Does the dialog say what you expect (one unit against two, taps VOUT, FB and VSS)? Open the block with
   `Q`, try an order by hand and more dummies, then Route all. Lead: `matching/res_arrays.py`.

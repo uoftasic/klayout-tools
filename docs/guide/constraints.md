@@ -96,7 +96,7 @@ area-weighted centroid, their total area, their box and the direction of their s
 | `vias` | Every via of the net's routing has at least that many cuts |
 | `match_length` | The class's nets' routed lengths within that fraction of each other |
 | `max_resistance` | Pad to devices ([power-analysis.md](power-analysis.md#any-net-pad-to-devices-pwr-3)), for nets with a port label |
-| `shield` | At least 60 % of a 0.6 µm band around the net's routing, on the given layers, is the shield net |
+| `shield` | At least 60 % of a 0.6 µm band around the net's routing, on the given layers, is the shield net. The band starts at the net's spacing rule when it has one. [Shield a net…](routing.md#shields) draws it |
 
 On the 5T OTA with its detected file, the checker finds:
 - **Matching:** the input pair and the load mirror are side by side, not common-centroid (3.0 and 3.5 µm off).
